@@ -88,11 +88,111 @@ html, body {
   flex-shrink: 0;
 }
 
+/* Barra Ticker Bursátil (estilo WSJ) */
+.market-ticker-bar {
+  position: relative;
+  width: 100%;
+  height: 30px;
+  background-color: var(--surface);
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  overflow: hidden;
+}
+.market-ticker-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 100%;
+  padding: 0 10px;
+  background-color: var(--surface-2);
+  border-right: 1px solid var(--border);
+  color: var(--ink);
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  flex-shrink: 0;
+  z-index: 2;
+}
+.market-ticker-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 9999px;
+  background-color: var(--pos);
+  flex-shrink: 0;
+}
+.market-ticker-viewport {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+}
+.market-ticker-track {
+  display: flex;
+  align-items: center;
+  width: max-content;
+  will-change: transform;
+  animation: ticker-marquee 58s linear infinite;
+}
+.market-ticker-bar:hover .market-ticker-track {
+  animation-play-state: paused;
+}
+@keyframes ticker-marquee {
+  0% {
+    transform: translateX(0);
+  }
+  100% {
+    transform: translateX(-50%);
+  }
+}
+.market-ticker-group {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+}
+.market-ticker-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 12px;
+  border: none;
+  border-right: 1px solid var(--border);
+  background: transparent;
+  color: var(--ink);
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 11px;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 0.12s ease;
+}
+.market-ticker-item:hover {
+  background-color: var(--accent-soft);
+}
+.market-ticker-name {
+  font-weight: 600;
+  color: var(--ink);
+}
+.market-ticker-set {
+  font-size: 10px;
+  color: var(--muted);
+}
+.market-ticker-price {
+  font-weight: 700;
+  color: var(--pos);
+}
+
 /* Layout principal adaptable */
 .app-shell {
   display: grid;
   grid-template-columns: 216px minmax(0, 1fr);
-  min-height: calc(100vh - 38px);
+  min-height: calc(100vh - 68px);
   width: 100%;
 }
 
@@ -323,6 +423,11 @@ html, body {
 .deck-spoiler-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(168px, 1fr));
+  gap: 12px;
+}
+.collection-cards-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(172px, 1fr));
   gap: 12px;
 }
 .scryfall-results-grid {

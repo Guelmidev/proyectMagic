@@ -55,6 +55,21 @@
   </header>
 
   <!-- ========================================================================
+       TICKER BURSÁTIL DEL MERCADO (ESTILO WSJ · MARQUEE CONTINUO)
+       ======================================================================== -->
+  <div id="market-ticker-bar" class="market-ticker-bar" aria-label="Cotizaciones en vivo del mercado MTG">
+    <div class="market-ticker-label">
+      <span class="market-ticker-dot" aria-hidden="true"></span>
+      <span>Mercado · EUR</span>
+    </div>
+    <div class="market-ticker-viewport">
+      <div id="market-ticker-track" class="market-ticker-track">
+        <span class="px-3 mono-num text-[11px] text-mut">Cargando cotizaciones del catálogo H2...</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- ========================================================================
        ESTRUCTURA PRINCIPAL (SIDEBAR + ÁREA DE TRABAJO)
        ======================================================================== -->
   <div class="app-shell">
@@ -148,7 +163,8 @@
           <div class="flex flex-wrap items-center justify-between gap-2 border-b border-ui pb-2.5">
             <div class="flex flex-wrap items-center gap-2">
               <h1 class="mono-num text-xs font-bold uppercase tracking-wider text-main">Destacados del Mercado · 7D</h1>
-              <div class="flex items-center gap-1">
+              <div class="flex flex-wrap items-center gap-1">
+                <button onclick="setCarouselTab('random')" data-ctab="random" class="ctab-btn px-2 py-0.5 rounded-[4px] mono-num text-[11px] cursor-pointer">Aleatorias</button>
                 <button onclick="setCarouselTab('movers')" data-ctab="movers" class="ctab-btn px-2 py-0.5 rounded-[4px] mono-num text-[11px] cursor-pointer">Mayores subidas</button>
                 <button onclick="setCarouselTab('commander')" data-ctab="commander" class="ctab-btn px-2 py-0.5 rounded-[4px] mono-num text-[11px] cursor-pointer">Staples Commander</button>
                 <button onclick="setCarouselTab('recent')" data-ctab="recent" class="ctab-btn px-2 py-0.5 rounded-[4px] mono-num text-[11px] cursor-pointer">Recién listadas</button>
@@ -156,6 +172,7 @@
             </div>
 
             <div class="flex items-center gap-2">
+              <button data-action="reshuffle-market" title="Mezclar ticker y carrusel con nuevas cartas aleatorias" aria-label="Mezclar cartas aleatorias" class="h-6 px-2 rounded-[4px] bg-main border border-ui hover:border-[var(--accent)] mono-num text-[11px] font-semibold text-main cursor-pointer">↻</button>
               <span id="carousel-counter" class="mono-num text-[11px] text-mut">00 / 00</span>
               <div class="flex items-center gap-1">
                 <button onclick="scrollCarousel(-1)" class="w-6 h-6 rounded-[4px] bg-main border border-ui hover:border-[var(--accent)] mono-num text-xs cursor-pointer" aria-label="Anterior">&lt;</button>
@@ -199,9 +216,16 @@
           <div class="bg-surf border border-ui rounded-[6px] overflow-hidden min-w-0">
             <div class="px-3.5 py-2.5 bg-alt border-b border-ui flex items-center justify-between gap-2">
               <span class="mono-num text-xs font-bold uppercase text-main">Catálogo de Singles</span>
-              <span id="market-count-label" class="mono-num text-[11px] text-mut">Cargando...</span>
+              <div class="flex items-center gap-2">
+                <button id="market-reshuffle-btn" data-action="reshuffle-catalog" title="Cargar una nueva muestra aleatoria del catálogo H2" class="px-2 py-0.5 rounded-[4px] bg-surf border border-ui hover:border-[var(--accent)] mono-num text-[10px] font-semibold text-main cursor-pointer">↻ Mezclar</button>
+                <span id="market-count-label" class="mono-num text-[11px] text-mut">Cargando...</span>
+              </div>
             </div>
-            <div class="table-scroll-wrap">
+            <div id="inventory-grid-wrap" class="p-3.5">
+              <div id="inventory-grid-body" class="collection-cards-grid"></div>
+            </div>
+
+            <div id="inventory-table-wrap" class="table-scroll-wrap hidden">
               <table class="data-table text-left">
                 <thead>
                   <tr class="border-b border-ui bg-main mono-num text-[11px] uppercase text-mut">
@@ -509,6 +533,10 @@
               <div class="flex flex-wrap items-center justify-between gap-2">
                 <h2 class="text-xs font-bold uppercase tracking-wider text-main">Inventario de Cartas</h2>
                 <div class="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+                  <div class="flex items-center gap-1 bg-surf p-0.5 rounded-[4px] border border-ui" role="group" aria-label="Vista de inventario">
+                    <button data-action="set-inv-view" data-iview="grid" class="iview-btn px-2 py-0.5 rounded-[3px] mono-num text-[11px] font-medium cursor-pointer">Cuadrícula 63:88</button>
+                    <button data-action="set-inv-view" data-iview="table" class="iview-btn px-2 py-0.5 rounded-[3px] mono-num text-[11px] font-medium cursor-pointer">Tabla</button>
+                  </div>
                   <select id="inv-rarity-filter" onchange="renderInventoryTable()" class="h-7 px-2 rounded-[4px] bg-surf border border-ui mono-num text-[11px] text-main">
                     <option value="ALL">Rareza: Todas</option>
                     <option value="Mítica">Mítica</option>
@@ -552,7 +580,11 @@
               </div>
             </div>
 
-            <div class="table-scroll-wrap">
+            <div id="inventory-grid-wrap" class="p-3.5">
+              <div id="inventory-grid-body" class="collection-cards-grid"></div>
+            </div>
+
+            <div id="inventory-table-wrap" class="table-scroll-wrap hidden">
               <table class="data-table text-left">
                 <thead>
                   <tr class="border-b border-ui bg-main mono-num text-[11px] uppercase text-mut">

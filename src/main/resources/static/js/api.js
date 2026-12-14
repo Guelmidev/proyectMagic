@@ -109,6 +109,8 @@ const Api = (() => {
     cards: {
       list: ({ q, tag, sort, dir, limit, fallbackScryfall } = {}) =>
         request(`/api/cards${buildQuery({ q, tag, sort, dir, limit, fallbackScryfall })}`),
+      random: (limit = 16) =>
+        request(`/api/cards/random${buildQuery({ limit })}`),
       detail: (id) => request(`/api/cards/${encodeURIComponent(id)}`)
     },
 

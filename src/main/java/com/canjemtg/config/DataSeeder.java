@@ -48,6 +48,7 @@ public class DataSeeder implements CommandLineRunner {
     @Transactional
     public void run(String... args) {
         if (appUserRepository.count() > 0 && cardRepository.count() > 0) {
+            ensureSylvanTutor();
             return;
         }
 
@@ -90,6 +91,7 @@ public class DataSeeder implements CommandLineRunner {
     private Map<String, Card> seedCards() {
         Map<String, Card> map = new HashMap<>();
         if (cardRepository.count() > 0) {
+            ensureSylvanTutor();
             for (Card card : cardRepository.findAll()) {
                 map.put(card.getSlug(), card);
             }
@@ -160,13 +162,26 @@ public class DataSeeder implements CommandLineRunner {
                 buildCard("urzas-saga", "Urza's Saga", "MH2", "Rara", 0.0, "",
                         "Enchantment Land — Urza's Saga", "modern,commander,legacy",
                         "I: Urza's Saga gana \"{T}: Agrega {C}\". II: Crea una ficha Constructo 0/0. III: Busca en tu biblioteca una carta de artefacto con coste de maná {0} o {1}.",
-                        "39.90", 5.2, false, "NM", "MadridSingles", "movers,commander")
+                        "39.90", 5.2, false, "NM", "MadridSingles", "movers,commander"),
+                buildSylvanTutor()
         );
 
         for (Card saved : cardRepository.saveAll(seeded)) {
             map.put(saved.getSlug(), saved);
         }
         return map;
+    }
+
+    private Card ensureSylvanTutor() {
+        return cardRepository.findBySlug("sylvan-tutor")
+                .orElseGet(() -> cardRepository.save(buildSylvanTutor()));
+    }
+
+    private Card buildSylvanTutor() {
+        return buildCard("sylvan-tutor", "Sylvan Tutor", "DMR", "Mítica", 1.0, "G",
+                "Sorcery", "commander,legacy",
+                "Busca en tu biblioteca una carta de criatura, muéstrala, luego baraja y pon esa carta en la parte superior.",
+                "42.00", 5.3, false, "NM", "BarnaCards", "commander,recent");
     }
 
     private Card buildCard(

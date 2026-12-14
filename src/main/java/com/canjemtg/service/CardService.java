@@ -67,6 +67,18 @@ public class CardService {
     }
 
     @Transactional(readOnly = true)
+    public List<CardDto> getRandomCards(int limit) {
+        int clamped = Math.max(1, Math.min(40, limit));
+        List<Card> cards = cardRepository.findRandomPlayableCards(clamped);
+        if (cards.size() < clamped) {
+            cards = cardRepository.findRandomCards(clamped);
+        }
+        return cards.stream()
+                .map(cardMapper::toDto)
+                .toList();
+    }
+
+    @Transactional(readOnly = true)
     public CardDetailDto getCardDetail(Long cardId, String token) {
         Card card = cardRepository.findById(cardId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Carta no encontrada"));

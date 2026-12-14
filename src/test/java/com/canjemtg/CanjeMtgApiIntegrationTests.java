@@ -678,4 +678,14 @@ class CanjeMtgApiIntegrationTests {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$", hasSize(5)));
     }
+
+    @Test
+    void randomCardsEndpointReturnsBoundedSample() throws Exception {
+        mockMvc.perform(get("/api/cards/random")
+                        .param("limit", "8"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$", hasSize(8)))
+                .andExpect(jsonPath("$[*].name", everyItem(notNullValue())))
+                .andExpect(jsonPath("$[*].priceEur", everyItem(notNullValue())));
+    }
 }

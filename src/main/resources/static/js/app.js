@@ -23,7 +23,7 @@ const SYNTAX_CHIPS = ['c:w', 'c:u', 'c:b', 'c:r', 'c:g', 't:creature', 'cmc<=2',
 // --- Estado global ---
 let activeModule = 'mercado';
 let activeTheme = 'tiza';
-let carouselTab = 'movers';
+let carouselTab = 'random';
 let searchQuery = '';
 let searchDebounceTimer = null;
 let marketSort = { key: 'price', dir: 'desc' };
@@ -41,6 +41,8 @@ let currentUser = {
 };
 
 let allCatalogCards = [];
+let tickerCards = [];
+let marketRandomSample = [];
 let marketCards = [];
 let carouselCards = [];
 const transientCardsByKey = new Map();
@@ -66,6 +68,7 @@ let mulliganBottomTarget = 0;
 let selectedBottomIndices = new Set();
 
 let collectionTab = 'inventory';
+let inventoryViewMode = 'grid';
 let wishlistCards = [];
 
 let inventoryData = {
@@ -486,8 +489,59 @@ async function loadAllCatalogCards() {
   }
 }
 
+async function loadMarketTicker() {
+  try {
+    const list = await Api.cards.random(18);
+    tickerCards = Array.isArray(list) && list.length ? list : allCatalogCards.slice(0, 18);
+  } catch (e) {
+    tickerCards = allCatalogCards.slice(0, 18);
+  }
+  renderMarketTicker();
+}
+
+function renderMarketTicker() {
+  const track = document.getElementById('market-ticker-track');
+  if (!track) return;
+
+  if (!tickerCards.length) {
+    track.innerHTML = `<span class="px-3 mono-num text-[11px] text-mut">Sin cotizaciones disponibles en el catálogo H2.</span>`;
+    return;
+  }
+
+  const itemsHtml = tickerCards.map(c => {
+    const cardKey = registerTransientCard(c);
+    return `
+      <button type="button" data-action="open-detail" data-card-id="${escapeHtml(cardKey)}" class="market-ticker-item">
+        <span class="market-ticker-name">${escapeHtml(c.name)}</span>
+        <span class="market-ticker-set">[${escapeHtml(c.setCode || 'MTG')}]</span>
+        <span class="market-ticker-price">${formatEur(c.priceEur)}</span>
+      </button>
+    `;
+  }).join('');
+
+  // Duplicar los ítems para bucle infinito continuo sin saltos
+  track.innerHTML = `<div class="market-ticker-group">${itemsHtml}</div><div class="market-ticker-group" aria-hidden="true">${itemsHtml}</div>`;
+}
+
+async function reshuffleMarket() {
+  carouselTab = 'random';
+  await Promise.all([loadMarketTicker(), loadCarousel()]);
+  showToast('Ticker y carrusel actualizados con cartas aleatorias.');
+}
+
+async function reshuffleCatalog() {
+  if (searchQuery.trim()) {
+    searchQuery = '';
+    const input = document.getElementById('market-search-input');
+    if (input) input.value = '';
+    renderSyntaxChips();
+  }
+  await loadMarketTable(true);
+  showToast('Catálogo mezclado con 24 cartas aleatorias de H2.');
+}
+
 async function refreshMarket() {
-  await Promise.all([loadCarousel(), loadMarketTable()]);
+  await Promise.all([loadMarketTicker(), loadCarousel(), loadMarketTable(true)]);
 }
 
 function renderSyntaxChips() {
@@ -542,8 +596,13 @@ async function loadCarousel() {
   });
 
   try {
-    const list = await Api.cards.list({ tag: carouselTab });
-    carouselCards = (Array.isArray(list) ? list : []).slice(0, 8);
+    if (carouselTab === 'random') {
+      const list = await Api.cards.random(12);
+      carouselCards = (Array.isArray(list) ? list : []).slice(0, 12);
+    } else {
+      const list = await Api.cards.list({ tag: carouselTab });
+      carouselCards = (Array.isArray(list) ? list : []).slice(0, 8);
+    }
   } catch (e) {
     carouselCards = [];
   }
@@ -618,10 +677,22 @@ function sortMarketBy(key) {
   } else {
     marketSort = { key, dir: (key === 'price' || key === 'trend') ? 'desc' : 'asc' };
   }
-  loadMarketTable();
+  loadMarketTable(false);
 }
 
-async function loadMarketTable() {
+function sortMarketCardsLocal(list) {
+  const dir = marketSort.dir === 'asc' ? 1 : -1;
+  const key = marketSort.key;
+  return [...list].sort((a, b) => {
+    if (key === 'price') return (Number(a.priceEur || 0) - Number(b.priceEur || 0)) * dir;
+    if (key === 'trend') return (Number(a.trend7d || 0) - Number(b.trend7d || 0)) * dir;
+    if (key === 'set') return String(a.setCode || '').localeCompare(String(b.setCode || '')) * dir;
+    if (key === 'cond') return String(a.conditionGrade || '').localeCompare(String(b.conditionGrade || '')) * dir;
+    return String(a.name || '').localeCompare(String(b.name || '')) * dir;
+  });
+}
+
+async function loadMarketTable(forceFreshRandom = true) {
   document.querySelectorAll('[data-msort]').forEach(el => {
     const k = el.getAttribute('data-msort');
     el.textContent = marketSort.key === k ? (marketSort.dir === 'asc' ? '↑' : '↓') : '';
@@ -629,17 +700,30 @@ async function loadMarketTable() {
 
   const seq = ++marketSearchSeq;
   const trimmed = searchQuery.trim();
+  const reshuffleBtn = document.getElementById('market-reshuffle-btn');
+  if (reshuffleBtn) {
+    reshuffleBtn.classList.toggle('hidden', Boolean(trimmed));
+  }
 
   try {
-    const list = await Api.cards.list({
-      q: trimmed,
-      sort: marketSort.key,
-      dir: marketSort.dir,
-      limit: 60,
-      fallbackScryfall: Boolean(trimmed)
-    });
-    if (seq !== marketSearchSeq) return;
-    marketCards = Array.isArray(list) ? list : [];
+    if (!trimmed) {
+      if (forceFreshRandom || !marketRandomSample.length) {
+        const randList = await Api.cards.random(24);
+        if (seq !== marketSearchSeq) return;
+        marketRandomSample = Array.isArray(randList) ? randList : [];
+      }
+      marketCards = sortMarketCardsLocal(marketRandomSample);
+    } else {
+      const list = await Api.cards.list({
+        q: trimmed,
+        sort: marketSort.key,
+        dir: marketSort.dir,
+        limit: 60,
+        fallbackScryfall: true
+      });
+      if (seq !== marketSearchSeq) return;
+      marketCards = Array.isArray(list) ? list : [];
+    }
   } catch (e) {
     if (seq !== marketSearchSeq) return;
     marketCards = [];
@@ -709,6 +793,7 @@ function findCardByKey(cardKey) {
   return (
     marketCards.find(c => getCardKey(c) === key || String(c.id) === key) ||
     carouselCards.find(c => getCardKey(c) === key || String(c.id) === key) ||
+    tickerCards.find(c => getCardKey(c) === key || String(c.id) === key) ||
     wishlistCards.find(c => getCardKey(c) === key || String(c.id) === key) ||
     allCatalogCards.find(c => getCardKey(c) === key || String(c.id) === key) ||
     null
@@ -2216,7 +2301,23 @@ function setInventoryQty(itemId, rawVal, cardName = '') {
   stepInventoryQty(itemId, isNaN(val) ? 0 : val, cardName);
 }
 
+function setInventoryViewMode(mode) {
+  inventoryViewMode = mode === 'table' ? 'table' : 'grid';
+  renderInventoryTable();
+}
+
 function renderInventoryTable() {
+  document.querySelectorAll('.iview-btn').forEach(btn => {
+    const act = btn.getAttribute('data-iview') === inventoryViewMode;
+    btn.style.backgroundColor = act ? 'var(--accent)' : 'transparent';
+    btn.style.color = act ? 'var(--accent-ink)' : 'var(--muted)';
+  });
+
+  const gridWrap = document.getElementById('inventory-grid-wrap');
+  const tableWrap = document.getElementById('inventory-table-wrap');
+  if (gridWrap) gridWrap.classList.toggle('hidden', inventoryViewMode !== 'grid');
+  if (tableWrap) tableWrap.classList.toggle('hidden', inventoryViewMode !== 'table');
+
   document.querySelectorAll('[data-isort]').forEach(el => {
     const k = el.getAttribute('data-isort');
     el.textContent = invSort.key === k ? (invSort.dir === 'asc' ? '↑' : '↓') : '';
@@ -2238,6 +2339,43 @@ function renderInventoryTable() {
     if (typeof va === 'number' && typeof vb === 'number') return (va - vb) * dir;
     return String(va ?? '').localeCompare(String(vb ?? '')) * dir;
   });
+
+  const gridBody = document.getElementById('inventory-grid-body');
+  if (gridBody) {
+    gridBody.innerHTML = rows.length ? rows.map(i => {
+      const qty = Number(i.quantity || 0);
+      const unit = Number(i.unitPrice || 0);
+      const total = qty * unit;
+      return `
+        <article class="bg-main border border-ui rounded-[6px] overflow-hidden flex flex-col">
+          <div class="px-2 py-1.5 bg-surf border-b border-ui flex items-center justify-between gap-1 mono-num text-[10px]">
+            <span class="font-bold text-main truncate">[${escapeHtml(i.setCode || 'MTG')}] · ${escapeHtml(i.conditionGrade || 'NM')}</span>
+            <span class="px-1.5 py-0.5 rounded-[3px] solid-badge text-[9px] text-mut shrink-0">${escapeHtml(i.rarity || '—')}</span>
+          </div>
+          <div class="p-2 bg-main cursor-pointer" data-action="open-detail" data-card-id="${Number(i.cardId)}">
+            <div class="mtg-card-frame">${buildCardImageHtml(i, 'normal')}</div>
+          </div>
+          <div class="p-2 bg-surf border-t border-ui flex-1 flex flex-col justify-between gap-2">
+            <div>
+              <button data-action="open-detail" data-card-id="${Number(i.cardId)}" class="w-full text-left text-xs font-bold text-main hover:text-[var(--accent)] truncate cursor-pointer" title="${escapeHtml(i.name)}">${escapeHtml(i.name)}</button>
+              <div class="flex items-center justify-between gap-1 mt-1 mono-num text-[10px]">
+                <span class="text-mut">${formatEur(unit)}</span>
+                <span class="font-bold text-acc">Total: ${formatEur(total)}</span>
+              </div>
+            </div>
+            <div class="pt-1.5 border-t border-ui flex items-center justify-between gap-1">
+              <div class="inline-flex items-center gap-1">
+                <button data-action="inv-step" data-item-id="${Number(i.id)}" data-next-qty="${qty - 1}" data-card-name="${escapeHtml(i.name)}" class="w-5 h-5 rounded-[3px] bg-main border border-ui hover:border-[var(--accent)] mono-num text-xs leading-none cursor-pointer">−</button>
+                <input type="number" min="0" max="999" value="${qty}" data-change-action="inv-set" data-item-id="${Number(i.id)}" data-card-name="${escapeHtml(i.name)}" class="w-10 h-6 px-1 rounded-[3px] bg-main border border-ui focus:border-[var(--accent)] focus:outline-none mono-num text-xs font-bold text-main text-center" />
+                <button data-action="inv-step" data-item-id="${Number(i.id)}" data-next-qty="${qty + 1}" data-card-name="${escapeHtml(i.name)}" class="w-5 h-5 rounded-[3px] bg-main border border-ui hover:border-[var(--accent)] mono-num text-xs leading-none cursor-pointer">+</button>
+              </div>
+              <button data-action="inv-step" data-item-id="${Number(i.id)}" data-next-qty="0" data-card-name="${escapeHtml(i.name)}" class="px-1.5 py-0.5 rounded-[3px] bg-main border border-ui hover:border-[var(--neg)] mono-num text-[10px] text-mut hover:text-[var(--neg)] cursor-pointer">Quitar</button>
+            </div>
+          </div>
+        </article>
+      `;
+    }).join('') : `<div class="col-span-full py-8 text-center text-xs text-mut">No hay cartas en tu colección con ese filtro.</div>`;
+  }
 
   const tbody = document.getElementById('inventory-table-body');
   if (!tbody) return;
@@ -2639,6 +2777,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   await loadAuthSession();
   await Promise.all([
     loadAllCatalogCards(),
+    loadMarketTicker(),
     loadInventory(),
     loadCart()
   ]);
@@ -2723,6 +2862,12 @@ document.addEventListener('DOMContentLoaded', async () => {
       pickInvAutocompleteCard(actionEl.dataset.cardKey || '');
     } else if (action === 'trigger-bulk-sync') {
       triggerBulkSync(actionEl);
+    } else if (action === 'reshuffle-market') {
+      reshuffleMarket();
+    } else if (action === 'reshuffle-catalog') {
+      reshuffleCatalog();
+    } else if (action === 'set-inv-view') {
+      setInventoryViewMode(actionEl.dataset.iview || 'grid');
     } else if (action === 'toggle-wishlist') {
       toggleWishlist(Number(actionEl.dataset.cardId), actionEl.dataset.from || 'modal');
     } else if (action === 'open-scryfall-market') {

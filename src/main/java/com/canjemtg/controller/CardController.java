@@ -34,6 +34,13 @@ public class CardController {
         return cardService.listCards(q, tag, sort, dir, limit, fallbackScryfall);
     }
 
+    @GetMapping("/random")
+    @Operation(summary = "Obtener una muestra aleatoria de cartas del catálogo")
+    public List<CardDto> getRandomCards(
+            @RequestParam(defaultValue = "16") int limit) {
+        return cardService.getRandomCards(limit);
+    }
+
     @GetMapping("/{id}")
     @Operation(summary = "Obtener detalle y ofertas de una carta por ID")
     public CardDetailDto getCardDetail(
