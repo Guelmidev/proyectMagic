@@ -265,7 +265,7 @@
             <div class="grid grid-cols-3 gap-1.5">
               <button id="market-insp-cart-btn" data-action="add-cart" data-card-id="" class="py-1.5 rounded-[4px] btn-acc mono-num text-[11px] font-semibold cursor-pointer">+ Cesta</button>
               <button id="market-insp-deck-btn" data-action="add-deck" data-card-id="" class="py-1.5 rounded-[4px] bg-alt border border-ui hover:border-[var(--accent)] mono-num text-[11px] font-medium text-main cursor-pointer">+ Mazo</button>
-              <button id="market-insp-detail-btn" data-action="open-detail" data-card-id="" class="py-1.5 rounded-[4px] bg-main border border-ui hover:border-[var(--accent)] mono-num text-[11px] font-medium text-main cursor-pointer">Ficha</button>
+              <button id="market-insp-detail-btn" data-action="open-card-page" data-card-id="" class="py-1.5 rounded-[4px] bg-main border border-ui hover:border-[var(--accent)] mono-num text-[11px] font-medium text-main cursor-pointer">Ficha</button>
             </div>
           </aside>
         </div>
@@ -619,6 +619,25 @@
           </button>
           <div id="orders-history-panel" class="hidden divide-y divide-[var(--border)]"></div>
         </div>
+      </section>
+
+      <!-- ==================================================================
+           VISTA DEDICADA DE DETALLE DE CARTA (DESDE MERCADO / TICKER)
+           ================================================================== -->
+      <section id="view-carta" class="module-section hidden space-y-4">
+        <div class="bg-surf border border-ui rounded-[6px] px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2">
+          <div class="flex flex-wrap items-center gap-2.5 min-w-0">
+            <button type="button" data-action="close-card-page" class="px-2.5 py-1 rounded-[4px] bg-main border border-ui hover:border-[var(--accent)] mono-num text-[11px] font-semibold text-main cursor-pointer transition-colors shrink-0">
+              ← Volver a Mercado
+            </button>
+            <nav aria-label="Ruta de carta" class="mono-num text-[11px] text-mut truncate">
+              <span id="card-page-breadcrumb">Mercado / —</span>
+            </nav>
+          </div>
+          <span class="mono-num text-[10px] uppercase text-mut hidden sm:inline">Esc para volver</span>
+        </div>
+
+        <div id="card-page-body" class="bg-surf border border-ui rounded-[6px] p-4 sm:p-5"></div>
       </section>
     </main>
   </div>

@@ -455,6 +455,24 @@ html, body {
   gap: 16px;
 }
 
+/* Vista dedicada de detalle de carta (#view-carta) */
+.card-page-grid {
+  display: grid;
+  grid-template-columns: 300px minmax(0, 1fr);
+  gap: 20px;
+  align-items: start;
+}
+.card-page-media {
+  position: sticky;
+  top: 52px;
+}
+.card-page-media .mtg-card-frame {
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.14);
+}
+[data-theme="carbon"] .card-page-media .mtg-card-frame {
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.45);
+}
+
 /* Tablas densas con scroll horizontal seguro */
 .table-scroll-wrap {
   width: 100%;
@@ -613,6 +631,18 @@ html, body {
   }
   .kpi-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 900px) {
+  .card-page-grid {
+    grid-template-columns: 1fr;
+  }
+  .card-page-media {
+    position: static;
+    max-width: 300px;
+    width: 100%;
+    margin: 0 auto;
   }
 }
 

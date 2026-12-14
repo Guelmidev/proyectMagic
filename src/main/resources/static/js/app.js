@@ -32,6 +32,9 @@ let invSort = { key: 'total', dir: 'desc' };
 let toastTimer = null;
 let activeInspectedCardId = null;
 let lastHoverKey = '';
+let savedMarketScrollY = 0;
+let activeCardPageId = null;
+let cardPageSeq = 0;
 
 let currentUser = {
   loggedIn: false,
@@ -455,6 +458,7 @@ async function refreshUserScopedData() {
 // ============================================================================
 async function switchModule(mod) {
   activeModule = mod;
+  activeCardPageId = null;
   document.querySelectorAll('.module-section').forEach(s => s.classList.add('hidden'));
   const view = document.getElementById(`view-${mod}`);
   if (view) view.classList.remove('hidden');
@@ -517,7 +521,7 @@ function renderMarketTicker() {
     const arrow = isUp ? '▲' : '▼';
     const deltaStr = `${isUp ? '+' : ''}${trend.toFixed(1)}%`;
     return `
-      <button type="button" data-action="open-detail" data-card-id="${escapeHtml(cardKey)}" class="market-ticker-item">
+      <button type="button" data-action="open-card-page" data-card-id="${escapeHtml(cardKey)}" class="market-ticker-item">
         <span class="market-ticker-name">${escapeHtml(c.name)}</span>
         <span class="market-ticker-set">[${escapeHtml(c.setCode || 'MTG')}]</span>
         <span class="market-ticker-price ${cls}">${formatEur(c.priceEur)}</span>
@@ -638,14 +642,14 @@ function renderCarousel() {
           <span class="mono-num text-[10px] font-bold px-1.5 py-0.5 rounded-[3px] solid-badge" style="color:${trendCol}">${trendStr}</span>
         </div>
 
-        <div class="p-2 bg-main cursor-pointer" data-action="open-detail" data-card-id="${Number(c.id)}">
+        <div class="p-2 bg-main cursor-pointer" data-action="open-card-page" data-card-id="${Number(c.id)}">
           <div class="mtg-card-frame">${buildCardImageHtml(c, 'normal')}</div>
         </div>
 
         <div class="p-2.5 bg-surf border-t border-ui flex-1 flex flex-col justify-between gap-2">
           <div>
             <div class="flex items-start justify-between gap-1.5">
-              <button data-action="open-detail" data-card-id="${Number(c.id)}" class="text-left text-xs font-bold text-main hover:text-[var(--accent)] truncate cursor-pointer">${escapeHtml(c.name)}</button>
+              <button data-action="open-card-page" data-card-id="${Number(c.id)}" class="text-left text-xs font-bold text-main hover:text-[var(--accent)] truncate cursor-pointer">${escapeHtml(c.name)}</button>
               ${renderManaBadges(c.mana)}
             </div>
             <div class="mono-num text-[10px] text-mut truncate mt-0.5">${escapeHtml(c.typeLine || '')}</div>
@@ -772,11 +776,11 @@ function renderMarketTable() {
       <tr data-market-card-id="${escapeHtml(cardKey)}" data-hover-action="inspect-market" data-card-id="${escapeHtml(cardKey)}" class="hover:bg-[var(--surface-2)]/60 ${isActive ? 'row-active' : ''}">
         <td class="py-2 px-3.5">
           <div class="flex items-center gap-2.5">
-            <div class="mtg-thumb-frame cursor-pointer" data-action="open-detail" data-card-id="${escapeHtml(cardKey)}">
+            <div class="mtg-thumb-frame cursor-pointer" data-action="open-card-page" data-card-id="${escapeHtml(cardKey)}">
               ${buildCardImageHtml(c, 'small')}
             </div>
             <div class="min-w-0">
-              <button data-action="open-detail" data-card-id="${escapeHtml(cardKey)}" class="text-xs font-semibold text-main hover:text-[var(--accent)] text-left block truncate cursor-pointer">
+              <button data-action="open-card-page" data-card-id="${escapeHtml(cardKey)}" class="text-xs font-semibold text-main hover:text-[var(--accent)] text-left block truncate cursor-pointer">
                 ${escapeHtml(c.name)} ${c.foil ? '<span class="mono-num text-[9px] px-1 py-0.2 rounded-[3px] bg-acc-soft ml-1">FOIL</span>' : ''}${isTransient ? '<span class="mono-num text-[9px] px-1 py-0.2 rounded-[3px] solid-badge ml-1">SCRYFALL</span>' : ''}
               </button>
               <div class="mono-num text-[10px] text-mut truncate">${escapeHtml(c.typeLine || '')} · ${escapeHtml(c.seller || 'MadridSingles')}</div>
@@ -977,6 +981,192 @@ function closeCardDetailModal() {
   modal.classList.remove('flex');
 }
 
+async function openCardPage(cardIdOrKey, opts = {}) {
+  const view = document.getElementById('view-carta');
+  const body = document.getElementById('card-page-body');
+  const breadcrumb = document.getElementById('card-page-breadcrumb');
+  if (!view || !body) return;
+
+  if (activeModule === 'mercado') {
+    savedMarketScrollY = window.scrollY || 0;
+  }
+
+  document.querySelectorAll('.module-section').forEach(s => s.classList.add('hidden'));
+  view.classList.remove('hidden');
+  activeModule = 'carta';
+
+  document.querySelectorAll('.nav-btn').forEach(btn => {
+    btn.classList.toggle('active', btn.getAttribute('data-nav') === 'mercado');
+  });
+
+  if (!opts.preserveScroll) {
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+    if (breadcrumb) breadcrumb.textContent = 'Mercado / Cargando...';
+    body.innerHTML = `<div class="py-16 text-center mono-num text-xs text-mut">Cargando ficha completa de carta...</div>`;
+  }
+
+  const seq = ++cardPageSeq;
+
+  try {
+    const { id: cardId } = await ensurePersistedCard(cardIdOrKey);
+    const detail = await Api.cards.detail(cardId);
+    if (seq !== cardPageSeq) return;
+
+    const c = detail.card;
+    const inWish = Boolean(detail.inWishlist);
+    const offers = Array.isArray(detail.offers) ? detail.offers : [];
+    const cardFormats = Array.isArray(c.formats) ? c.formats.map(f => String(f).toLowerCase()) : [];
+    const formatsAll = ['standard', 'pioneer', 'modern', 'commander', 'legacy', 'pauper'];
+
+    activeCardPageId = Number(c.id);
+    if (breadcrumb) {
+      breadcrumb.textContent = `Mercado / ${c.name || 'Carta'}`;
+    }
+
+    const trend = Number(c.trend7d || 0);
+    const isUp = trend > 0;
+    const trendCol = isUp ? 'var(--pos)' : 'var(--neg)';
+    const trendArrow = isUp ? '▲' : '▼';
+    const trendStr = `${isUp ? '+' : ''}${trend.toFixed(1)}%`;
+
+    body.innerHTML = `
+      <div class="card-page-grid">
+        <div class="card-page-media space-y-3">
+          <div class="mtg-card-frame">${buildCardImageHtml(c, 'normal')}</div>
+          <div class="flex flex-wrap items-center gap-1.5">
+            <span class="mono-num text-[10px] font-bold px-2 py-0.5 rounded-[4px] solid-badge">[${escapeHtml(c.setCode || 'MTG')}]</span>
+            ${c.rarity ? `<span class="mono-num text-[10px] font-semibold px-2 py-0.5 rounded-[4px] solid-badge text-mut">${escapeHtml(c.rarity)}</span>` : ''}
+            <span class="mono-num text-[10px] font-semibold px-2 py-0.5 rounded-[4px] solid-badge">${escapeHtml(c.conditionGrade || 'NM')}</span>
+            ${c.foil ? '<span class="mono-num text-[10px] font-bold px-2 py-0.5 rounded-[4px] bg-acc-soft uppercase">FOIL</span>' : ''}
+          </div>
+        </div>
+
+        <div class="space-y-5 min-w-0">
+          <div class="space-y-2 pb-4 border-b border-ui">
+            <div class="flex flex-wrap items-start justify-between gap-3">
+              <div class="min-w-0">
+                <h1 class="text-xl font-bold text-main leading-tight">${escapeHtml(c.name)}</h1>
+                <div class="mono-num text-xs text-mut mt-1">${escapeHtml(c.typeLine || '—')}</div>
+              </div>
+              <div class="shrink-0 pt-0.5">${renderManaBadges(c.mana)}</div>
+            </div>
+
+            <div class="flex flex-wrap items-center gap-2.5 pt-2">
+              <span class="mono-num text-2xl font-bold text-main">${formatEur(c.priceEur)}</span>
+              <span class="mono-num text-xs font-bold px-2 py-0.5 rounded-[4px] solid-badge" style="color:${trendCol}">${trendArrow} ${trendStr} · 7D</span>
+              <span class="mono-num text-[11px] text-mut">Vendedor destacado: <strong class="text-main">${escapeHtml(c.seller || 'MadridSingles')}</strong></span>
+            </div>
+          </div>
+
+          <div class="p-3.5 rounded-[5px] bg-main border border-ui space-y-1.5">
+            <div class="mono-num text-[10px] uppercase font-bold text-mut">Texto de reglas</div>
+            <p class="oracle-text text-xs sm:text-[13px] text-main leading-relaxed">${formatOracleText(c.oracleText)}</p>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-2">
+            <button type="button" data-action="add-cart" data-card-id="${Number(c.id)}" class="px-3.5 py-2 rounded-[4px] btn-acc mono-num text-xs font-semibold cursor-pointer">+ Añadir a cesta</button>
+            <button type="button" data-action="add-deck" data-card-id="${Number(c.id)}" class="px-3.5 py-2 rounded-[4px] bg-alt border border-ui hover:border-[var(--accent)] mono-num text-xs font-medium text-main cursor-pointer">+ Añadir al mazo</button>
+            <button type="button" data-action="add-inv-quick" data-card-id="${Number(c.id)}" data-cond="${escapeHtml(c.conditionGrade || 'NM')}" class="px-3.5 py-2 rounded-[4px] bg-main border border-ui hover:border-[var(--accent)] mono-num text-xs font-medium text-main cursor-pointer">+ Añadir a colección</button>
+            <button type="button" data-action="toggle-wishlist" data-card-id="${Number(c.id)}" data-from="card-page" class="px-3.5 py-2 rounded-[4px] bg-main border border-ui hover:border-[var(--accent)] mono-num text-xs font-medium text-main cursor-pointer">${inWish ? '★ En Deseados' : '☆ Añadir a Deseados'}</button>
+          </div>
+
+          <div class="space-y-2">
+            <div class="mono-num text-[10px] uppercase font-bold text-mut">Legalidad por formato</div>
+            <div class="grid grid-cols-2 sm:grid-cols-3 gap-2">
+              ${formatsAll.map(f => {
+                const leg = cardFormats.includes(f);
+                return `
+                  <div class="px-2.5 py-1.5 rounded-[4px] border border-ui flex items-center justify-between mono-num text-[11px] uppercase" style="background-color:${leg ? 'var(--accent-soft)' : 'var(--bg)'}; color:${leg ? 'var(--accent)' : 'var(--muted)'};">
+                    <span class="font-semibold">${f}</span>
+                    <span>${leg ? 'Legal' : 'No'}</span>
+                  </div>
+                `;
+              }).join('')}
+            </div>
+          </div>
+
+          <div class="space-y-2">
+            <div class="flex items-center justify-between">
+              <span class="mono-num text-[10px] uppercase font-bold text-mut">Ofertas de Vendedores Verificados</span>
+              <span class="mono-num text-[10px] text-mut">${offers.length} ${offers.length === 1 ? 'oferta' : 'ofertas'}</span>
+            </div>
+            <div class="border border-ui rounded-[5px] overflow-hidden">
+              <div class="table-scroll-wrap">
+                <table class="data-table text-left" style="min-width: 440px;">
+                  <thead>
+                    <tr class="border-b border-ui bg-alt mono-num text-[10px] uppercase text-mut">
+                      <th class="py-2 px-3 font-semibold">Vendedor</th>
+                      <th class="py-2 px-3 font-semibold">Estado</th>
+                      <th class="py-2 px-3 font-semibold text-right">Precio</th>
+                      <th class="py-2 px-3 font-semibold text-right">Acción</th>
+                    </tr>
+                  </thead>
+                  <tbody class="divide-y divide-[var(--border)] bg-main">
+                    ${offers.length ? offers.map(o => `
+                      <tr class="hover:bg-[var(--surface-2)]/60">
+                        <td class="py-2 px-3 text-xs font-medium text-main">${escapeHtml(o.seller || 'MadridSingles')}</td>
+                        <td class="py-2 px-3 mono-num text-xs text-mut">${escapeHtml(o.conditionGrade || 'NM')}</td>
+                        <td class="py-2 px-3 mono-num text-xs font-bold text-main text-right">${formatEur(o.priceEur)}</td>
+                        <td class="py-2 px-3 text-right">
+                          <button
+                            type="button"
+                            data-action="add-cart-offer"
+                            data-card-id="${Number(c.id)}"
+                            data-seller="${escapeHtml(o.seller || 'MadridSingles')}"
+                            data-cond="${escapeHtml(o.conditionGrade || 'NM')}"
+                            data-price="${Number(o.priceEur || 0)}"
+                            class="px-2.5 py-1 rounded-[4px] btn-acc mono-num text-[10px] font-semibold cursor-pointer"
+                          >+ Cesta</button>
+                        </td>
+                      </tr>
+                    `).join('') : `
+                      <tr>
+                        <td colspan="4" class="py-4 px-3 text-center text-xs text-mut">No hay ofertas verificadas disponibles en este momento.</td>
+                      </tr>
+                    `}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    `;
+  } catch (err) {
+    if (seq !== cardPageSeq) return;
+    if (breadcrumb) breadcrumb.textContent = 'Mercado / Error';
+    body.innerHTML = `<div class="py-12 text-center text-xs" style="color:var(--neg);">Error al cargar la ficha de carta: ${escapeHtml(err.message || 'Error desconocido')}</div>`;
+  }
+}
+
+function closeCardPage() {
+  const cardView = document.getElementById('view-carta');
+  const marketView = document.getElementById('view-mercado');
+  if (cardView) cardView.classList.add('hidden');
+  if (marketView) marketView.classList.remove('hidden');
+  activeModule = 'mercado';
+  activeCardPageId = null;
+
+  document.querySelectorAll('.nav-btn').forEach(btn => {
+    btn.classList.toggle('active', btn.getAttribute('data-nav') === 'mercado');
+  });
+
+  window.scrollTo(0, savedMarketScrollY);
+}
+
+async function quickAddCardToInventory(cardIdOrKey, conditionGrade = 'NM') {
+  try {
+    const { id: cardId, card } = await ensurePersistedCard(cardIdOrKey);
+    const cond = conditionGrade || card?.conditionGrade || 'NM';
+    inventoryData = await Api.inventory.add(cardId, 1, cond);
+    renderInventoryModule();
+    if (decks.length) await loadDecks();
+    showToast(`Añadida 1x ${card?.name || 'carta'} (${cond}) a Mi Colección.`);
+  } catch (err) {
+    showToast(err.message || 'No se pudo añadir a Mi Colección.');
+  }
+}
+
 async function toggleWishlist(cardId, from = 'modal') {
   try {
     const res = await Api.wishlist.toggle(cardId);
@@ -990,6 +1180,12 @@ async function toggleWishlist(cardId, from = 'modal') {
     }
     if (from === 'modal') {
       await openCardDetailModal(cardId);
+    }
+    const cardPageEl = document.getElementById('view-carta');
+    const isCardPageOpenForCard = cardPageEl && !cardPageEl.classList.contains('hidden') &&
+      (from === 'card-page' || (activeCardPageId !== null && String(activeCardPageId) === String(cardId)));
+    if (isCardPageOpenForCard) {
+      await openCardPage(cardId, { preserveScroll: true });
     }
     if (activeModule === 'coleccion' && collectionTab === 'wishlist') {
       await loadWishlistCards();
@@ -2858,6 +3054,14 @@ document.addEventListener('DOMContentLoaded', async () => {
       toggleSyntaxFilter(actionEl.dataset.token || '');
     } else if (action === 'open-detail') {
       if (actionEl.dataset.cardId) openCardDetailModal(actionEl.dataset.cardId);
+    } else if (action === 'open-card-page') {
+      if (actionEl.dataset.cardId) openCardPage(actionEl.dataset.cardId);
+    } else if (action === 'close-card-page') {
+      closeCardPage();
+    } else if (action === 'add-inv-quick') {
+      if (actionEl.dataset.cardId) {
+        quickAddCardToInventory(actionEl.dataset.cardId, actionEl.dataset.cond || 'NM');
+      }
     } else if (action === 'add-cart') {
       if (actionEl.dataset.cardId) addToCart(actionEl.dataset.cardId);
     } else if (action === 'add-cart-offer') {
@@ -2984,12 +3188,14 @@ document.addEventListener('DOMContentLoaded', async () => {
       const detailModal = document.getElementById('card-detail-modal');
       const scryfallModal = document.getElementById('scryfall-modal');
       const drawer = document.getElementById('cart-drawer');
+      const cardPageView = document.getElementById('view-carta');
       if (!authModal.classList.contains('hidden')) closeAuthModal();
       else if (!deckModal.classList.contains('hidden')) closeNewDeckModal();
       else if (importModal && !importModal.classList.contains('hidden')) closeImportDeckModal();
       else if (!detailModal.classList.contains('hidden')) closeCardDetailModal();
       else if (!scryfallModal.classList.contains('hidden')) closeScryfallModal();
       else if (!drawer.classList.contains('hidden')) openCartDrawer(false);
+      else if (cardPageView && !cardPageView.classList.contains('hidden')) closeCardPage();
       else if (searchQuery) clearSearchInput();
       return;
     }
