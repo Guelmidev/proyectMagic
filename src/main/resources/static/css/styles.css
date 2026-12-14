@@ -1,0 +1,359 @@
+:root,
+[data-theme="tiza"] {
+  --bg: #F5F5F3;
+  --surface: #FFFFFF;
+  --surface-2: #EBEBE6;
+  --border: #DCDCD6;
+  --ink: #17191A;
+  --muted: #5C6366;
+  --accent: #0F766E;
+  --accent-hover: #0B5D57;
+  --accent-soft: #E6F4F1;
+  --accent-ink: #FFFFFF;
+  --pos: #15803D;
+  --neg: #B91C1C;
+}
+
+[data-theme="carbon"] {
+  --bg: #121415;
+  --surface: #1A1D1F;
+  --surface-2: #23272A;
+  --border: #2F3438;
+  --ink: #EAECEF;
+  --muted: #939CA3;
+  --accent: #4E9F87;
+  --accent-hover: #3F8671;
+  --accent-soft: #1B2E29;
+  --accent-ink: #0E1312;
+  --pos: #34D399;
+  --neg: #F87171;
+}
+
+*, *::before, *::after {
+  box-sizing: border-box;
+}
+
+html, body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  max-width: 100vw;
+  overflow-x: hidden;
+  background-color: var(--bg);
+  color: var(--ink);
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+  font-size: 13px;
+  line-height: 1.45;
+  -webkit-font-smoothing: antialiased;
+}
+
+.mono-num {
+  font-family: 'IBM Plex Mono', monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+.bg-main { background-color: var(--bg); }
+.bg-surf { background-color: var(--surface); }
+.bg-alt { background-color: var(--surface-2); }
+.border-ui { border-color: var(--border); }
+.text-main { color: var(--ink); }
+.text-mut { color: var(--muted); }
+.text-acc { color: var(--accent); }
+.bg-acc-soft { background-color: var(--accent-soft); color: var(--accent); }
+
+.btn-acc {
+  background-color: var(--accent);
+  color: var(--accent-ink);
+  border: 1px solid var(--accent);
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+.btn-acc:hover {
+  background-color: var(--accent-hover);
+  border-color: var(--accent-hover);
+}
+.btn-acc:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.solid-badge {
+  background-color: var(--surface);
+  color: var(--ink);
+  border: 1px solid var(--border);
+}
+
+.ui-icon {
+  width: 15px;
+  height: 15px;
+  flex-shrink: 0;
+}
+
+/* Layout principal adaptable */
+.app-shell {
+  display: grid;
+  grid-template-columns: 216px minmax(0, 1fr);
+  min-height: calc(100vh - 38px);
+  width: 100%;
+}
+
+.sidebar-panel {
+  background-color: var(--surface);
+  border-right: 1px solid var(--border);
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 16px;
+  min-width: 0;
+}
+
+.main-stage {
+  min-width: 0;
+  padding: 16px;
+  width: 100%;
+}
+
+.nav-btn {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  border-radius: 5px;
+  border: 1px solid transparent;
+  color: var(--muted);
+  font-size: 12.5px;
+  font-weight: 500;
+  background: transparent;
+  cursor: pointer;
+  text-align: left;
+  white-space: nowrap;
+}
+.nav-btn:hover {
+  background-color: var(--surface-2);
+  color: var(--ink);
+}
+.nav-btn.active {
+  background-color: var(--accent-soft);
+  color: var(--accent);
+  border-color: var(--border);
+  font-weight: 600;
+}
+
+/* Pips de maná WUBRG */
+.mana-pip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 17px;
+  height: 17px;
+  border-radius: 9999px;
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 10px;
+  font-weight: 700;
+  border: 1px solid rgba(0, 0, 0, 0.22);
+  line-height: 1;
+  flex-shrink: 0;
+}
+.mana-W { background: #F8F4DE; color: #3D351E; }
+.mana-U { background: #CDE4F5; color: #123D5C; }
+.mana-B { background: #D1C8D6; color: #24192B; }
+.mana-R { background: #F5CFC3; color: #631F12; }
+.mana-G { background: #C8E6CE; color: #164723; }
+.mana-C { background: #E2E5E7; color: #32373B; }
+
+/* Marcos de carta completa MTG 63:88 (Scryfall) */
+.mtg-card-frame {
+  width: 100%;
+  aspect-ratio: 63 / 88;
+  border-radius: 4.5%;
+  background-color: var(--surface-2);
+  overflow: hidden;
+  border: 1px solid var(--border);
+  position: relative;
+}
+.mtg-card-frame img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+/* Miniatura de carta completa 63:88 para tablas y listas */
+.mtg-thumb-frame {
+  width: 30px;
+  height: 42px;
+  min-width: 30px;
+  aspect-ratio: 63 / 88;
+  border-radius: 3px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  background-color: var(--surface-2);
+  flex-shrink: 0;
+}
+.mtg-thumb-frame img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+/* Carrusel horizontal contenido (siempre carta completa 63:88) */
+.carousel-track {
+  display: flex;
+  gap: 12px;
+  overflow-x: auto;
+  scroll-behavior: smooth;
+  scroll-snap-type: x mandatory;
+  padding-bottom: 6px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--border) transparent;
+}
+.carousel-item {
+  flex: 0 0 206px;
+  scroll-snap-align: start;
+}
+
+/* Rejillas con inspector sticky */
+.market-split {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 264px;
+  gap: 16px;
+  align-items: start;
+}
+.deck-split {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 264px;
+  gap: 16px;
+  align-items: start;
+}
+.sticky-inspector {
+  position: sticky;
+  top: 52px;
+}
+
+.deck-columns-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+  gap: 12px;
+}
+.deck-spoiler-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(168px, 1fr));
+  gap: 12px;
+}
+.scryfall-results-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(185px, 1fr));
+  gap: 12px;
+}
+.kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+.trade-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+
+/* Tablas densas con scroll horizontal seguro */
+.table-scroll-wrap {
+  width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+.data-table {
+  width: 100%;
+  border-collapse: collapse;
+  min-width: 640px;
+}
+.sortable-th {
+  cursor: pointer;
+  user-select: none;
+  white-space: nowrap;
+}
+.sortable-th:hover {
+  color: var(--ink);
+}
+
+/* Badges de estado */
+.status-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: 3px;
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  border: 1px solid var(--border);
+}
+.status-pendiente {
+  background-color: var(--surface-2);
+  color: var(--muted);
+}
+.status-aceptado,
+.status-completado {
+  background-color: var(--accent-soft);
+  color: var(--pos);
+  border-color: var(--accent);
+}
+.status-rechazado {
+  background-color: var(--surface-2);
+  color: var(--neg);
+}
+
+/* Media queries explícitas */
+@media (max-width: 1024px) {
+  .app-shell {
+    grid-template-columns: 1fr;
+  }
+  .sidebar-panel {
+    border-right: none;
+    border-bottom: 1px solid var(--border);
+    padding: 8px 12px;
+    flex-direction: row;
+    align-items: center;
+    overflow-x: auto;
+    gap: 8px;
+  }
+  .sidebar-nav-list {
+    display: flex;
+    flex-direction: row;
+    gap: 6px;
+  }
+  .sidebar-brand-block,
+  .sidebar-footer-stack {
+    display: none;
+  }
+  .market-split,
+  .deck-split {
+    grid-template-columns: 1fr;
+  }
+  .sticky-inspector {
+    position: static;
+  }
+  .kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 768px) {
+  .main-stage {
+    padding: 12px;
+  }
+  .trade-grid {
+    grid-template-columns: 1fr;
+  }
+  .carousel-item {
+    flex: 0 0 186px;
+  }
+}
+
+@media (max-width: 480px) {
+  .kpi-grid {
+    grid-template-columns: 1fr;
+  }
+}

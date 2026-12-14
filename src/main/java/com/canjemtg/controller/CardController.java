@@ -1,0 +1,44 @@
+package com.canjemtg.controller;
+
+import com.canjemtg.dto.CardDtos.CardDetailDto;
+import com.canjemtg.dto.CardDtos.CardDto;
+import com.canjemtg.service.CardService;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import java.util.List;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.RequestHeader;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+
+@RestController
+@RequestMapping("/api/cards")
+@Tag(name = "Catálogo de Cartas", description = "Consulta y filtrado del mercado local de cartas")
+public class CardController {
+
+    private final CardService cardService;
+
+    public CardController(CardService cardService) {
+        this.cardService = cardService;
+    }
+
+    @GetMapping
+    @Operation(summary = "Listar cartas del catálogo con filtros y ordenación")
+    public List<CardDto> listCards(
+            @RequestParam(required = false) String q,
+            @RequestParam(required = false) String tag,
+            @RequestParam(required = false) String sort,
+            @RequestParam(required = false) String dir) {
+        return cardService.listCards(q, tag, sort, dir);
+    }
+
+    @GetMapping("/{id}")
+    @Operation(summary = "Obtener detalle y ofertas de una carta por ID")
+    public CardDetailDto getCardDetail(
+            @PathVariable Long id,
+            @RequestHeader(value = "X-Auth-Token", required = false) String token) {
+        return cardService.getCardDetail(id, token);
+    }
+}

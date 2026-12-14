@@ -1,0 +1,6 @@
+# Copia este archivo como application-local.properties y rellena tus credenciales locales
+# (application-local.properties está en .gitignore y nunca se subirá a GitHub)
+DB_URL=jdbc:h2:file:./data/canjemtg;AUTO_SERVER=TRUE
+DB_USERNAME=sa
+DB_PASSWORD=tu_password_local
+APP_AUTH_SECRET=tu_clave_secreta_local

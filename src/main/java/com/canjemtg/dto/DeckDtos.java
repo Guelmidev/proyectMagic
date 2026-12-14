@@ -1,0 +1,54 @@
+package com.canjemtg.dto;
+
+import jakarta.validation.constraints.NotBlank;
+import java.math.BigDecimal;
+import java.util.List;
+
+public final class DeckDtos {
+
+    private DeckDtos() {
+    }
+
+    public record DeckCreateRequest(
+            @NotBlank String name,
+            @NotBlank String format) {
+    }
+
+    public record DeckUpdateRequest(
+            @NotBlank String name,
+            @NotBlank String format) {
+    }
+
+    public record DeckCardChangeRequest(
+            Long cardId,
+            Integer delta) {
+    }
+
+    public record DeckCardDto(
+            Long deckCardId,
+            Long cardId,
+            String name,
+            String setCode,
+            Double cmc,
+            List<String> mana,
+            String typeLine,
+            BigDecimal priceEur,
+            String oracleText,
+            String imageNormalUrl,
+            String imageSmallUrl,
+            Integer quantity,
+            Integer ownedQty) {
+    }
+
+    public record DeckGroupDto(
+            String title,
+            List<DeckCardDto> cards) {
+    }
+
+    public record DeckDto(
+            Long id,
+            String name,
+            String format,
+            List<DeckGroupDto> groups) {
+    }
+}

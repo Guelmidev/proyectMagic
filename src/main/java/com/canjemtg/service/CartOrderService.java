@@ -1,0 +1,316 @@
+package com.canjemtg.service;
+
+import com.canjemtg.dto.CartOrderDtos.AddCartItemRequest;
+import com.canjemtg.dto.CartOrderDtos.CartItemDto;
+import com.canjemtg.dto.CartOrderDtos.CartSummaryDto;
+import com.canjemtg.dto.CartOrderDtos.CheckoutResponse;
+import com.canjemtg.dto.CartOrderDtos.MissingDeckCardsResultDto;
+import com.canjemtg.dto.CartOrderDtos.OrderDto;
+import com.canjemtg.dto.CartOrderDtos.OrderItemDto;
+import com.canjemtg.dto.CartOrderDtos.UpdateCartItemRequest;
+import com.canjemtg.entity.AppUser;
+import com.canjemtg.entity.Card;
+import com.canjemtg.entity.CartItem;
+import com.canjemtg.entity.Deck;
+import com.canjemtg.entity.DeckCard;
+import com.canjemtg.entity.InventoryItem;
+import com.canjemtg.entity.MarketOrder;
+import com.canjemtg.entity.OrderItem;
+import com.canjemtg.repository.CardRepository;
+import com.canjemtg.repository.CartItemRepository;
+import com.canjemtg.repository.DeckRepository;
+import com.canjemtg.repository.InventoryItemRepository;
+import com.canjemtg.repository.MarketOrderRepository;
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
+
+@Service
+public class CartOrderService {
+
+    private static final BigDecimal SHIPPING_PER_SELLER = new BigDecimal("2.50");
+    private static final String OPTIMIZED_SELLER = "MadridSingles";
+
+    private final CartItemRepository cartItemRepository;
+    private final MarketOrderRepository marketOrderRepository;
+    private final CardRepository cardRepository;
+    private final DeckRepository deckRepository;
+    private final InventoryItemRepository inventoryItemRepository;
+    private final AuthService authService;
+
+    public CartOrderService(
+            CartItemRepository cartItemRepository,
+            MarketOrderRepository marketOrderRepository,
+            CardRepository cardRepository,
+            DeckRepository deckRepository,
+            InventoryItemRepository inventoryItemRepository,
+            AuthService authService) {
+        this.cartItemRepository = cartItemRepository;
+        this.marketOrderRepository = marketOrderRepository;
+        this.cardRepository = cardRepository;
+        this.deckRepository = deckRepository;
+        this.inventoryItemRepository = inventoryItemRepository;
+        this.authService = authService;
+    }
+
+    @Transactional(readOnly = true)
+    public CartSummaryDto getCart(String token) {
+        AppUser user = authService.resolveUser(token);
+        return buildCartSummary(cartItemRepository.findByOwnerOrderByIdAsc(user));
+    }
+
+    @Transactional
+    public CartSummaryDto addToCart(AddCartItemRequest req, String token) {
+        if (req == null || req.cardId() == null) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Debes indicar una carta válida");
+        }
+
+        AppUser user = authService.resolveUser(token);
+        Card card = cardRepository.findById(req.cardId())
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Carta no encontrada"));
+
+        String seller = (req.seller() == null || req.seller().isBlank())
+                ? (card.getSeller() != null ? card.getSeller() : OPTIMIZED_SELLER)
+                : req.seller().trim();
+        String condition = (req.conditionGrade() == null || req.conditionGrade().isBlank())
+                ? (card.getConditionGrade() != null ? card.getConditionGrade() : "NM")
+                : req.conditionGrade().trim();
+        BigDecimal unitPrice = (req.unitPrice() != null && req.unitPrice().compareTo(BigDecimal.ZERO) > 0)
+                ? req.unitPrice().setScale(2, RoundingMode.HALF_UP)
+                : card.getPriceEur().setScale(2, RoundingMode.HALF_UP);
+        int qty = (req.quantity() != null && req.quantity() > 0) ? req.quantity() : 1;
+
+        mergeCartItem(user, card, seller, condition, unitPrice, qty);
+        return buildCartSummary(cartItemRepository.findByOwnerOrderByIdAsc(user));
+    }
+
+    @Transactional
+    public CartSummaryDto updateCartItem(Long itemId, UpdateCartItemRequest req, String token) {
+        AppUser user = authService.resolveUser(token);
+        CartItem item = cartItemRepository.findByIdAndOwner(itemId, user)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Artículo del carrito no encontrado"));
+
+        int delta = (req != null && req.delta() != null) ? req.delta() : 0;
+        int newQty = item.getQuantity() + delta;
+        if (newQty <= 0) {
+            cartItemRepository.delete(item);
+        } else {
+            item.setQuantity(newQty);
+            cartItemRepository.save(item);
+        }
+
+        return buildCartSummary(cartItemRepository.findByOwnerOrderByIdAsc(user));
+    }
+
+    @Transactional
+    public CartSummaryDto optimizeCartSellers(String token) {
+        AppUser user = authService.resolveUser(token);
+        List<CartItem> existing = cartItemRepository.findByOwnerOrderByIdAsc(user);
+        if (existing.isEmpty()) {
+            return buildCartSummary(existing);
+        }
+
+        Map<Long, CartItem> consolidated = new LinkedHashMap<>();
+        for (CartItem item : existing) {
+            Card card = item.getCard();
+            CartItem merged = consolidated.get(card.getId());
+            if (merged == null) {
+                consolidated.put(
+                        card.getId(),
+                        new CartItem(
+                                user,
+                                card,
+                                OPTIMIZED_SELLER,
+                                "NM",
+                                card.getPriceEur().setScale(2, RoundingMode.HALF_UP),
+                                item.getQuantity()
+                        ));
+            } else {
+                merged.setQuantity(merged.getQuantity() + item.getQuantity());
+            }
+        }
+
+        cartItemRepository.deleteByOwner(user);
+        cartItemRepository.flush();
+        List<CartItem> saved = cartItemRepository.saveAll(consolidated.values());
+        return buildCartSummary(saved);
+    }
+
+    @Transactional
+    public MissingDeckCardsResultDto addMissingFromDeck(Long deckId, String token) {
+        AppUser user = authService.resolveUser(token);
+        Deck deck = deckRepository.findByIdAndOwner(deckId, user)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Mazo no encontrado"));
+
+        Map<Long, Integer> ownedByCard = new HashMap<>();
+        for (InventoryItem inv : inventoryItemRepository.findByOwnerOrderByIdAsc(user)) {
+            ownedByCard.merge(inv.getCard().getId(), inv.getQuantity(), Integer::sum);
+        }
+
+        int addedCopies = 0;
+        for (DeckCard dc : deck.getCards()) {
+            Card card = dc.getCard();
+            int owned = ownedByCard.getOrDefault(card.getId(), 0);
+            int missing = Math.max(0, dc.getQuantity() - owned);
+            if (missing > 0) {
+                String seller = card.getSeller() != null ? card.getSeller() : OPTIMIZED_SELLER;
+                String cond = card.getConditionGrade() != null ? card.getConditionGrade() : "NM";
+                mergeCartItem(user, card, seller, cond, card.getPriceEur().setScale(2, RoundingMode.HALF_UP), missing);
+                addedCopies += missing;
+            }
+        }
+
+        CartSummaryDto summary = buildCartSummary(cartItemRepository.findByOwnerOrderByIdAsc(user));
+        return new MissingDeckCardsResultDto(addedCopies, summary);
+    }
+
+    @Transactional
+    public CheckoutResponse checkout(String token) {
+        AppUser user = authService.resolveUser(token);
+        List<CartItem> items = cartItemRepository.findByOwnerOrderByIdAsc(user);
+        if (items.isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "El carrito está vacío");
+        }
+
+        CartSummaryDto summary = buildCartSummary(items);
+
+        MarketOrder order = new MarketOrder();
+        order.setBuyer(user);
+        order.setSubtotal(summary.subtotal());
+        order.setShippingCost(summary.shippingCost());
+        order.setTotal(summary.total());
+        order.setPackageCount(summary.packageCount());
+        order.setStatus("COMPLETADO");
+
+        for (CartItem ci : items) {
+            order.addItem(new OrderItem(
+                    order,
+                    ci.getCard(),
+                    ci.getSeller(),
+                    ci.getConditionGrade(),
+                    ci.getQuantity(),
+                    ci.getUnitPrice()
+            ));
+
+            Optional<InventoryItem> invOpt = inventoryItemRepository
+                    .findByOwnerAndCardAndConditionGrade(user, ci.getCard(), ci.getConditionGrade());
+            if (invOpt.isPresent()) {
+                InventoryItem inv = invOpt.get();
+                inv.setQuantity(inv.getQuantity() + ci.getQuantity());
+                inventoryItemRepository.save(inv);
+            } else {
+                inventoryItemRepository.save(new InventoryItem(
+                        user,
+                        ci.getCard(),
+                        ci.getQuantity(),
+                        ci.getConditionGrade(),
+                        ci.getUnitPrice()
+                ));
+            }
+        }
+
+        MarketOrder savedOrder = marketOrderRepository.save(order);
+        cartItemRepository.deleteByOwner(user);
+
+        return new CheckoutResponse(
+                savedOrder.getId(),
+                "Pedido #" + savedOrder.getId() + " completado y añadido a tu inventario",
+                buildCartSummary(List.of())
+        );
+    }
+
+    @Transactional(readOnly = true)
+    public List<OrderDto> listOrders(String token) {
+        AppUser user = authService.resolveUser(token);
+        return marketOrderRepository.findByBuyerOrderByCreatedAtDesc(user).stream()
+                .map(order -> new OrderDto(
+                        order.getId(),
+                        order.getSubtotal(),
+                        order.getShippingCost(),
+                        order.getTotal(),
+                        order.getPackageCount(),
+                        order.getStatus(),
+                        order.getCreatedAt(),
+                        order.getItems().stream()
+                                .map(oi -> new OrderItemDto(
+                                        oi.getCard().getName(),
+                                        oi.getCard().getSetCode(),
+                                        oi.getSeller(),
+                                        oi.getConditionGrade(),
+                                        oi.getQuantity(),
+                                        oi.getUnitPrice()
+                                ))
+                                .toList()
+                ))
+                .toList();
+    }
+
+    private void mergeCartItem(
+            AppUser user,
+            Card card,
+            String seller,
+            String conditionGrade,
+            BigDecimal unitPrice,
+            int quantity) {
+        Optional<CartItem> existing = cartItemRepository.findByOwnerAndCardAndSeller(user, card, seller);
+        if (existing.isPresent()) {
+            CartItem item = existing.get();
+            item.setQuantity(item.getQuantity() + quantity);
+            cartItemRepository.save(item);
+        } else {
+            cartItemRepository.save(new CartItem(user, card, seller, conditionGrade, unitPrice, quantity));
+        }
+    }
+
+    private CartSummaryDto buildCartSummary(List<CartItem> items) {
+        BigDecimal subtotal = BigDecimal.ZERO;
+        Set<String> sellers = new HashSet<>();
+        int totalUnits = 0;
+
+        List<CartItemDto> itemDtos = items.stream()
+                .map(ci -> new CartItemDto(
+                        ci.getId(),
+                        ci.getCard().getId(),
+                        ci.getCard().getName(),
+                        ci.getCard().getSetCode(),
+                        ci.getSeller(),
+                        ci.getConditionGrade(),
+                        ci.getUnitPrice().setScale(2, RoundingMode.HALF_UP),
+                        ci.getQuantity()
+                ))
+                .toList();
+
+        for (CartItem ci : items) {
+            subtotal = subtotal.add(ci.getUnitPrice().multiply(BigDecimal.valueOf(ci.getQuantity())));
+            sellers.add(ci.getSeller());
+            totalUnits += ci.getQuantity();
+        }
+
+        int sellerCount = sellers.size();
+        BigDecimal shippingCost = SHIPPING_PER_SELLER
+                .multiply(BigDecimal.valueOf(sellerCount))
+                .setScale(2, RoundingMode.HALF_UP);
+        subtotal = subtotal.setScale(2, RoundingMode.HALF_UP);
+        BigDecimal total = subtotal.add(shippingCost).setScale(2, RoundingMode.HALF_UP);
+
+        return new CartSummaryDto(
+                itemDtos,
+                subtotal,
+                shippingCost,
+                total,
+                sellerCount,
+                sellerCount,
+                totalUnits
+        );
+    }
+}

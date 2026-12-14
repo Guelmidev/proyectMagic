@@ -1,0 +1,719 @@
+<!DOCTYPE html>
+<html lang="es" data-theme="tiza">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CANJE · MTG — Mercado, Mazos, Intercambios y Colección</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="css/styles.css" />
+</head>
+<body>
+  <!-- ========================================================================
+       BARRA SUPERIOR DE ESTUDIO (38PX) — 2 TEMAS, LOGIN Y CESTA
+       ======================================================================== -->
+  <header class="sticky top-0 z-40 min-h-[38px] bg-surf border-b border-ui px-3 py-1.5 flex flex-wrap items-center justify-between gap-2">
+    <div class="flex flex-wrap items-center gap-2">
+      <div class="flex items-center gap-1.5 pr-2 border-r border-ui">
+        <span class="w-2 h-2 rounded-[2px]" style="background-color: var(--accent);"></span>
+        <span class="mono-num text-xs font-bold tracking-tight text-main">CANJE · MTG</span>
+        <span class="hidden sm:inline mono-num text-[10px] text-mut">canje.gg</span>
+      </div>
+
+      <div class="flex items-center gap-1" role="group" aria-label="Selector de tema">
+        <button onclick="setTheme('tiza')" data-theme-btn="tiza" class="theme-btn px-2 py-0.5 rounded-[4px] mono-num text-[11px] font-medium border border-ui cursor-pointer">
+          Tiza y Jade
+        </button>
+        <button onclick="setTheme('carbon')" data-theme-btn="carbon" class="theme-btn px-2 py-0.5 rounded-[4px] mono-num text-[11px] font-medium border border-ui cursor-pointer">
+          Carbón y Salvia
+        </button>
+      </div>
+    </div>
+
+    <div class="flex items-center gap-2 shrink-0 ml-auto sm:ml-0">
+      <span class="hidden lg:inline mono-num text-[10px] text-mut" title="Atajos: / buscar · 1-4 módulos · Esc cerrar">Atajos: / · 1-4 · Esc</span>
+      <button id="auth-header-btn" onclick="openAuthModal()" class="px-2.5 py-0.5 rounded-[4px] bg-main border border-ui hover:border-[var(--accent)] mono-num text-[11px] font-medium text-main flex items-center gap-1.5 cursor-pointer">
+        <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>
+        </svg>
+        <span id="auth-header-label">Iniciar sesión</span>
+      </button>
+      <button onclick="openCartDrawer(true)" class="px-2.5 py-0.5 rounded-[4px] btn-acc mono-num text-[11px] font-semibold flex items-center gap-1.5 cursor-pointer">
+        <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <circle cx="9" cy="21" r="1"/><circle cx="20" cy="21" r="1"/>
+          <path d="M1 1h4l2.68 13.39a2 2 0 0 0 2 1.61h9.72a2 2 0 0 0 2-1.61L23 6H6"/>
+        </svg>
+        <span>Cesta</span>
+        <span id="header-cart-count" class="px-1 rounded-[3px] bg-black/20">0</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- ========================================================================
+       ESTRUCTURA PRINCIPAL (SIDEBAR + ÁREA DE TRABAJO)
+       ======================================================================== -->
+  <div class="app-shell">
+    <aside class="sidebar-panel">
+      <div class="space-y-4">
+        <div class="sidebar-brand-block pb-2 border-b border-ui">
+          <div class="mono-num text-[10px] uppercase tracking-wider text-mut">Plataforma Integral</div>
+          <div class="text-sm font-bold text-main">Magic: The Gathering</div>
+        </div>
+
+        <nav class="sidebar-nav-list space-y-1" aria-label="Navegación principal">
+          <button onclick="switchModule('mercado')" data-nav="mercado" class="nav-btn active">
+            <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M3 3v18h18"/><path d="m19 9-5 5-4-4-3 3"/>
+            </svg>
+            <span>1. Mercado</span>
+          </button>
+          <button onclick="switchModule('mazos')" data-nav="mazos" class="nav-btn">
+            <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <rect x="3" y="4" width="14" height="18" rx="2"/><path d="M17 7h2a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H9"/>
+            </svg>
+            <span>2. Mazos</span>
+          </button>
+          <button onclick="switchModule('intercambios')" data-nav="intercambios" class="nav-btn">
+            <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="m16 3 4 4-4 4"/><path d="M20 7H4"/><path d="m8 21-4-4 4-4"/><path d="M4 17h16"/>
+            </svg>
+            <span>3. Intercambios</span>
+          </button>
+          <button onclick="switchModule('coleccion')" data-nav="coleccion" class="nav-btn">
+            <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/>
+            </svg>
+            <span>4. Mi Colección</span>
+          </button>
+        </nav>
+      </div>
+
+      <!-- Tarjeta de sesión, resumen de cartera y enlaces de desarrollo -->
+      <div class="sidebar-footer-stack space-y-2">
+        <div class="p-2.5 rounded-[5px] bg-main border border-ui space-y-1.5">
+          <div id="sidebar-auth-logged" class="hidden space-y-1.5">
+            <div class="flex items-center justify-between gap-1">
+              <span id="sidebar-user-handle" class="text-[11px] font-semibold text-main truncate">@usuario_mtg</span>
+              <button onclick="logoutUser()" class="mono-num text-[10px] text-mut hover:text-main underline cursor-pointer">Salir</button>
+            </div>
+            <div id="sidebar-user-stats" class="mono-num text-[10px] text-mut">99.8% · 128 envíos</div>
+            <div class="pt-1.5 border-t border-ui flex items-center justify-between">
+              <span class="text-[11px] text-mut">Cartera</span>
+              <span id="sidebar-portfolio-val" class="mono-num text-xs font-bold text-acc">€0,00</span>
+            </div>
+          </div>
+          <div id="sidebar-auth-guest" class="space-y-2">
+            <div class="text-[11px] font-semibold text-main">Modo invitado</div>
+            <div class="text-[10px] text-mut leading-snug">Inicia sesión para guardar tus mazos, pedidos y colección.</div>
+            <button onclick="openAuthModal('login')" class="w-full py-1 rounded-[4px] btn-acc mono-num text-[11px] font-semibold cursor-pointer">
+              Iniciar sesión
+            </button>
+          </div>
+        </div>
+
+        <div class="flex items-center justify-between px-1 mono-num text-[10px] text-mut">
+          <a href="/swagger-ui.html" target="_blank" rel="noopener" class="hover:text-[var(--accent)] underline">Swagger API</a>
+          <a href="/h2-console" target="_blank" rel="noopener" class="hover:text-[var(--accent)] underline">H2 Console</a>
+        </div>
+      </div>
+    </aside>
+
+    <main class="main-stage">
+      <!-- ==================================================================
+           MÓDULO 1 — MERCADO (CARRUSEL 63:88 + TABLA DENSA + INSPECTOR 63:88)
+           ================================================================== -->
+      <section id="view-mercado" class="module-section space-y-4">
+        <!-- Carrusel Destacados del Mercado 7D (siempre carta completa 63:88) -->
+        <div class="bg-surf border border-ui rounded-[6px] p-3.5 space-y-3">
+          <div class="flex flex-wrap items-center justify-between gap-2 border-b border-ui pb-2.5">
+            <div class="flex flex-wrap items-center gap-2">
+              <h1 class="mono-num text-xs font-bold uppercase tracking-wider text-main">Destacados del Mercado · 7D</h1>
+              <div class="flex items-center gap-1">
+                <button onclick="setCarouselTab('movers')" data-ctab="movers" class="ctab-btn px-2 py-0.5 rounded-[4px] mono-num text-[11px] cursor-pointer">Mayores subidas</button>
+                <button onclick="setCarouselTab('commander')" data-ctab="commander" class="ctab-btn px-2 py-0.5 rounded-[4px] mono-num text-[11px] cursor-pointer">Staples Commander</button>
+                <button onclick="setCarouselTab('recent')" data-ctab="recent" class="ctab-btn px-2 py-0.5 rounded-[4px] mono-num text-[11px] cursor-pointer">Recién listadas</button>
+              </div>
+            </div>
+
+            <div class="flex items-center gap-2">
+              <span id="carousel-counter" class="mono-num text-[11px] text-mut">00 / 00</span>
+              <div class="flex items-center gap-1">
+                <button onclick="scrollCarousel(-1)" class="w-6 h-6 rounded-[4px] bg-main border border-ui hover:border-[var(--accent)] mono-num text-xs cursor-pointer" aria-label="Anterior">&lt;</button>
+                <button onclick="scrollCarousel(1)" class="w-6 h-6 rounded-[4px] bg-main border border-ui hover:border-[var(--accent)] mono-num text-xs cursor-pointer" aria-label="Siguiente">&gt;</button>
+              </div>
+            </div>
+          </div>
+
+          <div id="carousel-strip" class="carousel-track"></div>
+        </div>
+
+        <!-- Buscador con sintaxis MTG + Scryfall Live + Chips combinables -->
+        <div class="bg-surf border border-ui rounded-[6px] p-3 space-y-2.5">
+          <div class="flex flex-col sm:flex-row gap-2">
+            <div class="relative flex-1">
+              <input
+                id="market-search-input"
+                type="text"
+                oninput="handleMarketSearch(this.value)"
+                placeholder="Buscar carta o sintaxis MTG: t:creature cmc<=2 f:commander e:mh3 is:foil"
+                class="w-full h-8 pl-3 pr-16 rounded-[4px] bg-main border border-ui focus:border-[var(--accent)] focus:outline-none mono-num text-xs text-main"
+              />
+              <button onclick="clearSearchInput()" class="absolute right-1.5 top-1 h-6 px-2 rounded-[3px] bg-alt border border-ui mono-num text-[10px] text-mut hover:text-main cursor-pointer">
+                Limpiar
+              </button>
+            </div>
+            <button onclick="openScryfallModal('market', document.getElementById('market-search-input').value)" class="h-8 px-3 rounded-[4px] btn-acc mono-num text-[11px] font-semibold shrink-0 flex items-center justify-center gap-1.5 cursor-pointer">
+              <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>
+              </svg>
+              <span>Buscar en Scryfall</span>
+            </button>
+          </div>
+          <div id="syntax-chips-row" class="flex flex-wrap items-center gap-1.5">
+            <span class="mono-num text-[10px] uppercase text-mut mr-1">Filtros rápidos (combinables):</span>
+          </div>
+        </div>
+
+        <!-- Tabla de Mercado + Inspector Sticky 63:88 -->
+        <div class="market-split">
+          <div class="bg-surf border border-ui rounded-[6px] overflow-hidden min-w-0">
+            <div class="px-3.5 py-2.5 bg-alt border-b border-ui flex items-center justify-between gap-2">
+              <span class="mono-num text-xs font-bold uppercase text-main">Catálogo de Singles</span>
+              <span id="market-count-label" class="mono-num text-[11px] text-mut">Cargando...</span>
+            </div>
+            <div class="table-scroll-wrap">
+              <table class="data-table text-left">
+                <thead>
+                  <tr class="border-b border-ui bg-main mono-num text-[11px] uppercase text-mut">
+                    <th onclick="sortMarketBy('name')" class="sortable-th py-2 px-3.5 font-semibold">Carta <span data-msort="name"></span></th>
+                    <th onclick="sortMarketBy('set')" class="sortable-th py-2 px-3 font-semibold">Edición <span data-msort="set"></span></th>
+                    <th class="py-2 px-3 font-semibold">Coste</th>
+                    <th onclick="sortMarketBy('cond')" class="sortable-th py-2 px-3 font-semibold">Estado <span data-msort="cond"></span></th>
+                    <th onclick="sortMarketBy('trend')" class="sortable-th py-2 px-3 font-semibold text-right">7D <span data-msort="trend"></span></th>
+                    <th onclick="sortMarketBy('price')" class="sortable-th py-2 px-3 font-semibold text-right">Precio <span data-msort="price"></span></th>
+                    <th class="py-2 px-3.5 font-semibold text-right">Acción</th>
+                  </tr>
+                </thead>
+                <tbody id="market-table-body" class="divide-y divide-[var(--border)]"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <!-- Inspector de carta completa 63:88 -->
+          <aside class="sticky-inspector bg-surf border border-ui rounded-[6px] p-3 space-y-2.5">
+            <div class="flex items-center justify-between border-b border-ui pb-2">
+              <span class="mono-num text-[10px] font-bold uppercase text-mut">Inspector 63:88</span>
+              <span id="market-insp-set" class="mono-num text-[10px] font-semibold px-1.5 py-0.5 rounded-[3px] solid-badge">[---]</span>
+            </div>
+            <div id="market-insp-img" class="mtg-card-frame"></div>
+            <div class="space-y-1">
+              <div class="flex items-start justify-between gap-2">
+                <h2 id="market-insp-name" class="text-xs font-bold text-main leading-snug">—</h2>
+                <div id="market-insp-mana" class="flex items-center gap-0.5 shrink-0"></div>
+              </div>
+              <div id="market-insp-type" class="mono-num text-[10px] text-mut">—</div>
+              <p id="market-insp-oracle" class="text-[11px] text-main leading-relaxed pt-1 border-t border-ui"></p>
+            </div>
+            <div class="pt-2 border-t border-ui flex items-center justify-between">
+              <span id="market-insp-price" class="mono-num text-sm font-bold text-main">€0,00</span>
+              <span id="market-insp-seller" class="mono-num text-[10px] text-mut">—</span>
+            </div>
+            <div class="grid grid-cols-3 gap-1.5">
+              <button id="market-insp-cart-btn" class="py-1.5 rounded-[4px] btn-acc mono-num text-[11px] font-semibold cursor-pointer">+ Cesta</button>
+              <button id="market-insp-deck-btn" class="py-1.5 rounded-[4px] bg-alt border border-ui hover:border-[var(--accent)] mono-num text-[11px] font-medium text-main cursor-pointer">+ Mazo</button>
+              <button id="market-insp-detail-btn" class="py-1.5 rounded-[4px] bg-main border border-ui hover:border-[var(--accent)] mono-num text-[11px] font-medium text-main cursor-pointer">Ficha</button>
+            </div>
+          </aside>
+        </div>
+      </section>
+
+      <!-- ==================================================================
+           MÓDULO 2 — MAZOS (MULTIMAZO + FORMATO + FALTANTES + SIMULADOR)
+           ================================================================== -->
+      <section id="view-mazos" class="module-section hidden space-y-4">
+        <div class="bg-surf border border-ui rounded-[6px] p-4 space-y-3">
+          <!-- Barra superior multimazo y formato -->
+          <div class="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-ui">
+            <div class="flex flex-wrap items-center gap-2">
+              <label for="deck-selector" class="mono-num text-[10px] font-bold uppercase text-mut">Mazo:</label>
+              <select id="deck-selector" onchange="selectDeck(this.value)" class="h-8 px-2.5 rounded-[4px] bg-main border border-ui mono-num text-xs font-semibold text-main focus:outline-none focus:border-[var(--accent)]"></select>
+
+              <label for="deck-format-select" class="mono-num text-[10px] font-bold uppercase text-mut ml-1">Formato:</label>
+              <select id="deck-format-select" onchange="changeActiveDeckFormat(this.value)" class="h-8 px-2 rounded-[4px] bg-main border border-ui mono-num text-xs text-main focus:outline-none focus:border-[var(--accent)]">
+                <option value="Commander">Commander (100)</option>
+                <option value="Modern">Modern (60)</option>
+                <option value="Standard">Standard (60)</option>
+                <option value="Pioneer">Pioneer (60)</option>
+                <option value="Legacy">Legacy (60)</option>
+                <option value="Pauper">Pauper (60)</option>
+              </select>
+
+              <button onclick="openNewDeckModal()" class="h-8 px-2.5 rounded-[4px] bg-alt border border-ui hover:border-[var(--accent)] mono-num text-[11px] font-semibold text-main cursor-pointer">
+                + Nuevo mazo
+              </button>
+              <button id="delete-deck-btn" onclick="deleteActiveDeck()" class="h-8 px-2 rounded-[4px] bg-main border border-ui hover:border-[var(--neg)] mono-num text-[11px] text-mut hover:text-[var(--neg)] cursor-pointer">
+                Eliminar
+              </button>
+            </div>
+
+            <div class="flex flex-wrap items-center gap-1.5 w-full sm:w-auto">
+              <select id="deck-quick-add-select" class="h-8 px-2 rounded-[4px] bg-main border border-ui text-xs text-main flex-1 sm:w-52 focus:outline-none"></select>
+              <button onclick="quickAddCardToActiveDeck()" class="h-8 px-2.5 rounded-[4px] bg-alt border border-ui hover:border-[var(--accent)] mono-num text-[11px] font-medium text-main shrink-0 cursor-pointer">
+                + Añadir
+              </button>
+              <button onclick="openScryfallModal('deck')" class="h-8 px-2.5 rounded-[4px] btn-acc mono-num text-[11px] font-semibold shrink-0 cursor-pointer">
+                + Scryfall
+              </button>
+            </div>
+          </div>
+
+          <!-- Cabecera resumen y acciones del mazo -->
+          <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+            <div>
+              <div class="flex flex-wrap items-center gap-2">
+                <span id="deck-format-badge" class="mono-num text-[11px] font-semibold px-1.5 py-0.5 rounded-[4px] bg-acc-soft uppercase">COMMANDER</span>
+                <div id="deck-color-pips" class="flex items-center gap-1"></div>
+                <span id="deck-owned-summary" class="mono-num text-[11px] px-2 py-0.5 rounded-[4px] solid-badge"></span>
+              </div>
+              <h1 id="deck-title-line" class="text-base font-bold text-main mt-1">Cargando mazo...</h1>
+            </div>
+
+            <div class="flex flex-wrap items-center gap-2">
+              <div class="flex items-center gap-1 bg-main p-0.5 rounded-[4px] border border-ui">
+                <button onclick="setDeckViewMode('list')" data-dview="list" class="dview-btn px-2.5 py-1 rounded-[3px] mono-num text-[11px] font-medium cursor-pointer">Lista</button>
+                <button onclick="setDeckViewMode('spoiler')" data-dview="spoiler" class="dview-btn px-2.5 py-1 rounded-[3px] mono-num text-[11px] font-medium cursor-pointer">Visual 63:88</button>
+              </div>
+              <button onclick="toggleHandSimulator()" class="px-3 py-1.5 rounded-[4px] bg-alt border border-ui hover:border-[var(--accent)] text-xs font-medium text-main cursor-pointer">
+                Simular mano (7)
+              </button>
+              <button id="deck-missing-btn" onclick="addMissingDeckCardsToCart()" class="px-3 py-1.5 rounded-[4px] btn-acc text-xs font-medium cursor-pointer">
+                + Comprar solo faltantes
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Simulador de mano inicial -->
+        <div id="hand-sim-panel" class="hidden bg-surf border border-ui rounded-[6px] p-3.5 space-y-3">
+          <div class="flex flex-wrap items-center justify-between gap-2 border-b border-ui pb-2">
+            <div class="flex items-center gap-2">
+              <span class="mono-num text-xs font-bold uppercase text-main">Simulador de Mano Inicial</span>
+              <span id="hand-sim-status" class="mono-num text-[11px] text-mut">7 cartas · Mulligan 0</span>
+            </div>
+            <div class="flex items-center gap-1.5">
+              <button onclick="drawOpeningHand(7)" class="px-2.5 py-1 rounded-[4px] bg-alt border border-ui mono-num text-[11px] text-main cursor-pointer">Barajar 7</button>
+              <button onclick="doMulligan()" class="px-2.5 py-1 rounded-[4px] bg-alt border border-ui mono-num text-[11px] text-main cursor-pointer">Mulligan</button>
+              <button onclick="drawNextFromPool()" class="px-2.5 py-1 rounded-[4px] btn-acc mono-num text-[11px] cursor-pointer">+ Robar 1</button>
+              <button onclick="toggleHandSimulator(false)" class="px-2 py-1 rounded-[4px] bg-main border border-ui mono-num text-[11px] text-mut cursor-pointer">Cerrar</button>
+            </div>
+          </div>
+          <div id="hand-sim-cards" class="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-7 gap-2"></div>
+        </div>
+
+        <!-- Estadísticas + Lista/Spoiler + Inspector -->
+        <div class="deck-split">
+          <div class="space-y-4 min-w-0">
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+              <div class="bg-surf border border-ui rounded-[6px] p-3.5 space-y-2">
+                <div class="flex items-center justify-between border-b border-ui pb-2">
+                  <h2 class="text-xs font-bold uppercase tracking-wider text-main">Curva de Maná</h2>
+                  <span class="mono-num text-[11px] text-mut">Coste convertido</span>
+                </div>
+                <div id="mana-curve-bars" class="h-28 flex items-end gap-2 pt-2"></div>
+              </div>
+
+              <div class="bg-surf border border-ui rounded-[6px] p-3.5 space-y-2">
+                <div class="flex items-center justify-between border-b border-ui pb-2">
+                  <h2 class="text-xs font-bold uppercase tracking-wider text-main">Distribución de Color</h2>
+                  <span class="mono-num text-[11px] text-mut">Pips totales</span>
+                </div>
+                <div id="deck-color-bars" class="space-y-2.5 pt-1 text-xs"></div>
+              </div>
+            </div>
+
+            <div id="deck-cards-container"></div>
+          </div>
+
+          <aside class="sticky-inspector bg-surf border border-ui rounded-[6px] p-3 space-y-2.5">
+            <div class="flex items-center justify-between border-b border-ui pb-2">
+              <span class="mono-num text-[10px] font-bold uppercase text-mut">Carta del Mazo</span>
+              <span id="deck-preview-set" class="mono-num text-[10px] font-semibold px-1.5 py-0.5 rounded-[3px] solid-badge">[---]</span>
+            </div>
+            <div id="deck-inspector-img-wrap" class="mtg-card-frame"></div>
+            <div class="space-y-1">
+              <div class="flex items-start justify-between gap-2">
+                <h3 id="deck-preview-name" class="text-xs font-bold text-main leading-snug">—</h3>
+                <div id="deck-preview-mana" class="flex items-center gap-0.5 shrink-0"></div>
+              </div>
+              <div id="deck-preview-type" class="mono-num text-[10px] text-mut">—</div>
+              <p id="deck-preview-text" class="text-[11px] text-main leading-relaxed pt-1 border-t border-ui"></p>
+            </div>
+          </aside>
+        </div>
+      </section>
+
+      <!-- ==================================================================
+           MÓDULO 3 — INTERCAMBIOS (MESA A DOS COLUMNAS + HISTORIAL)
+           ================================================================== -->
+      <section id="view-intercambios" class="module-section hidden space-y-4">
+        <div class="bg-surf border border-ui rounded-[6px] p-4 space-y-3">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <span class="mono-num text-[10px] uppercase text-mut">Mesa de Trueque Verificado</span>
+              <h1 class="text-base font-bold text-main">Intercambio activo con <span id="trade-partner-title" class="text-acc">@iker_mtg</span></h1>
+            </div>
+            <div class="flex items-center gap-2">
+              <span id="trade-diff-badge" class="mono-num text-xs font-bold px-2.5 py-1 rounded-[4px] solid-badge">Diferencia: €0,00</span>
+              <button onclick="proposeTrade()" class="px-3 py-1.5 rounded-[4px] btn-acc mono-num text-xs font-semibold cursor-pointer">Enviar propuesta</button>
+            </div>
+          </div>
+          <div class="space-y-1">
+            <div class="flex justify-between mono-num text-[11px] text-mut">
+              <span>Tu oferta: <strong id="trade-my-total" class="text-main">€0,00</strong></span>
+              <span>Oferta de <span id="trade-partner-offer">@iker_mtg</span>: <strong id="trade-their-total" class="text-main">€0,00</strong></span>
+            </div>
+            <div class="h-2.5 w-full bg-alt rounded-[3px] overflow-hidden border border-ui flex">
+              <div id="trade-bar-my" class="h-full btn-acc transition-all" style="width: 50%"></div>
+              <div id="trade-bar-their" class="h-full bg-mut/30 transition-all" style="width: 50%"></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="trade-grid">
+          <div class="bg-surf border border-ui rounded-[6px] overflow-hidden">
+            <div class="px-3.5 py-2.5 bg-alt border-b border-ui flex items-center justify-between">
+              <span class="mono-num text-xs font-bold uppercase text-main">Tus cartas seleccionadas</span>
+              <span id="trade-my-count" class="mono-num text-[11px] text-mut">0 activas</span>
+            </div>
+            <div id="trade-my-list" class="divide-y divide-[var(--border)]"></div>
+          </div>
+
+          <div class="bg-surf border border-ui rounded-[6px] overflow-hidden">
+            <div class="px-3.5 py-2.5 bg-alt border-b border-ui flex items-center justify-between">
+              <span class="mono-num text-xs font-bold uppercase text-main">Carpeta de <span id="trade-partner-folder">@iker_mtg</span></span>
+              <span id="trade-their-count" class="mono-num text-[11px] text-mut">0 activas</span>
+            </div>
+            <div id="trade-their-list" class="divide-y divide-[var(--border)]"></div>
+          </div>
+        </div>
+
+        <!-- Historial de propuestas de intercambio -->
+        <div class="bg-surf border border-ui rounded-[6px] overflow-hidden">
+          <div class="px-3.5 py-2.5 bg-alt border-b border-ui flex items-center justify-between">
+            <span class="mono-num text-xs font-bold uppercase text-main">Historial de Propuestas</span>
+            <span id="trade-proposals-count" class="mono-num text-[11px] text-mut">0 propuestas</span>
+          </div>
+          <div id="trade-proposals-list" class="divide-y divide-[var(--border)]"></div>
+        </div>
+      </section>
+
+      <!-- ==================================================================
+           MÓDULO 4 — MI COLECCIÓN (KPIS + GRÁFICO + INVENTARIO + PEDIDOS)
+           ================================================================== -->
+      <section id="view-coleccion" class="module-section hidden space-y-4">
+        <div class="kpi-grid">
+          <div class="bg-surf border border-ui rounded-[6px] p-3.5">
+            <div class="mono-num text-[10px] uppercase text-mut">Valor Total Cartera</div>
+            <div id="kpi-total-val" class="mono-num text-lg font-bold text-main mt-1">€0,00</div>
+            <div class="mono-num text-[11px] mt-0.5" style="color: var(--pos);">Sincronizado en H2</div>
+          </div>
+          <div class="bg-surf border border-ui rounded-[6px] p-3.5">
+            <div class="mono-num text-[10px] uppercase text-mut">Cartas Totales</div>
+            <div id="kpi-total-cards" class="mono-num text-lg font-bold text-main mt-1">0</div>
+            <div id="kpi-unique-cards" class="mono-num text-[11px] text-mut mt-0.5">0 únicas</div>
+          </div>
+          <div class="bg-surf border border-ui rounded-[6px] p-3.5">
+            <div class="mono-num text-[10px] uppercase text-mut">Carta más valiosa</div>
+            <div id="kpi-top-card" class="text-sm font-bold text-main mt-1 truncate">—</div>
+            <div id="kpi-top-val" class="mono-num text-[11px] text-acc mt-0.5">€0,00</div>
+          </div>
+          <div class="bg-surf border border-ui rounded-[6px] p-3.5">
+            <div class="mono-num text-[10px] uppercase text-mut">Lista de Deseados</div>
+            <div id="kpi-wish-count" class="mono-num text-lg font-bold text-main mt-1">0</div>
+            <div class="mono-num text-[11px] text-mut mt-0.5">Seguimiento de alertas</div>
+          </div>
+        </div>
+
+        <!-- Gráfico SVG 1:1 controlado por ResizeObserver -->
+        <div class="bg-surf border border-ui rounded-[6px] p-3.5 space-y-2">
+          <div class="flex items-center justify-between">
+            <h2 class="mono-num text-xs font-bold uppercase tracking-wider text-main">Evolución de Valor de Cartera (30 Días)</h2>
+            <span class="mono-num text-[11px] text-mut">EUR · Precio tendencia</span>
+          </div>
+          <div id="portfolio-chart-wrap" class="relative w-full h-[170px]">
+            <svg id="portfolio-svg" class="w-full h-full block"></svg>
+            <div id="chart-tooltip" class="hidden pointer-events-none absolute z-20 px-2.5 py-1.5 rounded-[4px] solid-badge mono-num text-[11px] shadow-sm"></div>
+          </div>
+        </div>
+
+        <!-- Tabla Filtrable, Ordenable y Editable de Inventario -->
+        <div class="bg-surf border border-ui rounded-[6px] overflow-hidden">
+          <div class="p-3 bg-alt border-b border-ui space-y-2.5">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <h2 class="text-xs font-bold uppercase tracking-wider text-main">Inventario de Cartas</h2>
+              <div class="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+                <select id="inv-rarity-filter" onchange="renderInventoryTable()" class="h-7 px-2 rounded-[4px] bg-surf border border-ui mono-num text-[11px] text-main">
+                  <option value="ALL">Rareza: Todas</option>
+                  <option value="Mítica">Mítica</option>
+                  <option value="Rara">Rara</option>
+                  <option value="Infrecuente">Infrecuente</option>
+                  <option value="Común">Común</option>
+                </select>
+                <input id="inv-text-filter" type="text" oninput="renderInventoryTable()" placeholder="Filtrar carta..." class="h-7 px-2.5 rounded-[4px] bg-surf border border-ui mono-num text-xs text-main flex-1 sm:w-44" />
+              </div>
+            </div>
+
+            <!-- Barra rápida para añadir cartas del catálogo o desde Scryfall -->
+            <div class="pt-2 border-t border-ui flex flex-wrap items-center gap-2">
+              <span class="mono-num text-[10px] font-bold uppercase text-mut">Añadir a colección:</span>
+              <select id="inv-add-card-select" class="h-7 px-2 rounded-[4px] bg-surf border border-ui text-xs text-main flex-1 min-w-[180px] focus:outline-none"></select>
+              <div class="flex items-center gap-1">
+                <label for="inv-add-qty" class="mono-num text-[10px] text-mut">Cant.</label>
+                <input id="inv-add-qty" type="number" min="1" max="99" value="1" class="w-14 h-7 px-2 rounded-[4px] bg-surf border border-ui mono-num text-xs text-main text-center focus:outline-none focus:border-[var(--accent)]" />
+              </div>
+              <select id="inv-add-cond" class="h-7 px-2 rounded-[4px] bg-surf border border-ui mono-num text-[11px] text-main">
+                <option value="NM">NM</option>
+                <option value="EX">EX</option>
+                <option value="GD">GD</option>
+              </select>
+              <button onclick="addCardToInventory()" class="h-7 px-3 rounded-[4px] btn-acc mono-num text-[11px] font-semibold cursor-pointer">
+                + Añadir
+              </button>
+              <button onclick="openScryfallModal('inventory')" class="h-7 px-2.5 rounded-[4px] bg-surf border border-ui hover:border-[var(--accent)] mono-num text-[11px] font-semibold text-main cursor-pointer">
+                + Scryfall
+              </button>
+            </div>
+          </div>
+
+          <div class="table-scroll-wrap">
+            <table class="data-table text-left">
+              <thead>
+                <tr class="border-b border-ui bg-main mono-num text-[11px] uppercase text-mut">
+                  <th onclick="sortInventoryBy('quantity')" class="sortable-th py-2 px-3.5 font-semibold">Cant. <span data-isort="quantity"></span></th>
+                  <th onclick="sortInventoryBy('name')" class="sortable-th py-2 px-3 font-semibold">Carta <span data-isort="name"></span></th>
+                  <th onclick="sortInventoryBy('setCode')" class="sortable-th py-2 px-3 font-semibold">Edición <span data-isort="setCode"></span></th>
+                  <th onclick="sortInventoryBy('rarity')" class="sortable-th py-2 px-3 font-semibold">Rareza <span data-isort="rarity"></span></th>
+                  <th onclick="sortInventoryBy('conditionGrade')" class="sortable-th py-2 px-3 font-semibold">Estado <span data-isort="conditionGrade"></span></th>
+                  <th onclick="sortInventoryBy('unitPrice')" class="sortable-th py-2 px-3 font-semibold text-right">Valor Unit. <span data-isort="unitPrice"></span></th>
+                  <th onclick="sortInventoryBy('total')" class="sortable-th py-2 px-3.5 font-semibold text-right">Total <span data-isort="total"></span></th>
+                  <th class="py-2 px-3 font-semibold text-right">Acción</th>
+                </tr>
+              </thead>
+              <tbody id="inventory-table-body" class="divide-y divide-[var(--border)]"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- Historial de Pedidos (colapsable) -->
+        <div class="bg-surf border border-ui rounded-[6px] overflow-hidden">
+          <button onclick="toggleOrdersHistory()" class="w-full px-3.5 py-2.5 bg-alt border-b border-ui flex items-center justify-between text-left cursor-pointer">
+            <div class="flex items-center gap-2">
+              <span class="mono-num text-xs font-bold uppercase text-main">Historial de Pedidos</span>
+              <span id="orders-count-badge" class="mono-num text-[10px] px-1.5 py-0.5 rounded-[3px] solid-badge">0 pedidos</span>
+            </div>
+            <span id="orders-toggle-label" class="mono-num text-[11px] text-mut">Mostrar ▾</span>
+          </button>
+          <div id="orders-history-panel" class="hidden divide-y divide-[var(--border)]"></div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- ========================================================================
+       MODAL DE FICHA DETALLADA DE CARTA
+       ======================================================================== -->
+  <div id="card-detail-modal" onclick="if (event.target === this) closeCardDetailModal()" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/50 p-3">
+    <div class="bg-surf border border-ui rounded-[6px] w-full max-w-2xl max-h-[90vh] overflow-y-auto">
+      <div class="px-4 py-3 border-b border-ui bg-alt flex items-center justify-between">
+        <span id="detail-modal-title" class="mono-num text-xs font-bold uppercase text-main">Ficha de Carta</span>
+        <button onclick="closeCardDetailModal()" class="px-2 py-0.5 rounded-[4px] bg-surf border border-ui mono-num text-[11px] text-mut hover:text-main cursor-pointer">Cerrar</button>
+      </div>
+      <div id="detail-modal-body" class="p-4"></div>
+    </div>
+  </div>
+
+  <!-- ========================================================================
+       MODAL BUSCADOR EN VIVO SCRYFALL (IMPORTACIÓN DIRECTA A H2)
+       ======================================================================== -->
+  <div id="scryfall-modal" onclick="if (event.target === this) closeScryfallModal()" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/50 p-3">
+    <div class="bg-surf border border-ui rounded-[6px] w-full max-w-4xl max-h-[90vh] flex flex-col overflow-hidden">
+      <div class="px-4 py-3 border-b border-ui bg-alt flex items-center justify-between gap-2">
+        <div>
+          <span class="mono-num text-xs font-bold uppercase text-main">Buscador en vivo · Scryfall API</span>
+          <span id="scryfall-context-badge" class="ml-2 mono-num text-[10px] px-1.5 py-0.5 rounded-[3px] bg-acc-soft uppercase">Catálogo</span>
+        </div>
+        <button onclick="closeScryfallModal()" class="px-2 py-0.5 rounded-[4px] bg-surf border border-ui mono-num text-[11px] text-mut hover:text-main cursor-pointer">Cerrar</button>
+      </div>
+
+      <div class="p-3.5 border-b border-ui bg-main flex flex-col sm:flex-row gap-2">
+        <input
+          id="scryfall-search-input"
+          type="text"
+          onkeydown="if (event.key === 'Enter') runScryfallSearch()"
+          placeholder="Ej: Lightning Bolt, Black Lotus, Atraxa, t:dragon cmc<=4..."
+          class="flex-1 h-8 px-3 rounded-[4px] bg-surf border border-ui focus:border-[var(--accent)] focus:outline-none mono-num text-xs text-main"
+        />
+        <button id="scryfall-search-btn" onclick="runScryfallSearch()" class="h-8 px-4 rounded-[4px] btn-acc mono-num text-xs font-semibold shrink-0 cursor-pointer">
+          Buscar
+        </button>
+      </div>
+
+      <div id="scryfall-results-container" class="flex-1 overflow-y-auto p-4">
+        <div class="py-10 text-center text-xs text-mut">
+          Escribe el nombre o sintaxis Scryfall de cualquier carta de Magic: The Gathering para importarla al catálogo local.
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ========================================================================
+       MODAL DE INICIO DE SESIÓN / CREAR CUENTA
+       ======================================================================== -->
+  <div id="auth-modal" onclick="if (event.target === this) closeAuthModal()" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/50 p-3">
+    <div class="bg-surf border border-ui rounded-[6px] w-full max-w-sm overflow-hidden">
+      <div class="px-4 py-3 border-b border-ui bg-alt flex items-center justify-between">
+        <span class="mono-num text-xs font-bold uppercase text-main" id="auth-modal-title">Cuenta · CANJE · MTG</span>
+        <button onclick="closeAuthModal()" class="px-2 py-0.5 rounded-[4px] bg-surf border border-ui mono-num text-[11px] text-mut hover:text-main cursor-pointer">Cerrar</button>
+      </div>
+
+      <!-- Vista Login / Registro con pestañas -->
+      <div id="auth-form-view" class="p-4 space-y-3">
+        <div class="grid grid-cols-2 gap-1 p-0.5 rounded-[4px] bg-main border border-ui">
+          <button onclick="setAuthTab('login')" data-authtab="login" class="authtab-btn py-1 rounded-[3px] mono-num text-[11px] font-semibold cursor-pointer">Iniciar sesión</button>
+          <button onclick="setAuthTab('register')" data-authtab="register" class="authtab-btn py-1 rounded-[3px] mono-num text-[11px] font-semibold cursor-pointer">Crear cuenta</button>
+        </div>
+
+        <div id="auth-error-msg" class="hidden p-2 rounded-[4px] border border-ui bg-main mono-num text-[11px]" style="color: var(--neg);"></div>
+
+        <!-- Formulario Iniciar Sesión -->
+        <form id="auth-login-form" onsubmit="event.preventDefault(); submitLogin();" class="space-y-3">
+          <div class="space-y-1">
+            <label for="login-identity-input" class="mono-num text-[10px] font-bold uppercase text-mut block">Correo o usuario</label>
+            <input id="login-identity-input" type="text" value="coleccionista@canje.gg" placeholder="coleccionista@canje.gg o @usuario" class="w-full h-8 px-2.5 rounded-[4px] bg-main border border-ui focus:border-[var(--accent)] focus:outline-none mono-num text-xs text-main" required />
+          </div>
+          <div class="space-y-1">
+            <label for="login-pass-input" class="mono-num text-[10px] font-bold uppercase text-mut block">Contraseña</label>
+            <input id="login-pass-input" type="password" value="canje123" placeholder="Tu contraseña" class="w-full h-8 px-2.5 rounded-[4px] bg-main border border-ui focus:border-[var(--accent)] focus:outline-none mono-num text-xs text-main" required />
+          </div>
+          <div class="p-2 rounded-[4px] bg-main border border-ui mono-num text-[10px] text-mut">
+            Demo: <strong class="text-main">coleccionista@canje.gg</strong> / <strong class="text-main">canje123</strong>
+          </div>
+          <button type="submit" class="w-full py-2 rounded-[4px] btn-acc mono-num text-xs font-semibold cursor-pointer">
+            Entrar a mi cuenta
+          </button>
+        </form>
+
+        <!-- Formulario Crear Cuenta -->
+        <form id="auth-register-form" onsubmit="event.preventDefault(); submitRegister();" class="hidden space-y-3">
+          <div class="space-y-1">
+            <label for="reg-handle-input" class="mono-num text-[10px] font-bold uppercase text-mut block">Usuario (@handle)</label>
+            <input id="reg-handle-input" type="text" placeholder="@tu_usuario" class="w-full h-8 px-2.5 rounded-[4px] bg-main border border-ui focus:border-[var(--accent)] focus:outline-none mono-num text-xs text-main" required />
+          </div>
+          <div class="space-y-1">
+            <label for="reg-email-input" class="mono-num text-[10px] font-bold uppercase text-mut block">Correo electrónico</label>
+            <input id="reg-email-input" type="email" placeholder="nombre@correo.com" class="w-full h-8 px-2.5 rounded-[4px] bg-main border border-ui focus:border-[var(--accent)] focus:outline-none mono-num text-xs text-main" required />
+          </div>
+          <div class="space-y-1">
+            <label for="reg-pass-input" class="mono-num text-[10px] font-bold uppercase text-mut block">Contraseña</label>
+            <input id="reg-pass-input" type="password" minlength="4" placeholder="Mínimo 4 caracteres" class="w-full h-8 px-2.5 rounded-[4px] bg-main border border-ui focus:border-[var(--accent)] focus:outline-none mono-num text-xs text-main" required />
+          </div>
+          <button type="submit" class="w-full py-2 rounded-[4px] btn-acc mono-num text-xs font-semibold cursor-pointer">
+            Crear cuenta
+          </button>
+        </form>
+      </div>
+
+      <!-- Vista Perfil cuando ya hay sesión -->
+      <div id="auth-profile-view" class="hidden p-4 space-y-3">
+        <div class="p-3 rounded-[4px] bg-main border border-ui space-y-1">
+          <div id="auth-profile-handle" class="text-sm font-bold text-main">@usuario_mtg</div>
+          <div id="auth-profile-email" class="mono-num text-[11px] text-mut">coleccionista@canje.gg</div>
+          <div id="auth-profile-stats" class="mono-num text-[10px] text-acc pt-1">Sesión activa</div>
+        </div>
+        <button onclick="logoutUser()" class="w-full py-2 rounded-[4px] bg-alt border border-ui hover:border-[var(--neg)] mono-num text-xs font-semibold text-main cursor-pointer">
+          Cerrar sesión
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ========================================================================
+       MODAL PARA CREAR NUEVO MAZO
+       ======================================================================== -->
+  <div id="new-deck-modal" onclick="if (event.target === this) closeNewDeckModal()" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/50 p-3">
+    <div class="bg-surf border border-ui rounded-[6px] w-full max-w-sm overflow-hidden">
+      <div class="px-4 py-3 border-b border-ui bg-alt flex items-center justify-between">
+        <span class="mono-num text-xs font-bold uppercase text-main">Crear nuevo mazo</span>
+        <button onclick="closeNewDeckModal()" class="px-2 py-0.5 rounded-[4px] bg-surf border border-ui mono-num text-[11px] text-mut hover:text-main cursor-pointer">Cerrar</button>
+      </div>
+
+      <div class="p-4 space-y-3">
+        <div class="space-y-1">
+          <label for="new-deck-name" class="mono-num text-[10px] font-bold uppercase text-mut block">Nombre del mazo</label>
+          <input id="new-deck-name" type="text" onkeydown="if (event.key === 'Enter') createNewDeck()" placeholder="Ej. Dimir Frog Tempo" class="w-full h-8 px-2.5 rounded-[4px] bg-main border border-ui focus:border-[var(--accent)] focus:outline-none text-xs text-main" />
+        </div>
+        <div class="space-y-1">
+          <label for="new-deck-format" class="mono-num text-[10px] font-bold uppercase text-mut block">Formato</label>
+          <select id="new-deck-format" class="w-full h-8 px-2 rounded-[4px] bg-main border border-ui mono-num text-xs text-main focus:outline-none focus:border-[var(--accent)]">
+            <option value="Commander">Commander (100 cartas · singleton)</option>
+            <option value="Modern">Modern (60 cartas · máx. 4 copias)</option>
+            <option value="Standard">Standard (60 cartas · máx. 4 copias)</option>
+            <option value="Pioneer">Pioneer (60 cartas · máx. 4 copias)</option>
+            <option value="Legacy">Legacy (60 cartas · máx. 4 copias)</option>
+            <option value="Pauper">Pauper (60 cartas · comunes)</option>
+          </select>
+        </div>
+        <button onclick="createNewDeck()" class="w-full py-2 rounded-[4px] btn-acc mono-num text-xs font-semibold cursor-pointer">
+          Crear mazo
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ========================================================================
+       CAJÓN LATERAL DESLIZABLE DE CESTA DE COMPRA (AGRUPADA POR VENDEDOR)
+       ======================================================================== -->
+  <div id="cart-drawer" onclick="if (event.target === this) openCartDrawer(false)" class="fixed inset-0 z-50 hidden justify-end bg-black/45">
+    <div class="w-full max-w-[380px] h-full bg-surf border-l border-ui flex flex-col">
+      <div class="px-4 py-3 bg-alt border-b border-ui flex items-center justify-between">
+        <div>
+          <h2 class="mono-num text-xs font-bold uppercase text-main">Cesta de Compra</h2>
+          <div id="cart-sellers-summary" class="mono-num text-[10px] text-mut">0 vendedores</div>
+        </div>
+        <div class="flex items-center gap-1.5">
+          <button onclick="optimizeCartSellers()" class="px-2 py-0.5 rounded-[4px] bg-surf border border-ui hover:border-[var(--accent)] mono-num text-[10px] font-medium text-main cursor-pointer">Optimizar</button>
+          <button onclick="openCartDrawer(false)" class="px-2 py-0.5 rounded-[4px] bg-surf border border-ui mono-num text-[11px] text-mut hover:text-main cursor-pointer">Cerrar</button>
+        </div>
+      </div>
+
+      <div id="cart-items-container" class="flex-1 overflow-y-auto p-3 space-y-3"></div>
+
+      <div class="p-4 bg-alt border-t border-ui space-y-2">
+        <div class="flex justify-between text-xs text-mut">
+          <span>Subtotal cartas</span>
+          <span id="cart-subtotal" class="mono-num font-medium text-main">€0,00</span>
+        </div>
+        <div class="flex justify-between text-xs text-mut">
+          <span>Envíos estimados (<span id="cart-pkg-count">0</span> paq.)</span>
+          <span id="cart-shipping" class="mono-num font-medium text-main">€0,00</span>
+        </div>
+        <div class="flex justify-between text-sm font-bold text-main pt-2 border-t border-ui">
+          <span>Total</span>
+          <span id="cart-total" class="mono-num text-acc">€0,00</span>
+        </div>
+        <button onclick="checkoutOrder()" class="w-full py-2 rounded-[4px] btn-acc mono-num text-xs font-semibold cursor-pointer">
+          Tramitar pedido → Mi Colección
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast de notificaciones -->
+  <div id="toast-box" class="fixed bottom-4 right-4 z-50 hidden px-3.5 py-2 rounded-[5px] solid-badge mono-num text-xs font-medium shadow-md"></div>
+
+  <script src="js/api.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
