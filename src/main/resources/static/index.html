@@ -529,9 +529,9 @@
               <div class="flex flex-wrap items-center justify-between gap-2">
                 <h2 class="text-xs font-bold uppercase tracking-wider text-main">Inventario de Cartas</h2>
                 <div class="flex flex-wrap items-center gap-2 w-full sm:w-auto">
-                  <div class="flex items-center gap-1 bg-surf p-0.5 rounded-[4px] border border-ui" role="group" aria-label="Vista de inventario">
-                    <button data-action="set-inv-view" data-iview="grid" class="iview-btn px-2 py-0.5 rounded-[3px] mono-num text-[11px] font-medium cursor-pointer">Cuadrícula 63:88</button>
-                    <button data-action="set-inv-view" data-iview="table" class="iview-btn px-2 py-0.5 rounded-[3px] mono-num text-[11px] font-medium cursor-pointer">Tabla</button>
+                  <div class="flex items-center gap-1 bg-main p-0.5 rounded-[4px] border border-ui" role="group" aria-label="Vista de inventario">
+                    <button data-action="set-inv-view" data-iview="grid" class="iview-btn px-2.5 py-0.5 rounded-[3px] mono-num text-[11px] font-medium cursor-pointer">Cuadrícula 63:88</button>
+                    <button data-action="set-inv-view" data-iview="table" class="iview-btn px-2.5 py-0.5 rounded-[3px] mono-num text-[11px] font-medium cursor-pointer">Tabla</button>
                   </div>
                   <select id="inv-rarity-filter" onchange="renderInventoryTable()" class="h-7 px-2 rounded-[4px] bg-surf border border-ui mono-num text-[11px] text-main">
                     <option value="ALL">Rareza: Todas</option>
@@ -576,8 +576,8 @@
               </div>
             </div>
 
-            <div id="inventory-grid-wrap" class="p-3.5">
-              <div id="inventory-grid-body" class="collection-cards-grid"></div>
+            <div id="inventory-grid-wrap" class="p-3.5 bg-main">
+              <div id="inventory-grid-body" class="deck-spoiler-grid"></div>
             </div>
 
             <div id="inventory-table-wrap" class="table-scroll-wrap hidden">
@@ -599,7 +599,7 @@
             </div>
           </div>
 
-          <div id="collection-wishlist-pane" class="hidden p-3.5">
+          <div id="collection-wishlist-pane" class="hidden p-3.5 bg-main">
             <div id="wishlist-grid-container"></div>
           </div>
         </div>

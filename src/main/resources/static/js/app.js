@@ -2421,23 +2421,19 @@ function renderWishlistGrid() {
   container.innerHTML = `
     <div class="deck-spoiler-grid">
       ${wishlistCards.map(c => `
-        <article class="bg-main border border-ui rounded-[6px] overflow-hidden flex flex-col">
-          <div class="px-2 py-1.5 bg-surf border-b border-ui flex items-center justify-between gap-1 mono-num text-[10px]">
-            <span class="font-bold text-main">[${escapeHtml(c.setCode || 'MTG')}]</span>
-            <span class="font-bold text-acc">${formatEur(c.priceEur)}</span>
+        <article class="bg-surf border border-ui hover:border-[var(--accent)] rounded-[5px] overflow-hidden flex flex-col transition-colors">
+          <div class="px-2 py-1 bg-surf border-b border-ui flex items-center justify-between gap-1 mono-num text-[10px]">
+            <span class="font-bold text-acc">[${escapeHtml(c.setCode || 'MTG')}]</span>
+            <span class="font-bold text-main">${formatEur(c.priceEur)}</span>
           </div>
           <div class="p-2 bg-main cursor-pointer" data-action="open-detail" data-card-id="${Number(c.id)}">
             <div class="mtg-card-frame">${buildCardImageHtml(c, 'normal')}</div>
           </div>
-          <div class="p-2 bg-surf border-t border-ui flex-1 flex flex-col justify-between gap-2">
-            <div>
-              <div class="text-xs font-bold text-main truncate" title="${escapeHtml(c.name)}">${escapeHtml(c.name)}</div>
-              <div class="mono-num text-[10px] text-mut truncate">${escapeHtml(c.typeLine || '')}</div>
-            </div>
-            <div class="grid grid-cols-3 gap-1">
-              <button data-action="add-cart" data-card-id="${Number(c.id)}" class="py-1 rounded-[4px] btn-acc mono-num text-[10px] font-semibold cursor-pointer">+ Cesta</button>
-              <button data-action="open-detail" data-card-id="${Number(c.id)}" class="py-1 rounded-[4px] bg-main border border-ui hover:border-[var(--accent)] mono-num text-[10px] text-main cursor-pointer">Ficha</button>
-              <button data-action="toggle-wishlist" data-card-id="${Number(c.id)}" data-from="wishlist" class="py-1 rounded-[4px] bg-main border border-ui hover:border-[var(--neg)] mono-num text-[10px] text-mut hover:text-[var(--neg)] cursor-pointer">Quitar</button>
+          <div class="px-2 py-1.5 bg-surf border-t border-ui flex-1 flex flex-col justify-between gap-1.5">
+            <button data-action="open-detail" data-card-id="${Number(c.id)}" class="w-full text-left text-[11px] font-semibold text-main hover:text-[var(--accent)] truncate cursor-pointer" title="${escapeHtml(c.name)}">${escapeHtml(c.name)}</button>
+            <div class="flex items-center justify-between gap-1 pt-1 border-t border-ui">
+              <button data-action="add-cart" data-card-id="${Number(c.id)}" class="flex-1 py-0.5 rounded-[3px] btn-acc mono-num text-[10px] font-semibold cursor-pointer">+ Cesta</button>
+              <button data-action="toggle-wishlist" data-card-id="${Number(c.id)}" data-from="wishlist" title="Quitar de deseados" class="w-5 h-5 rounded-[3px] bg-main border border-ui hover:border-[var(--neg)] mono-num text-[10px] text-mut hover:text-[var(--neg)] cursor-pointer">×</button>
             </div>
           </div>
         </article>
@@ -2517,8 +2513,9 @@ function setInventoryViewMode(mode) {
 function renderInventoryTable() {
   document.querySelectorAll('.iview-btn').forEach(btn => {
     const act = btn.getAttribute('data-iview') === inventoryViewMode;
-    btn.style.backgroundColor = act ? 'var(--accent)' : 'transparent';
-    btn.style.color = act ? 'var(--accent-ink)' : 'var(--muted)';
+    btn.style.backgroundColor = act ? 'var(--surface)' : 'transparent';
+    btn.style.color = act ? 'var(--ink)' : 'var(--muted)';
+    btn.style.border = act ? '1px solid var(--border)' : '1px solid transparent';
   });
 
   const gridWrap = document.getElementById('inventory-grid-wrap');
@@ -2555,29 +2552,26 @@ function renderInventoryTable() {
       const unit = Number(i.unitPrice || 0);
       const total = qty * unit;
       return `
-        <article class="bg-main border border-ui rounded-[6px] overflow-hidden flex flex-col">
-          <div class="px-2 py-1.5 bg-surf border-b border-ui flex items-center justify-between gap-1 mono-num text-[10px]">
-            <span class="font-bold text-main truncate">[${escapeHtml(i.setCode || 'MTG')}] · ${escapeHtml(i.conditionGrade || 'NM')}</span>
-            <span class="px-1.5 py-0.5 rounded-[3px] solid-badge text-[9px] text-mut shrink-0">${escapeHtml(i.rarity || '—')}</span>
+        <article class="bg-surf border border-ui hover:border-[var(--accent)] rounded-[5px] overflow-hidden flex flex-col transition-colors">
+          <div class="px-2 py-1 bg-surf border-b border-ui flex items-center justify-between gap-1 mono-num text-[10px]">
+            <span class="font-bold text-acc truncate">${qty}x [${escapeHtml(i.setCode || 'MTG')}]</span>
+            <span class="px-1 rounded-[3px] solid-badge text-[9px] font-semibold text-mut shrink-0">${escapeHtml(i.conditionGrade || 'NM')}</span>
           </div>
           <div class="p-2 bg-main cursor-pointer" data-action="open-detail" data-card-id="${Number(i.cardId)}">
             <div class="mtg-card-frame">${buildCardImageHtml(i, 'normal')}</div>
           </div>
-          <div class="p-2 bg-surf border-t border-ui flex-1 flex flex-col justify-between gap-2">
-            <div>
-              <button data-action="open-detail" data-card-id="${Number(i.cardId)}" class="w-full text-left text-xs font-bold text-main hover:text-[var(--accent)] truncate cursor-pointer" title="${escapeHtml(i.name)}">${escapeHtml(i.name)}</button>
-              <div class="flex items-center justify-between gap-1 mt-1 mono-num text-[10px]">
-                <span class="text-mut">${formatEur(unit)}</span>
-                <span class="font-bold text-acc">Total: ${formatEur(total)}</span>
-              </div>
+          <div class="px-2 py-1.5 bg-surf border-t border-ui flex-1 flex flex-col justify-between gap-1.5">
+            <div class="flex items-center justify-between gap-1">
+              <button data-action="open-detail" data-card-id="${Number(i.cardId)}" class="text-left text-[11px] font-semibold text-main hover:text-[var(--accent)] truncate cursor-pointer" title="${escapeHtml(i.name)}">${escapeHtml(i.name)}</button>
+              <span class="mono-num text-[11px] font-bold text-main shrink-0">${formatEur(total)}</span>
             </div>
-            <div class="pt-1.5 border-t border-ui flex items-center justify-between gap-1">
-              <div class="inline-flex items-center gap-1">
-                <button data-action="inv-step" data-item-id="${Number(i.id)}" data-next-qty="${qty - 1}" data-card-name="${escapeHtml(i.name)}" class="w-5 h-5 rounded-[3px] bg-main border border-ui hover:border-[var(--accent)] mono-num text-xs leading-none cursor-pointer">−</button>
-                <input type="number" min="0" max="999" value="${qty}" data-change-action="inv-set" data-item-id="${Number(i.id)}" data-card-name="${escapeHtml(i.name)}" class="w-10 h-6 px-1 rounded-[3px] bg-main border border-ui focus:border-[var(--accent)] focus:outline-none mono-num text-xs font-bold text-main text-center" />
-                <button data-action="inv-step" data-item-id="${Number(i.id)}" data-next-qty="${qty + 1}" data-card-name="${escapeHtml(i.name)}" class="w-5 h-5 rounded-[3px] bg-main border border-ui hover:border-[var(--accent)] mono-num text-xs leading-none cursor-pointer">+</button>
+            <div class="flex items-center justify-between gap-1 pt-1 border-t border-ui">
+              <span class="mono-num text-[10px] text-mut truncate">${formatEur(unit)}/u</span>
+              <div class="inline-flex items-center gap-1 shrink-0">
+                <button data-action="inv-step" data-item-id="${Number(i.id)}" data-next-qty="${qty - 1}" data-card-name="${escapeHtml(i.name)}" title="Restar 1" class="w-5 h-5 rounded-[3px] bg-main border border-ui hover:border-[var(--accent)] mono-num text-[11px] leading-none cursor-pointer">−</button>
+                <button data-action="inv-step" data-item-id="${Number(i.id)}" data-next-qty="${qty + 1}" data-card-name="${escapeHtml(i.name)}" title="Sumar 1" class="w-5 h-5 rounded-[3px] bg-main border border-ui hover:border-[var(--accent)] mono-num text-[11px] leading-none cursor-pointer">+</button>
+                <button data-action="inv-step" data-item-id="${Number(i.id)}" data-next-qty="0" data-card-name="${escapeHtml(i.name)}" title="Quitar de colección" class="w-5 h-5 rounded-[3px] bg-main border border-ui hover:border-[var(--neg)] mono-num text-[11px] leading-none text-mut hover:text-[var(--neg)] cursor-pointer">×</button>
               </div>
-              <button data-action="inv-step" data-item-id="${Number(i.id)}" data-next-qty="0" data-card-name="${escapeHtml(i.name)}" class="px-1.5 py-0.5 rounded-[3px] bg-main border border-ui hover:border-[var(--neg)] mono-num text-[10px] text-mut hover:text-[var(--neg)] cursor-pointer">Quitar</button>
             </div>
           </div>
         </article>
