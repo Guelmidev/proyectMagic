@@ -8,6 +8,7 @@ import com.canjemtg.service.DeckService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
+import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
@@ -16,14 +17,11 @@ import java.util.List;
 
 @RestController
 @RequestMapping("/api/decks")
+@RequiredArgsConstructor
 @Tag(name = "Mazos", description = "Gestión de mazos MTG por formato")
 public class DeckController {
 
     private final DeckService deckService;
-
-    public DeckController(DeckService deckService) {
-        this.deckService = deckService;
-    }
 
     @GetMapping
     @Operation(summary = "Listar mazos del usuario")

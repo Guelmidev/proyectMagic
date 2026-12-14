@@ -11,9 +11,19 @@ import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
+import lombok.AllArgsConstructor;
+import lombok.Builder;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
+import lombok.Setter;
 
 @Entity
 @Table(name = "portfolio_snapshots")
+@Getter
+@Setter
+@NoArgsConstructor
+@AllArgsConstructor
+@Builder
 public class PortfolioSnapshot {
 
     @Id
@@ -30,55 +40,13 @@ public class PortfolioSnapshot {
     @Column(precision = 10, scale = 2, nullable = false)
     private BigDecimal totalValue;
 
+    @Builder.Default
     private LocalDateTime recordedAt = LocalDateTime.now();
-
-    public PortfolioSnapshot() {
-    }
 
     public PortfolioSnapshot(AppUser owner, String label, BigDecimal totalValue, LocalDateTime recordedAt) {
         this.owner = owner;
         this.label = label;
         this.totalValue = totalValue;
-        this.recordedAt = recordedAt;
-    }
-
-    public Long getId() {
-        return id;
-    }
-
-    public void setId(Long id) {
-        this.id = id;
-    }
-
-    public AppUser getOwner() {
-        return owner;
-    }
-
-    public void setOwner(AppUser owner) {
-        this.owner = owner;
-    }
-
-    public String getLabel() {
-        return label;
-    }
-
-    public void setLabel(String label) {
-        this.label = label;
-    }
-
-    public BigDecimal getTotalValue() {
-        return totalValue;
-    }
-
-    public void setTotalValue(BigDecimal totalValue) {
-        this.totalValue = totalValue;
-    }
-
-    public LocalDateTime getRecordedAt() {
-        return recordedAt;
-    }
-
-    public void setRecordedAt(LocalDateTime recordedAt) {
         this.recordedAt = recordedAt;
     }
 }

@@ -15,9 +15,19 @@ import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
+import lombok.AllArgsConstructor;
+import lombok.Builder;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
+import lombok.Setter;
 
 @Entity
 @Table(name = "trade_proposals")
+@Getter
+@Setter
+@NoArgsConstructor
+@AllArgsConstructor
+@Builder
 public class TradeProposal {
 
     @Id
@@ -31,6 +41,7 @@ public class TradeProposal {
     @Column(nullable = false)
     private String partnerHandle;
 
+    @Builder.Default
     @Column(nullable = false)
     private String status = "PENDIENTE";
 
@@ -40,80 +51,15 @@ public class TradeProposal {
     @Column(precision = 10, scale = 2)
     private BigDecimal theirTotal;
 
+    @Builder.Default
     private LocalDateTime createdAt = LocalDateTime.now();
 
+    @Builder.Default
     @OneToMany(mappedBy = "tradeProposal", cascade = CascadeType.ALL, orphanRemoval = true, fetch = FetchType.EAGER)
     private List<TradeItem> items = new ArrayList<>();
-
-    public TradeProposal() {
-    }
 
     public void addItem(TradeItem item) {
         item.setTradeProposal(this);
         this.items.add(item);
-    }
-
-    public Long getId() {
-        return id;
-    }
-
-    public void setId(Long id) {
-        this.id = id;
-    }
-
-    public AppUser getProposer() {
-        return proposer;
-    }
-
-    public void setProposer(AppUser proposer) {
-        this.proposer = proposer;
-    }
-
-    public String getPartnerHandle() {
-        return partnerHandle;
-    }
-
-    public void setPartnerHandle(String partnerHandle) {
-        this.partnerHandle = partnerHandle;
-    }
-
-    public String getStatus() {
-        return status;
-    }
-
-    public void setStatus(String status) {
-        this.status = status;
-    }
-
-    public BigDecimal getMyTotal() {
-        return myTotal;
-    }
-
-    public void setMyTotal(BigDecimal myTotal) {
-        this.myTotal = myTotal;
-    }
-
-    public BigDecimal getTheirTotal() {
-        return theirTotal;
-    }
-
-    public void setTheirTotal(BigDecimal theirTotal) {
-        this.theirTotal = theirTotal;
-    }
-
-    public LocalDateTime getCreatedAt() {
-        return createdAt;
-    }
-
-    public void setCreatedAt(LocalDateTime createdAt) {
-        this.createdAt = createdAt;
-    }
-
-    public List<TradeItem> getItems() {
-        return items;
-    }
-
-    public void setItems(List<TradeItem> items) {
-        this.items = items;
     }
 }

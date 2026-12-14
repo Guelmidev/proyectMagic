@@ -22,12 +22,14 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
 @Service
+@RequiredArgsConstructor
 public class DeckService {
 
     private static final String CAT_CREATURES = "Criaturas";
@@ -46,17 +48,6 @@ public class DeckService {
     private final CardRepository cardRepository;
     private final InventoryItemRepository inventoryItemRepository;
     private final AuthService authService;
-
-    public DeckService(
-            DeckRepository deckRepository,
-            CardRepository cardRepository,
-            InventoryItemRepository inventoryItemRepository,
-            AuthService authService) {
-        this.deckRepository = deckRepository;
-        this.cardRepository = cardRepository;
-        this.inventoryItemRepository = inventoryItemRepository;
-        this.authService = authService;
-    }
 
     @Transactional(readOnly = true)
     public List<DeckDto> listDecks(String token) {

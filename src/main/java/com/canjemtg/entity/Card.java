@@ -7,9 +7,19 @@ import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 import java.math.BigDecimal;
+import lombok.AllArgsConstructor;
+import lombok.Builder;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
+import lombok.Setter;
 
 @Entity
 @Table(name = "cards")
+@Getter
+@Setter
+@NoArgsConstructor
+@AllArgsConstructor
+@Builder
 public class Card {
 
     @Id
@@ -31,6 +41,7 @@ public class Card {
     @Column(nullable = false)
     private String rarity;
 
+    @Builder.Default
     @Column(nullable = false)
     private Double cmc = 0.0;
 
@@ -53,168 +64,17 @@ public class Card {
     @Column(precision = 10, scale = 2, nullable = false)
     private BigDecimal priceEur;
 
+    @Builder.Default
     private Double trend7d = 0.0;
 
+    @Builder.Default
     private Boolean foil = false;
 
+    @Builder.Default
     private String conditionGrade = "NM";
 
+    @Builder.Default
     private String seller = "MadridSingles";
 
     private String tags;
-
-    public Card() {
-    }
-
-    public Long getId() {
-        return id;
-    }
-
-    public void setId(Long id) {
-        this.id = id;
-    }
-
-    public String getScryfallId() {
-        return scryfallId;
-    }
-
-    public void setScryfallId(String scryfallId) {
-        this.scryfallId = scryfallId;
-    }
-
-    public String getSlug() {
-        return slug;
-    }
-
-    public void setSlug(String slug) {
-        this.slug = slug;
-    }
-
-    public String getName() {
-        return name;
-    }
-
-    public void setName(String name) {
-        this.name = name;
-    }
-
-    public String getSetCode() {
-        return setCode;
-    }
-
-    public void setSetCode(String setCode) {
-        this.setCode = setCode;
-    }
-
-    public String getRarity() {
-        return rarity;
-    }
-
-    public void setRarity(String rarity) {
-        this.rarity = rarity;
-    }
-
-    public Double getCmc() {
-        return cmc;
-    }
-
-    public void setCmc(Double cmc) {
-        this.cmc = cmc;
-    }
-
-    public String getManaCost() {
-        return manaCost;
-    }
-
-    public void setManaCost(String manaCost) {
-        this.manaCost = manaCost;
-    }
-
-    public String getTypeLine() {
-        return typeLine;
-    }
-
-    public void setTypeLine(String typeLine) {
-        this.typeLine = typeLine;
-    }
-
-    public String getFormats() {
-        return formats;
-    }
-
-    public void setFormats(String formats) {
-        this.formats = formats;
-    }
-
-    public String getOracleText() {
-        return oracleText;
-    }
-
-    public void setOracleText(String oracleText) {
-        this.oracleText = oracleText;
-    }
-
-    public String getImageNormalUrl() {
-        return imageNormalUrl;
-    }
-
-    public void setImageNormalUrl(String imageNormalUrl) {
-        this.imageNormalUrl = imageNormalUrl;
-    }
-
-    public String getImageSmallUrl() {
-        return imageSmallUrl;
-    }
-
-    public void setImageSmallUrl(String imageSmallUrl) {
-        this.imageSmallUrl = imageSmallUrl;
-    }
-
-    public BigDecimal getPriceEur() {
-        return priceEur;
-    }
-
-    public void setPriceEur(BigDecimal priceEur) {
-        this.priceEur = priceEur;
-    }
-
-    public Double getTrend7d() {
-        return trend7d;
-    }
-
-    public void setTrend7d(Double trend7d) {
-        this.trend7d = trend7d;
-    }
-
-    public Boolean getFoil() {
-        return foil;
-    }
-
-    public void setFoil(Boolean foil) {
-        this.foil = foil;
-    }
-
-    public String getConditionGrade() {
-        return conditionGrade;
-    }
-
-    public void setConditionGrade(String conditionGrade) {
-        this.conditionGrade = conditionGrade;
-    }
-
-    public String getSeller() {
-        return seller;
-    }
-
-    public void setSeller(String seller) {
-        this.seller = seller;
-    }
-
-    public String getTags() {
-        return tags;
-    }
-
-    public void setTags(String tags) {
-        this.tags = tags;
-    }
 }

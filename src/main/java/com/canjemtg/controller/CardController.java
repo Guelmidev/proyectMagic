@@ -6,6 +6,7 @@ import com.canjemtg.service.CardService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import java.util.List;
+import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestHeader;
@@ -15,14 +16,11 @@ import org.springframework.web.bind.annotation.RestController;
 
 @RestController
 @RequestMapping("/api/cards")
+@RequiredArgsConstructor
 @Tag(name = "Catálogo de Cartas", description = "Consulta y filtrado del mercado local de cartas")
 public class CardController {
 
     private final CardService cardService;
-
-    public CardController(CardService cardService) {
-        this.cardService = cardService;
-    }
 
     @GetMapping
     @Operation(summary = "Listar cartas del catálogo con filtros y ordenación")

@@ -8,19 +8,17 @@ import com.canjemtg.service.TradeService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
+import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.*;
 
 @RestController
 @RequestMapping("/api/trades")
+@RequiredArgsConstructor
 @Tag(name = "Intercambios", description = "Mesa de trueque y propuestas persistidas en H2")
 public class TradeController {
 
     private final TradeService tradeService;
-
-    public TradeController(TradeService tradeService) {
-        this.tradeService = tradeService;
-    }
 
     @GetMapping("/workbench")
     @Operation(summary = "Cargar mesa de intercambio y propuestas")

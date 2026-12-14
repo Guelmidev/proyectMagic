@@ -10,9 +10,19 @@ import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
 import java.math.BigDecimal;
+import lombok.AllArgsConstructor;
+import lombok.Builder;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
+import lombok.Setter;
 
 @Entity
 @Table(name = "trade_items")
+@Getter
+@Setter
+@NoArgsConstructor
+@AllArgsConstructor
+@Builder
 public class TradeItem {
 
     @Id
@@ -35,62 +45,11 @@ public class TradeItem {
     @Column(precision = 10, scale = 2)
     private BigDecimal priceEur;
 
-    public TradeItem() {
-    }
-
     public TradeItem(TradeProposal tradeProposal, Card card, String side, String conditionGrade, BigDecimal priceEur) {
         this.tradeProposal = tradeProposal;
         this.card = card;
         this.side = side;
         this.conditionGrade = conditionGrade;
-        this.priceEur = priceEur;
-    }
-
-    public Long getId() {
-        return id;
-    }
-
-    public void setId(Long id) {
-        this.id = id;
-    }
-
-    public TradeProposal getTradeProposal() {
-        return tradeProposal;
-    }
-
-    public void setTradeProposal(TradeProposal tradeProposal) {
-        this.tradeProposal = tradeProposal;
-    }
-
-    public Card getCard() {
-        return card;
-    }
-
-    public void setCard(Card card) {
-        this.card = card;
-    }
-
-    public String getSide() {
-        return side;
-    }
-
-    public void setSide(String side) {
-        this.side = side;
-    }
-
-    public String getConditionGrade() {
-        return conditionGrade;
-    }
-
-    public void setConditionGrade(String conditionGrade) {
-        this.conditionGrade = conditionGrade;
-    }
-
-    public BigDecimal getPriceEur() {
-        return priceEur;
-    }
-
-    public void setPriceEur(BigDecimal priceEur) {
         this.priceEur = priceEur;
     }
 }

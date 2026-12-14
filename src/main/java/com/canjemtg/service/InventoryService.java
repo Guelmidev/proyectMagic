@@ -24,12 +24,14 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.Set;
+import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
 @Service
+@RequiredArgsConstructor
 public class InventoryService {
 
     private final InventoryItemRepository inventoryItemRepository;
@@ -37,19 +39,6 @@ public class InventoryService {
     private final PortfolioSnapshotRepository portfolioSnapshotRepository;
     private final CardRepository cardRepository;
     private final AuthService authService;
-
-    public InventoryService(
-            InventoryItemRepository inventoryItemRepository,
-            WishlistItemRepository wishlistItemRepository,
-            PortfolioSnapshotRepository portfolioSnapshotRepository,
-            CardRepository cardRepository,
-            AuthService authService) {
-        this.inventoryItemRepository = inventoryItemRepository;
-        this.wishlistItemRepository = wishlistItemRepository;
-        this.portfolioSnapshotRepository = portfolioSnapshotRepository;
-        this.cardRepository = cardRepository;
-        this.authService = authService;
-    }
 
     @Transactional(readOnly = true)
     public InventoryResponse getInventory(String token) {

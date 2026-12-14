@@ -7,19 +7,17 @@ import com.canjemtg.dto.InventoryDtos.WishlistToggleResponse;
 import com.canjemtg.service.InventoryService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
 
 @RestController
+@RequiredArgsConstructor
 @Tag(name = "Colección y Deseados", description = "Inventario de cartas, KPIs y lista de deseados")
 public class InventoryController {
 
     private final InventoryService inventoryService;
-
-    public InventoryController(InventoryService inventoryService) {
-        this.inventoryService = inventoryService;
-    }
 
     @GetMapping("/api/inventory")
     @Operation(summary = "Obtener inventario, KPIs y evolución de cartera")

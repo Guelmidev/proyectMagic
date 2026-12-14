@@ -4,19 +4,17 @@ import com.canjemtg.dto.CartOrderDtos.*;
 import com.canjemtg.service.CartOrderService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
 
 @RestController
+@RequiredArgsConstructor
 @Tag(name = "Cesta y Pedidos", description = "Gestión de cesta agrupada por vendedor y tramitación de pedidos")
 public class CartOrderController {
 
     private final CartOrderService cartOrderService;
-
-    public CartOrderController(CartOrderService cartOrderService) {
-        this.cartOrderService = cartOrderService;
-    }
 
     @GetMapping("/api/cart")
     @Operation(summary = "Consultar cesta actual")

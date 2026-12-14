@@ -10,9 +10,19 @@ import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
 import java.math.BigDecimal;
+import lombok.AllArgsConstructor;
+import lombok.Builder;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
+import lombok.Setter;
 
 @Entity
 @Table(name = "inventory_items")
+@Getter
+@Setter
+@NoArgsConstructor
+@AllArgsConstructor
+@Builder
 public class InventoryItem {
 
     @Id
@@ -36,62 +46,11 @@ public class InventoryItem {
     @Column(precision = 10, scale = 2, nullable = false)
     private BigDecimal unitPrice;
 
-    public InventoryItem() {
-    }
-
     public InventoryItem(AppUser owner, Card card, Integer quantity, String conditionGrade, BigDecimal unitPrice) {
         this.owner = owner;
         this.card = card;
         this.quantity = quantity;
         this.conditionGrade = conditionGrade;
-        this.unitPrice = unitPrice;
-    }
-
-    public Long getId() {
-        return id;
-    }
-
-    public void setId(Long id) {
-        this.id = id;
-    }
-
-    public AppUser getOwner() {
-        return owner;
-    }
-
-    public void setOwner(AppUser owner) {
-        this.owner = owner;
-    }
-
-    public Card getCard() {
-        return card;
-    }
-
-    public void setCard(Card card) {
-        this.card = card;
-    }
-
-    public Integer getQuantity() {
-        return quantity;
-    }
-
-    public void setQuantity(Integer quantity) {
-        this.quantity = quantity;
-    }
-
-    public String getConditionGrade() {
-        return conditionGrade;
-    }
-
-    public void setConditionGrade(String conditionGrade) {
-        this.conditionGrade = conditionGrade;
-    }
-
-    public BigDecimal getUnitPrice() {
-        return unitPrice;
-    }
-
-    public void setUnitPrice(BigDecimal unitPrice) {
         this.unitPrice = unitPrice;
     }
 }

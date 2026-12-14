@@ -7,9 +7,19 @@ import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 import java.time.LocalDateTime;
+import lombok.AllArgsConstructor;
+import lombok.Builder;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
+import lombok.Setter;
 
 @Entity
 @Table(name = "app_users")
+@Getter
+@Setter
+@NoArgsConstructor
+@AllArgsConstructor
+@Builder
 public class AppUser {
 
     @Id
@@ -25,17 +35,17 @@ public class AppUser {
     @Column(nullable = false)
     private String passwordHash;
 
+    @Builder.Default
     private Double reputation = 99.8;
 
+    @Builder.Default
     private Integer shipmentsCount = 128;
 
     @Column(unique = true, nullable = true)
     private String authToken;
 
+    @Builder.Default
     private LocalDateTime createdAt = LocalDateTime.now();
-
-    public AppUser() {
-    }
 
     public AppUser(String handle, String email, String passwordHash) {
         this.handle = handle;
@@ -44,69 +54,5 @@ public class AppUser {
         this.reputation = 99.8;
         this.shipmentsCount = 128;
         this.createdAt = LocalDateTime.now();
-    }
-
-    public Long getId() {
-        return id;
-    }
-
-    public void setId(Long id) {
-        this.id = id;
-    }
-
-    public String getHandle() {
-        return handle;
-    }
-
-    public void setHandle(String handle) {
-        this.handle = handle;
-    }
-
-    public String getEmail() {
-        return email;
-    }
-
-    public void setEmail(String email) {
-        this.email = email;
-    }
-
-    public String getPasswordHash() {
-        return passwordHash;
-    }
-
-    public void setPasswordHash(String passwordHash) {
-        this.passwordHash = passwordHash;
-    }
-
-    public Double getReputation() {
-        return reputation;
-    }
-
-    public void setReputation(Double reputation) {
-        this.reputation = reputation;
-    }
-
-    public Integer getShipmentsCount() {
-        return shipmentsCount;
-    }
-
-    public void setShipmentsCount(Integer shipmentsCount) {
-        this.shipmentsCount = shipmentsCount;
-    }
-
-    public String getAuthToken() {
-        return authToken;
-    }
-
-    public void setAuthToken(String authToken) {
-        this.authToken = authToken;
-    }
-
-    public LocalDateTime getCreatedAt() {
-        return createdAt;
-    }
-
-    public void setCreatedAt(LocalDateTime createdAt) {
-        this.createdAt = createdAt;
     }
 }

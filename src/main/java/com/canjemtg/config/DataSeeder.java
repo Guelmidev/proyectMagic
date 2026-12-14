@@ -21,12 +21,14 @@ import java.time.LocalDateTime;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import lombok.RequiredArgsConstructor;
 import org.springframework.boot.CommandLineRunner;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
 @Component
+@RequiredArgsConstructor
 public class DataSeeder implements CommandLineRunner {
 
     private static final String CAT_CREATURES = "Criaturas";
@@ -41,23 +43,6 @@ public class DataSeeder implements CommandLineRunner {
     private final WishlistItemRepository wishlistItemRepository;
     private final PortfolioSnapshotRepository portfolioSnapshotRepository;
     private final PasswordEncoder passwordEncoder;
-
-    public DataSeeder(
-            AppUserRepository appUserRepository,
-            CardRepository cardRepository,
-            DeckRepository deckRepository,
-            InventoryItemRepository inventoryItemRepository,
-            WishlistItemRepository wishlistItemRepository,
-            PortfolioSnapshotRepository portfolioSnapshotRepository,
-            PasswordEncoder passwordEncoder) {
-        this.appUserRepository = appUserRepository;
-        this.cardRepository = cardRepository;
-        this.deckRepository = deckRepository;
-        this.inventoryItemRepository = inventoryItemRepository;
-        this.wishlistItemRepository = wishlistItemRepository;
-        this.portfolioSnapshotRepository = portfolioSnapshotRepository;
-        this.passwordEncoder = passwordEncoder;
-    }
 
     @Override
     @Transactional

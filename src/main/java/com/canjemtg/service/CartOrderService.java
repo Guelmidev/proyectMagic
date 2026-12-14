@@ -30,12 +30,14 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
 @Service
+@RequiredArgsConstructor
 public class CartOrderService {
 
     private static final BigDecimal SHIPPING_PER_SELLER = new BigDecimal("2.50");
@@ -47,21 +49,6 @@ public class CartOrderService {
     private final DeckRepository deckRepository;
     private final InventoryItemRepository inventoryItemRepository;
     private final AuthService authService;
-
-    public CartOrderService(
-            CartItemRepository cartItemRepository,
-            MarketOrderRepository marketOrderRepository,
-            CardRepository cardRepository,
-            DeckRepository deckRepository,
-            InventoryItemRepository inventoryItemRepository,
-            AuthService authService) {
-        this.cartItemRepository = cartItemRepository;
-        this.marketOrderRepository = marketOrderRepository;
-        this.cardRepository = cardRepository;
-        this.deckRepository = deckRepository;
-        this.inventoryItemRepository = inventoryItemRepository;
-        this.authService = authService;
-    }
 
     @Transactional(readOnly = true)
     public CartSummaryDto getCart(String token) {

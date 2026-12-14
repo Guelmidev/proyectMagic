@@ -12,29 +12,20 @@ import java.math.RoundingMode;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
+import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
 @Service
+@RequiredArgsConstructor
 public class CardService {
 
     private final CardRepository cardRepository;
     private final WishlistItemRepository wishlistItemRepository;
     private final AuthService authService;
     private final CardMapper cardMapper;
-
-    public CardService(
-            CardRepository cardRepository,
-            WishlistItemRepository wishlistItemRepository,
-            AuthService authService,
-            CardMapper cardMapper) {
-        this.cardRepository = cardRepository;
-        this.wishlistItemRepository = wishlistItemRepository;
-        this.authService = authService;
-        this.cardMapper = cardMapper;
-    }
 
     @Transactional(readOnly = true)
     public List<CardDto> listCards(String query, String tag, String sort, String dir) {

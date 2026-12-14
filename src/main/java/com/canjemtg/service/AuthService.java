@@ -10,6 +10,7 @@ import com.canjemtg.repository.AppUserRepository;
 import com.canjemtg.repository.DeckRepository;
 import java.util.Optional;
 import java.util.UUID;
+import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -17,6 +18,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
 @Service
+@RequiredArgsConstructor
 public class AuthService {
 
     private static final String DEFAULT_DEMO_HANDLE = "@usuario_mtg";
@@ -24,15 +26,6 @@ public class AuthService {
     private final AppUserRepository appUserRepository;
     private final DeckRepository deckRepository;
     private final PasswordEncoder passwordEncoder;
-
-    public AuthService(
-            AppUserRepository appUserRepository,
-            DeckRepository deckRepository,
-            PasswordEncoder passwordEncoder) {
-        this.appUserRepository = appUserRepository;
-        this.deckRepository = deckRepository;
-        this.passwordEncoder = passwordEncoder;
-    }
 
     @Transactional(readOnly = true)
     public AppUser resolveUser(String token) {

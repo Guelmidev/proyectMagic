@@ -20,12 +20,14 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.Set;
+import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
 @Service
+@RequiredArgsConstructor
 public class TradeService {
 
     private static final String DEFAULT_PARTNER = "@iker_mtg";
@@ -43,17 +45,6 @@ public class TradeService {
     private final InventoryItemRepository inventoryItemRepository;
     private final CardRepository cardRepository;
     private final AuthService authService;
-
-    public TradeService(
-            TradeProposalRepository tradeProposalRepository,
-            InventoryItemRepository inventoryItemRepository,
-            CardRepository cardRepository,
-            AuthService authService) {
-        this.tradeProposalRepository = tradeProposalRepository;
-        this.inventoryItemRepository = inventoryItemRepository;
-        this.cardRepository = cardRepository;
-        this.authService = authService;
-    }
 
     @Transactional(readOnly = true)
     public TradeWorkbenchResponse getWorkbench(String token) {
