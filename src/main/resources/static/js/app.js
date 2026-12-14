@@ -27,6 +27,7 @@ let carouselTab = 'random';
 let searchQuery = '';
 let searchDebounceTimer = null;
 let marketSort = { key: 'price', dir: 'desc' };
+let marketUserSorted = false;
 let invSort = { key: 'total', dir: 'desc' };
 let toastTimer = null;
 let activeInspectedCardId = null;
@@ -510,11 +511,17 @@ function renderMarketTicker() {
 
   const itemsHtml = tickerCards.map(c => {
     const cardKey = registerTransientCard(c);
+    const trend = Number(c.trend7d || 0);
+    const isUp = trend > 0;
+    const cls = isUp ? 'market-ticker-up' : 'market-ticker-down';
+    const arrow = isUp ? '▲' : '▼';
+    const deltaStr = `${isUp ? '+' : ''}${trend.toFixed(1)}%`;
     return `
       <button type="button" data-action="open-detail" data-card-id="${escapeHtml(cardKey)}" class="market-ticker-item">
         <span class="market-ticker-name">${escapeHtml(c.name)}</span>
         <span class="market-ticker-set">[${escapeHtml(c.setCode || 'MTG')}]</span>
-        <span class="market-ticker-price">${formatEur(c.priceEur)}</span>
+        <span class="market-ticker-price ${cls}">${formatEur(c.priceEur)}</span>
+        <span class="market-ticker-delta ${cls}">${arrow} ${deltaStr}</span>
       </button>
     `;
   }).join('');
@@ -672,11 +679,12 @@ function scrollCarousel(dir) {
 }
 
 function sortMarketBy(key) {
-  if (marketSort.key === key) {
+  if (marketUserSorted && marketSort.key === key) {
     marketSort.dir = marketSort.dir === 'asc' ? 'desc' : 'asc';
   } else {
     marketSort = { key, dir: (key === 'price' || key === 'trend') ? 'desc' : 'asc' };
   }
+  marketUserSorted = true;
   loadMarketTable(false);
 }
 
@@ -693,13 +701,17 @@ function sortMarketCardsLocal(list) {
 }
 
 async function loadMarketTable(forceFreshRandom = true) {
+  const trimmed = searchQuery.trim();
+  if (!trimmed && forceFreshRandom) {
+    marketUserSorted = false;
+  }
+  const showSortIndicators = marketUserSorted || Boolean(trimmed);
   document.querySelectorAll('[data-msort]').forEach(el => {
     const k = el.getAttribute('data-msort');
-    el.textContent = marketSort.key === k ? (marketSort.dir === 'asc' ? '↑' : '↓') : '';
+    el.textContent = showSortIndicators && marketSort.key === k ? (marketSort.dir === 'asc' ? '↑' : '↓') : '';
   });
 
   const seq = ++marketSearchSeq;
-  const trimmed = searchQuery.trim();
   const reshuffleBtn = document.getElementById('market-reshuffle-btn');
   if (reshuffleBtn) {
     reshuffleBtn.classList.toggle('hidden', Boolean(trimmed));
@@ -712,7 +724,7 @@ async function loadMarketTable(forceFreshRandom = true) {
         if (seq !== marketSearchSeq) return;
         marketRandomSample = Array.isArray(randList) ? randList : [];
       }
-      marketCards = sortMarketCardsLocal(marketRandomSample);
+      marketCards = marketUserSorted ? sortMarketCardsLocal(marketRandomSample) : [...marketRandomSample];
     } else {
       const list = await Api.cards.list({
         q: trimmed,

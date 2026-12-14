@@ -185,7 +185,16 @@ html, body {
 }
 .market-ticker-price {
   font-weight: 700;
+}
+.market-ticker-up {
   color: var(--pos);
+}
+.market-ticker-down {
+  color: var(--neg);
+}
+.market-ticker-delta {
+  font-size: 10px;
+  font-weight: 600;
 }
 
 /* Layout principal adaptable */
