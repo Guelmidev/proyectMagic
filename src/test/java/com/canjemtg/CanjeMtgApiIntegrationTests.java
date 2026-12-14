@@ -1,0 +1,581 @@
+package com.canjemtg;
+
+import static org.hamcrest.Matchers.blankOrNullString;
+import static org.hamcrest.Matchers.containsInAnyOrder;
+import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.empty;
+import static org.hamcrest.Matchers.everyItem;
+import static org.hamcrest.Matchers.greaterThan;
+import static org.hamcrest.Matchers.greaterThanOrEqualTo;
+import static org.hamcrest.Matchers.hasItem;
+import static org.hamcrest.Matchers.hasSize;
+import static org.hamcrest.Matchers.is;
+import static org.hamcrest.Matchers.lessThanOrEqualTo;
+import static org.hamcrest.Matchers.not;
+import static org.hamcrest.Matchers.notNullValue;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import com.canjemtg.entity.Card;
+import com.canjemtg.repository.CardRepository;
+import com.jayway.jsonpath.JsonPath;
+import java.util.UUID;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.http.MediaType;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.web.context.WebApplicationContext;
+
+@SpringBootTest
+@ActiveProfiles("test")
+class CanjeMtgApiIntegrationTests {
+
+    @Autowired
+    private WebApplicationContext webApplicationContext;
+
+    @Autowired
+    private CardRepository cardRepository;
+
+    private MockMvc mockMvc;
+
+    @BeforeEach
+    void setUp() {
+        this.mockMvc = MockMvcBuilders.webAppContextSetup(webApplicationContext).build();
+    }
+
+    private String registerFreshUser(String prefix) throws Exception {
+        String suffix = UUID.randomUUID().toString().substring(0, 8);
+        String handle = prefix + "_" + suffix;
+        String email = handle + "@test.canje.gg";
+        String body = """
+                {
+                  "handle": "%s",
+                  "email": "%s",
+                  "password": "secret123"
+                }
+                """.formatted(handle, email);
+
+        MvcResult result = mockMvc.perform(post("/api/auth/register")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.token", notNullValue()))
+                .andReturn();
+
+        return JsonPath.read(result.getResponse().getContentAsString(), "$.token");
+    }
+
+    private Card findSeededCard(String slug) {
+        return cardRepository.findBySlug(slug)
+                .orElseThrow(() -> new IllegalStateException("Seeded card not found: " + slug));
+    }
+
+    // =========================================================================
+    // 1. Auth (/api/auth)
+    // =========================================================================
+
+    @Test
+    void registerNewUserAndFetchMeWithToken() throws Exception {
+        String suffix = UUID.randomUUID().toString().substring(0, 8);
+        String handle = "planeswalker_" + suffix;
+        String email = handle + "@test.canje.gg";
+
+        MvcResult regResult = mockMvc.perform(post("/api/auth/register")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "handle": "%s",
+                                  "email": "%s",
+                                  "password": "password123"
+                                }
+                                """.formatted(handle, email)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.token", notNullValue()))
+                .andExpect(jsonPath("$.handle", is("@" + handle)))
+                .andReturn();
+
+        String token = JsonPath.read(regResult.getResponse().getContentAsString(), "$.token");
+
+        mockMvc.perform(get("/api/auth/me")
+                        .header("X-Auth-Token", token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.loggedIn", is(true)))
+                .andExpect(jsonPath("$.handle", is("@" + handle)))
+                .andExpect(jsonPath("$.email", is(email)));
+    }
+
+    @Test
+    void loginWithSeededDemoUserSucceeds() throws Exception {
+        mockMvc.perform(post("/api/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "emailOrHandle": "coleccionista@canje.gg",
+                                  "password": "canje123"
+                                }
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.token", notNullValue()))
+                .andExpect(jsonPath("$.handle", is("@usuario_mtg")));
+    }
+
+    @Test
+    void loginWithWrongPasswordReturns401() throws Exception {
+        mockMvc.perform(post("/api/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "emailOrHandle": "coleccionista@canje.gg",
+                                  "password": "wrong-password"
+                                }
+                                """))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.status", is(401)))
+                .andExpect(jsonPath("$.message", not(blankOrNullString())));
+    }
+
+    @Test
+    void registerDuplicateEmailReturns409() throws Exception {
+        mockMvc.perform(post("/api/auth/register")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "handle": "otro_usuario_dup",
+                                  "email": "coleccionista@canje.gg",
+                                  "password": "password123"
+                                }
+                                """))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.status", is(409)))
+                .andExpect(jsonPath("$.message", not(blankOrNullString())));
+    }
+
+    // =========================================================================
+    // 2. Cards & MTG Syntax (/api/cards)
+    // =========================================================================
+
+    @Test
+    void listCardsReturnsSeededCatalog() throws Exception {
+        mockMvc.perform(get("/api/cards"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$", hasSize(greaterThanOrEqualTo(14))))
+                .andExpect(jsonPath("$[0].name", notNullValue()));
+    }
+
+    @Test
+    void filterCardsByMtgSyntaxCreatureCmcAndBlueColor() throws Exception {
+        mockMvc.perform(get("/api/cards")
+                        .param("q", "t:creature cmc<=2"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$", hasSize(greaterThanOrEqualTo(1))))
+                .andExpect(jsonPath("$[*].typeLine", everyItem(containsString("Creature"))))
+                .andExpect(jsonPath("$[*].cmc", everyItem(lessThanOrEqualTo(2.0))));
+
+        mockMvc.perform(get("/api/cards")
+                        .param("q", "c:u"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$", hasSize(greaterThanOrEqualTo(1))))
+                .andExpect(jsonPath("$[*].mana", everyItem(hasItem("U"))));
+    }
+
+    @Test
+    void getCardDetailReturnsThreeVerifiedSellerOffers() throws Exception {
+        Card ring = findSeededCard("ring");
+
+        mockMvc.perform(get("/api/cards/{id}", ring.getId()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.card.id", is(ring.getId().intValue())))
+                .andExpect(jsonPath("$.card.name", is("The One Ring")))
+                .andExpect(jsonPath("$.offers", hasSize(3)))
+                .andExpect(jsonPath("$.offers[*].seller", not(empty())));
+    }
+
+    @Test
+    void getUnknownCardReturns404JsonError() throws Exception {
+        mockMvc.perform(get("/api/cards/999999"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.status", is(404)))
+                .andExpect(jsonPath("$.message", not(blankOrNullString())));
+    }
+
+    // =========================================================================
+    // 3. Decks (/api/decks)
+    // =========================================================================
+
+    @Test
+    void listDecksReturnsSeededDecksWithCardFormatsPopulated() throws Exception {
+        mockMvc.perform(get("/api/decks"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$", hasSize(greaterThanOrEqualTo(1))))
+                .andExpect(jsonPath("$[0].groups", hasSize(greaterThanOrEqualTo(1))))
+                .andExpect(jsonPath("$[0].groups[0].cards[0].formats", hasSize(greaterThanOrEqualTo(1))));
+    }
+
+    @Test
+    void createDeckValidatesFormat() throws Exception {
+        String token = registerFreshUser("deck_fmt");
+
+        mockMvc.perform(post("/api/decks")
+                        .header("X-Auth-Token", token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "name": "Izzet Murktide",
+                                  "format": "Modern"
+                                }
+                                """))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.name", is("Izzet Murktide")))
+                .andExpect(jsonPath("$.format", is("Modern")));
+
+        mockMvc.perform(post("/api/decks")
+                        .header("X-Auth-Token", token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "name": "Invalid Format Deck",
+                                  "format": "FormatoInventado"
+                                }
+                                """))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status", is(400)))
+                .andExpect(jsonPath("$.message", not(blankOrNullString())));
+    }
+
+    @Test
+    void commanderDeckEnforcesSingleCopyLimit() throws Exception {
+        String token = registerFreshUser("cmd_limit");
+        Card solRing = findSeededCard("solring");
+
+        MvcResult deckResult = mockMvc.perform(post("/api/decks")
+                        .header("X-Auth-Token", token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "name": "Commander Singleton Test",
+                                  "format": "Commander"
+                                }
+                                """))
+                .andExpect(status().isCreated())
+                .andReturn();
+
+        Number deckId = JsonPath.read(deckResult.getResponse().getContentAsString(), "$.id");
+
+        mockMvc.perform(post("/api/decks/{id}/cards", deckId.longValue())
+                        .header("X-Auth-Token", token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "cardId": %d,
+                                  "delta": 1
+                                }
+                                """.formatted(solRing.getId())))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(post("/api/decks/{id}/cards", deckId.longValue())
+                        .header("X-Auth-Token", token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "cardId": %d,
+                                  "delta": 1
+                                }
+                                """.formatted(solRing.getId())))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status", is(400)))
+                .andExpect(jsonPath("$.message", not(blankOrNullString())));
+    }
+
+    @Test
+    void importDeckListImportsLocalSeededCardsWithoutNetwork() throws Exception {
+        String token = registerFreshUser("deck_import");
+
+        MvcResult deckResult = mockMvc.perform(post("/api/decks")
+                        .header("X-Auth-Token", token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "name": "Local Import Commander",
+                                  "format": "Commander"
+                                }
+                                """))
+                .andExpect(status().isCreated())
+                .andReturn();
+
+        Number deckId = JsonPath.read(deckResult.getResponse().getContentAsString(), "$.id");
+
+        mockMvc.perform(post("/api/decks/{id}/import", deckId.longValue())
+                        .header("X-Auth-Token", token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "deckList": "1 Sol Ring [CMM]\\n1 Esper Sentinel [MH2]"
+                                }
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.importedCount", is(2)))
+                .andExpect(jsonPath("$.notFound", empty()))
+                .andExpect(jsonPath("$.deck.groups", hasSize(greaterThanOrEqualTo(1))));
+    }
+
+    // =========================================================================
+    // 4. Cart, Server-Side Pricing & Checkout (/api/cart, /api/orders)
+    // =========================================================================
+
+    @Test
+    void addToCartIgnoresManipulatedClientPrice() throws Exception {
+        String token = registerFreshUser("cart_price");
+        Card ring = findSeededCard("ring");
+
+        mockMvc.perform(post("/api/cart/items")
+                        .header("X-Auth-Token", token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "cardId": %d,
+                                  "seller": "MadridSingles",
+                                  "conditionGrade": "NM",
+                                  "unitPrice": 0.01,
+                                  "quantity": 1
+                                }
+                                """.formatted(ring.getId())))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items", hasSize(1)))
+                .andExpect(jsonPath("$.items[0].unitPrice", is(ring.getPriceEur().doubleValue())))
+                .andExpect(jsonPath("$.subtotal", is(ring.getPriceEur().doubleValue())));
+    }
+
+    @Test
+    void addToCartKeepsDifferentConditionGradesDistinct() throws Exception {
+        String token = registerFreshUser("cart_cond");
+        Card bow = findSeededCard("bow");
+
+        mockMvc.perform(post("/api/cart/items")
+                        .header("X-Auth-Token", token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "cardId": %d,
+                                  "seller": "MadridSingles",
+                                  "conditionGrade": "NM",
+                                  "quantity": 1
+                                }
+                                """.formatted(bow.getId())))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(post("/api/cart/items")
+                        .header("X-Auth-Token", token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "cardId": %d,
+                                  "seller": "MadridSingles",
+                                  "conditionGrade": "EX",
+                                  "quantity": 1
+                                }
+                                """.formatted(bow.getId())))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items", hasSize(2)))
+                .andExpect(jsonPath("$.totalUnits", is(2)))
+                .andExpect(jsonPath("$.items[*].conditionGrade", containsInAnyOrder("NM", "EX")));
+    }
+
+    @Test
+    void checkoutCreatesOrderClearsCartAndAddsCardsToInventory() throws Exception {
+        String token = registerFreshUser("checkout");
+        Card sentinel = findSeededCard("sentinel");
+
+        mockMvc.perform(post("/api/cart/items")
+                        .header("X-Auth-Token", token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "cardId": %d,
+                                  "seller": "BarnaCards",
+                                  "conditionGrade": "NM",
+                                  "quantity": 2
+                                }
+                                """.formatted(sentinel.getId())))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalUnits", is(2)));
+
+        MvcResult checkoutResult = mockMvc.perform(post("/api/cart/checkout")
+                        .header("X-Auth-Token", token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.orderId", notNullValue()))
+                .andExpect(jsonPath("$.cart.items", empty()))
+                .andReturn();
+
+        Number orderId = JsonPath.read(checkoutResult.getResponse().getContentAsString(), "$.orderId");
+
+        mockMvc.perform(get("/api/orders")
+                        .header("X-Auth-Token", token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$", hasSize(1)))
+                .andExpect(jsonPath("$[0].id", is(orderId.intValue())))
+                .andExpect(jsonPath("$[0].status", is("COMPLETADO")));
+
+        mockMvc.perform(get("/api/cart")
+                        .header("X-Auth-Token", token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items", empty()));
+
+        mockMvc.perform(get("/api/inventory")
+                        .header("X-Auth-Token", token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items", hasSize(1)))
+                .andExpect(jsonPath("$.items[0].cardId", is(sentinel.getId().intValue())))
+                .andExpect(jsonPath("$.items[0].quantity", is(2)));
+    }
+
+    // =========================================================================
+    // 5. Inventory & Wishlist (/api/inventory, /api/wishlist)
+    // =========================================================================
+
+    @Test
+    void getInventoryReturnsItemsKpisAndPortfolioHistory() throws Exception {
+        mockMvc.perform(get("/api/inventory"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items", hasSize(greaterThanOrEqualTo(1))))
+                .andExpect(jsonPath("$.kpis.totalCards", greaterThan(0)))
+                .andExpect(jsonPath("$.kpis.totalValue", greaterThan(0.0)))
+                .andExpect(jsonPath("$.history", hasSize(greaterThanOrEqualTo(1))));
+    }
+
+    @Test
+    void toggleWishlistUpdatesWishlistCards() throws Exception {
+        String token = registerFreshUser("wishlist");
+        Card rhystic = findSeededCard("rhystic");
+
+        mockMvc.perform(post("/api/wishlist/{cardId}/toggle", rhystic.getId())
+                        .header("X-Auth-Token", token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.inWishlist", is(true)))
+                .andExpect(jsonPath("$.wishlistCount", is(1)));
+
+        mockMvc.perform(get("/api/wishlist/cards")
+                        .header("X-Auth-Token", token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$", hasSize(1)))
+                .andExpect(jsonPath("$[0].id", is(rhystic.getId().intValue())))
+                .andExpect(jsonPath("$[0].name", is("Rhystic Study")));
+
+        mockMvc.perform(post("/api/wishlist/{cardId}/toggle", rhystic.getId())
+                        .header("X-Auth-Token", token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.inWishlist", is(false)))
+                .andExpect(jsonPath("$.wishlistCount", is(0)));
+
+        mockMvc.perform(get("/api/wishlist/cards")
+                        .header("X-Auth-Token", token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$", empty()));
+    }
+
+    // =========================================================================
+    // 6. Trades State Machine (/api/trades)
+    // =========================================================================
+
+    @Test
+    void createTradeWithEmptySideReturns400() throws Exception {
+        String token = registerFreshUser("trade_empty");
+        Card ring = findSeededCard("ring");
+
+        mockMvc.perform(post("/api/trades")
+                        .header("X-Auth-Token", token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "partnerHandle": "@iker_mtg",
+                                  "myCardIds": [],
+                                  "theirCardIds": [%d]
+                                }
+                                """.formatted(ring.getId())))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status", is(400)))
+                .andExpect(jsonPath("$.message", not(blankOrNullString())));
+    }
+
+    @Test
+    void tradeLifecycleTransitionsAndBlocksReopeningClosedProposal() throws Exception {
+        String token = registerFreshUser("trade_flow");
+        Card myCard = findSeededCard("bow");
+        Card theirCard = findSeededCard("rhystic");
+
+        MvcResult createResult = mockMvc.perform(post("/api/trades")
+                        .header("X-Auth-Token", token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "partnerHandle": "@iker_mtg",
+                                  "myCardIds": [%d],
+                                  "theirCardIds": [%d]
+                                }
+                                """.formatted(myCard.getId(), theirCard.getId())))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.status", is("PENDIENTE")))
+                .andExpect(jsonPath("$.myItemsCount", is(1)))
+                .andExpect(jsonPath("$.theirItemsCount", is(1)))
+                .andReturn();
+
+        Number proposalId = JsonPath.read(createResult.getResponse().getContentAsString(), "$.id");
+
+        mockMvc.perform(patch("/api/trades/{id}/status", proposalId.longValue())
+                        .header("X-Auth-Token", token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "status": "ACEPTADO"
+                                }
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status", is("ACEPTADO")));
+
+        mockMvc.perform(patch("/api/trades/{id}/status", proposalId.longValue())
+                        .header("X-Auth-Token", token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "status": "PENDIENTE"
+                                }
+                                """))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status", is(400)))
+                .andExpect(jsonPath("$.message", not(blankOrNullString())));
+    }
+
+    // =========================================================================
+    // 7. GlobalExceptionHandler & Scryfall URL Validation
+    // =========================================================================
+
+    @Test
+    void malformedJsonAndInvalidScryfallImageUrlReturn400() throws Exception {
+        mockMvc.perform(post("/api/decks")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{malformed-json"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status", is(400)))
+                .andExpect(jsonPath("$.message", not(blankOrNullString())));
+
+        mockMvc.perform(post("/api/scryfall/import")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "name": "Evil Card",
+                                  "setCode": "EVL",
+                                  "imageNormalUrl": "https://evil.example.com/x.png"
+                                }
+                                """))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status", is(400)))
+                .andExpect(jsonPath("$.message", not(blankOrNullString())));
+    }
+}

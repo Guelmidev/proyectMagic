@@ -62,6 +62,11 @@ public class CartOrderService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Debes indicar una carta válida");
         }
 
+        int qty = req.quantity() != null ? req.quantity() : 1;
+        if (qty <= 0 || qty > 99) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "La cantidad debe estar entre 1 y 99");
+        }
+
         AppUser user = authService.resolveUser(token);
         Card card = cardRepository.findById(req.cardId())
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Carta no encontrada"));
@@ -69,13 +74,27 @@ public class CartOrderService {
         String seller = (req.seller() == null || req.seller().isBlank())
                 ? (card.getSeller() != null ? card.getSeller() : OPTIMIZED_SELLER)
                 : req.seller().trim();
+
+        BigDecimal basePrice = (card.getPriceEur() != null ? card.getPriceEur() : BigDecimal.ONE)
+                .setScale(2, RoundingMode.HALF_UP);
+        BigDecimal unitPrice;
+        String defaultCondition;
+        if ("DeckLabES".equalsIgnoreCase(seller)) {
+            seller = "DeckLabES";
+            unitPrice = basePrice.multiply(BigDecimal.valueOf(1.04)).setScale(2, RoundingMode.HALF_UP);
+            defaultCondition = "NM";
+        } else if ("NorteCards".equalsIgnoreCase(seller)) {
+            seller = "NorteCards";
+            unitPrice = basePrice.multiply(BigDecimal.valueOf(0.96)).setScale(2, RoundingMode.HALF_UP);
+            defaultCondition = "EX";
+        } else {
+            unitPrice = basePrice;
+            defaultCondition = card.getConditionGrade() != null ? card.getConditionGrade() : "NM";
+        }
+
         String condition = (req.conditionGrade() == null || req.conditionGrade().isBlank())
-                ? (card.getConditionGrade() != null ? card.getConditionGrade() : "NM")
+                ? defaultCondition
                 : req.conditionGrade().trim();
-        BigDecimal unitPrice = (req.unitPrice() != null && req.unitPrice().compareTo(BigDecimal.ZERO) > 0)
-                ? req.unitPrice().setScale(2, RoundingMode.HALF_UP)
-                : card.getPriceEur().setScale(2, RoundingMode.HALF_UP);
-        int qty = (req.quantity() != null && req.quantity() > 0) ? req.quantity() : 1;
 
         mergeCartItem(user, card, seller, condition, unitPrice, qty);
         return buildCartSummary(cartItemRepository.findByOwnerOrderByIdAsc(user));
@@ -249,7 +268,8 @@ public class CartOrderService {
             String conditionGrade,
             BigDecimal unitPrice,
             int quantity) {
-        Optional<CartItem> existing = cartItemRepository.findByOwnerAndCardAndSeller(user, card, seller);
+        Optional<CartItem> existing = cartItemRepository
+                .findByOwnerAndCardAndSellerAndConditionGrade(user, card, seller, conditionGrade);
         if (existing.isPresent()) {
             CartItem item = existing.get();
             item.setQuantity(item.getQuantity() + quantity);

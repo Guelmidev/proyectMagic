@@ -37,7 +37,18 @@ public final class DeckDtos {
             String imageNormalUrl,
             String imageSmallUrl,
             Integer quantity,
-            Integer ownedQty) {
+            Integer ownedQty,
+            List<String> formats) {
+    }
+
+    public record DeckImportRequest(
+            @NotBlank String deckList) {
+    }
+
+    public record DeckImportResultDto(
+            DeckDto deck,
+            int importedCount,
+            List<String> notFound) {
     }
 
     public record DeckGroupDto(

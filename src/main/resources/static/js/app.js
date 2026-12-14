@@ -18,7 +18,7 @@ const FORMAT_RULES = {
   Pauper: { target: 60, maxCopies: 4 }
 };
 
-const SYNTAX_CHIPS = ['t:creature', 'cmc<=2', 'f:commander', 'e:mh3', 'is:foil'];
+const SYNTAX_CHIPS = ['c:w', 'c:u', 'c:b', 'c:r', 'c:g', 't:creature', 'cmc<=2', 'f:commander', 'e:mh3', 'is:foil'];
 
 // --- Estado global ---
 let activeModule = 'mercado';
@@ -29,6 +29,8 @@ let searchDebounceTimer = null;
 let marketSort = { key: 'price', dir: 'desc' };
 let invSort = { key: 'total', dir: 'desc' };
 let toastTimer = null;
+let activeInspectedCardId = null;
+let lastHoverKey = '';
 
 let currentUser = {
   loggedIn: false,
@@ -48,6 +50,12 @@ let deckViewMode = 'list';
 let currentHandPool = [];
 let currentHandShown = [];
 let mulliganCount = 0;
+let mulliganSelectingBottom = false;
+let mulliganBottomTarget = 0;
+let selectedBottomIndices = new Set();
+
+let collectionTab = 'inventory';
+let wishlistCards = [];
 
 let inventoryData = {
   items: [],
@@ -139,7 +147,49 @@ function buildCardImageHtml(card, mode = 'normal') {
     : (card?.imageNormalUrl || card?.imageSmallUrl || scryfallFallbackUrl(name, 'normal', setCode));
   const fallback = scryfallFallbackUrl(name, mode === 'small' ? 'small' : 'normal', '');
 
-  return `<img src="${escapeHtml(primary)}" alt="${escapeHtml(name)}" loading="lazy" decoding="async" onerror="if(!this.dataset.fb){this.dataset.fb='1';this.src='${escapeHtml(fallback)}';}else{this.style.display='none';}" />`;
+  return `<img src="${escapeHtml(primary)}" data-fallback="${escapeHtml(fallback)}" alt="${escapeHtml(name)}" loading="lazy" decoding="async" />`;
+}
+
+function formatOracleText(raw) {
+  if (!raw || !String(raw).trim()) {
+    return escapeHtml('Sin texto de reglas.');
+  }
+  const escaped = escapeHtml(raw);
+  return escaped
+    .replace(/\r?\n/g, '<br>')
+    .replace(/\{(W|U|B|R|G|C|T|X|1[0-5]|[0-9])\}/gi, (_, sym) => {
+      const up = sym.toUpperCase();
+      if (up === 'T') {
+        return '<span class="mana-pip mana-T" title="Girar">↻</span>';
+      }
+      const cls = ['W', 'U', 'B', 'R', 'G'].includes(up) ? `mana-${up}` : 'mana-C';
+      return `<span class="mana-pip ${cls}">${up}</span>`;
+    });
+}
+
+function isBasicLand(card) {
+  const typeLine = String(card?.typeLine || '').toLowerCase();
+  if (typeLine.includes('basic land')) return true;
+  const name = String(card?.name || '').trim().toLowerCase();
+  return [
+    'plains', 'island', 'swamp', 'mountain', 'forest', 'wastes',
+    'snow-covered plains', 'snow-covered island', 'snow-covered swamp',
+    'snow-covered mountain', 'snow-covered forest'
+  ].includes(name);
+}
+
+async function withButtonLock(btn, loadingText, fn) {
+  if (!btn) return await fn();
+  if (btn.disabled) return;
+  const prevText = btn.textContent;
+  btn.disabled = true;
+  if (loadingText) btn.textContent = loadingText;
+  try {
+    return await fn();
+  } finally {
+    btn.disabled = false;
+    btn.textContent = prevText;
+  }
 }
 
 function renderManaBadges(manaArr) {
@@ -284,22 +334,25 @@ async function submitLogin() {
     return;
   }
 
-  try {
-    const res = await Api.auth.login(emailOrHandle, password);
-    currentUser = {
-      loggedIn: true,
-      handle: res.handle,
-      email: res.email,
-      reputation: res.reputation || '99.8%',
-      shipmentsCount: res.shipmentsCount ?? 0
-    };
-    renderAuthUI();
-    closeAuthModal();
-    showToast(`Sesión iniciada como ${currentUser.handle}`);
-    await refreshUserScopedData();
-  } catch (err) {
-    showAuthError(err.message || 'Credenciales incorrectas.');
-  }
+  const btn = document.getElementById('login-submit-btn');
+  await withButtonLock(btn, 'Entrando...', async () => {
+    try {
+      const res = await Api.auth.login(emailOrHandle, password);
+      currentUser = {
+        loggedIn: true,
+        handle: res.handle,
+        email: res.email,
+        reputation: res.reputation || '99.8%',
+        shipmentsCount: res.shipmentsCount ?? 0
+      };
+      renderAuthUI();
+      closeAuthModal();
+      showToast(`Sesión iniciada como ${currentUser.handle}`);
+      await refreshUserScopedData();
+    } catch (err) {
+      showAuthError(err.message || 'Credenciales incorrectas.');
+    }
+  });
 }
 
 async function submitRegister() {
@@ -313,22 +366,25 @@ async function submitRegister() {
   }
   if (!handle.startsWith('@')) handle = '@' + handle;
 
-  try {
-    const res = await Api.auth.register(handle, email, password);
-    currentUser = {
-      loggedIn: true,
-      handle: res.handle,
-      email: res.email,
-      reputation: res.reputation || '100%',
-      shipmentsCount: res.shipmentsCount ?? 0
-    };
-    renderAuthUI();
-    closeAuthModal();
-    showToast(`Cuenta creada: ${currentUser.handle}`);
-    await refreshUserScopedData();
-  } catch (err) {
-    showAuthError(err.message || 'No se pudo crear la cuenta.');
-  }
+  const btn = document.getElementById('register-submit-btn');
+  await withButtonLock(btn, 'Creando cuenta...', async () => {
+    try {
+      const res = await Api.auth.register(handle, email, password);
+      currentUser = {
+        loggedIn: true,
+        handle: res.handle,
+        email: res.email,
+        reputation: res.reputation || '100%',
+        shipmentsCount: res.shipmentsCount ?? 0
+      };
+      renderAuthUI();
+      closeAuthModal();
+      showToast(`Cuenta creada: ${currentUser.handle}`);
+      await refreshUserScopedData();
+    } catch (err) {
+      showAuthError(err.message || 'No se pudo crear la cuenta.');
+    }
+  });
 }
 
 async function logoutUser() {
@@ -378,6 +434,7 @@ async function switchModule(mod) {
     await loadTradeWorkbench();
   } else if (mod === 'coleccion') {
     await Promise.all([loadInventory(), loadOrders()]);
+    setCollectionTab(collectionTab, false);
     renderPortfolioChart();
   }
 }
@@ -414,7 +471,7 @@ function renderSyntaxChips() {
   const label = '<span class="mono-num text-[10px] uppercase text-mut mr-1">Filtros rápidos (combinables):</span>';
   row.innerHTML = label + SYNTAX_CHIPS.map(tok => {
     const isAct = activeTokens.includes(tok.toLowerCase());
-    return `<button onclick="toggleSyntaxFilter('${tok}')" class="px-2 py-0.5 rounded-[4px] mono-num text-[11px] border cursor-pointer" style="background-color:${isAct ? 'var(--accent)' : 'var(--bg)'}; color:${isAct ? 'var(--accent-ink)' : 'var(--ink)'}; border-color:${isAct ? 'var(--accent)' : 'var(--border)'};">${tok}</button>`;
+    return `<button data-action="toggle-syntax" data-token="${escapeHtml(tok)}" class="px-2 py-0.5 rounded-[4px] mono-num text-[11px] border cursor-pointer" style="background-color:${isAct ? 'var(--accent)' : 'var(--bg)'}; color:${isAct ? 'var(--accent-ink)' : 'var(--ink)'}; border-color:${isAct ? 'var(--accent)' : 'var(--border)'};">${escapeHtml(tok)}</button>`;
   }).join('');
 }
 
@@ -483,27 +540,27 @@ function renderCarousel() {
     const trendStr = (trend >= 0 ? '+' : '') + trend.toFixed(1) + '%';
     const trendCol = trend >= 0 ? 'var(--pos)' : 'var(--neg)';
     return `
-      <article onmouseenter="inspectMarketCard(${Number(c.id)})" class="carousel-item bg-main border border-ui rounded-[6px] overflow-hidden flex flex-col">
+      <article data-hover-action="inspect-market" data-card-id="${Number(c.id)}" class="carousel-item bg-main border border-ui rounded-[6px] overflow-hidden flex flex-col">
         <div class="px-2.5 py-1.5 bg-surf border-b border-ui flex items-center justify-between gap-1">
           <span class="mono-num text-[10px] font-bold text-main">[${escapeHtml(c.setCode)}] · ${escapeHtml(c.conditionGrade || 'NM')}</span>
           <span class="mono-num text-[10px] font-bold px-1.5 py-0.5 rounded-[3px] solid-badge" style="color:${trendCol}">${trendStr}</span>
         </div>
 
-        <div class="p-2 bg-main cursor-pointer" onclick="openCardDetailModal(${Number(c.id)})">
+        <div class="p-2 bg-main cursor-pointer" data-action="open-detail" data-card-id="${Number(c.id)}">
           <div class="mtg-card-frame">${buildCardImageHtml(c, 'normal')}</div>
         </div>
 
         <div class="p-2.5 bg-surf border-t border-ui flex-1 flex flex-col justify-between gap-2">
           <div>
             <div class="flex items-start justify-between gap-1.5">
-              <button onclick="openCardDetailModal(${Number(c.id)})" class="text-left text-xs font-bold text-main hover:text-[var(--accent)] truncate cursor-pointer">${escapeHtml(c.name)}</button>
+              <button data-action="open-detail" data-card-id="${Number(c.id)}" class="text-left text-xs font-bold text-main hover:text-[var(--accent)] truncate cursor-pointer">${escapeHtml(c.name)}</button>
               ${renderManaBadges(c.mana)}
             </div>
             <div class="mono-num text-[10px] text-mut truncate mt-0.5">${escapeHtml(c.typeLine || '')}</div>
           </div>
           <div class="flex items-center justify-between pt-1.5 border-t border-ui">
             <span class="mono-num text-xs font-bold text-main">${formatEur(c.priceEur)}</span>
-            <button onclick="addToCart(${Number(c.id)})" class="px-2 py-1 rounded-[4px] btn-acc mono-num text-[10px] font-semibold cursor-pointer">+ Cesta</button>
+            <button data-action="add-cart" data-card-id="${Number(c.id)}" class="px-2 py-1 rounded-[4px] btn-acc mono-num text-[10px] font-semibold cursor-pointer">+ Cesta</button>
           </div>
         </div>
       </article>
@@ -568,7 +625,7 @@ function renderMarketTable() {
       <tr>
         <td colspan="7" class="py-8 text-center text-xs text-mut space-y-2">
           <div>No hay resultados locales para "${escapeHtml(searchQuery)}".</div>
-          ${searchQuery.trim() ? `<button onclick="openScryfallModal('market', '${escapeHtml(searchQuery.trim())}')" class="mt-2 px-3 py-1 rounded-[4px] btn-acc mono-num text-[11px] font-semibold cursor-pointer">Buscar "${escapeHtml(searchQuery.trim())}" en Scryfall</button>` : ''}
+          ${searchQuery.trim() ? `<button data-action="open-scryfall-market" data-query="${escapeHtml(searchQuery.trim())}" class="mt-2 px-3 py-1 rounded-[4px] btn-acc mono-num text-[11px] font-semibold cursor-pointer">Buscar "${escapeHtml(searchQuery.trim())}" en Scryfall</button>` : ''}
         </td>
       </tr>
     `;
@@ -579,15 +636,16 @@ function renderMarketTable() {
     const trend = Number(c.trend7d || 0);
     const trendStr = (trend >= 0 ? '+' : '') + trend.toFixed(1) + '%';
     const trendCol = trend >= 0 ? 'var(--pos)' : 'var(--neg)';
+    const isActive = String(activeInspectedCardId) === String(c.id);
     return `
-      <tr onmouseenter="inspectMarketCard(${Number(c.id)})" class="hover:bg-[var(--surface-2)]/60">
+      <tr data-market-card-id="${Number(c.id)}" data-hover-action="inspect-market" data-card-id="${Number(c.id)}" class="hover:bg-[var(--surface-2)]/60 ${isActive ? 'row-active' : ''}">
         <td class="py-2 px-3.5">
           <div class="flex items-center gap-2.5">
-            <div class="mtg-thumb-frame cursor-pointer" onclick="openCardDetailModal(${Number(c.id)})">
+            <div class="mtg-thumb-frame cursor-pointer" data-action="open-detail" data-card-id="${Number(c.id)}">
               ${buildCardImageHtml(c, 'small')}
             </div>
             <div class="min-w-0">
-              <button onclick="openCardDetailModal(${Number(c.id)})" class="text-xs font-semibold text-main hover:text-[var(--accent)] text-left block truncate cursor-pointer">
+              <button data-action="open-detail" data-card-id="${Number(c.id)}" class="text-xs font-semibold text-main hover:text-[var(--accent)] text-left block truncate cursor-pointer">
                 ${escapeHtml(c.name)} ${c.foil ? '<span class="mono-num text-[9px] px-1 py-0.2 rounded-[3px] bg-acc-soft ml-1">FOIL</span>' : ''}
               </button>
               <div class="mono-num text-[10px] text-mut truncate">${escapeHtml(c.typeLine || '')} · ${escapeHtml(c.seller || 'MadridSingles')}</div>
@@ -600,7 +658,7 @@ function renderMarketTable() {
         <td class="py-2 px-3 mono-num text-xs text-right font-semibold" style="color:${trendCol}">${trendStr}</td>
         <td class="py-2 px-3 mono-num text-xs text-right font-bold text-main">${formatEur(c.priceEur)}</td>
         <td class="py-2 px-3.5 text-right">
-          <button onclick="addToCart(${Number(c.id)})" class="px-2.5 py-1 rounded-[4px] btn-acc mono-num text-[11px] font-semibold cursor-pointer">+ Cesta</button>
+          <button data-action="add-cart" data-card-id="${Number(c.id)}" class="px-2.5 py-1 rounded-[4px] btn-acc mono-num text-[11px] font-semibold cursor-pointer">+ Cesta</button>
         </td>
       </tr>
     `;
@@ -613,6 +671,7 @@ function findCardById(cardId) {
   return (
     marketCards.find(c => String(c.id) === String(cardId)) ||
     carouselCards.find(c => String(c.id) === String(cardId)) ||
+    wishlistCards.find(c => String(c.id) === String(cardId)) ||
     allCatalogCards.find(c => String(c.id) === String(cardId)) ||
     null
   );
@@ -621,12 +680,18 @@ function findCardById(cardId) {
 function inspectMarketCard(cardId) {
   const c = findCardById(cardId);
   if (!c) return;
+  activeInspectedCardId = String(c.id);
+
+  document.querySelectorAll('#market-table-body tr[data-market-card-id]').forEach(row => {
+    row.classList.toggle('row-active', row.getAttribute('data-market-card-id') === activeInspectedCardId);
+  });
+
   document.getElementById('market-insp-set').textContent = `[${c.setCode || '---'}]`;
   document.getElementById('market-insp-img').innerHTML = buildCardImageHtml(c, 'normal');
   document.getElementById('market-insp-name').textContent = c.name || '—';
   document.getElementById('market-insp-mana').innerHTML = renderManaBadges(c.mana);
   document.getElementById('market-insp-type').textContent = c.typeLine || '—';
-  document.getElementById('market-insp-oracle').textContent = c.oracleText || 'Sin texto de reglas.';
+  document.getElementById('market-insp-oracle').innerHTML = formatOracleText(c.oracleText);
   document.getElementById('market-insp-price').textContent = formatEur(c.priceEur);
   document.getElementById('market-insp-seller').textContent = c.seller || 'MadridSingles';
   document.getElementById('market-insp-cart-btn').onclick = () => addToCart(c.id);
@@ -664,7 +729,7 @@ async function openCardDetailModal(cardId) {
             </div>
             ${renderManaBadges(c.mana)}
           </div>
-          <p class="text-xs text-main p-2.5 rounded-[4px] bg-main border border-ui leading-relaxed">${escapeHtml(c.oracleText || 'Sin texto de reglas.')}</p>
+          <p class="oracle-text text-xs text-main p-2.5 rounded-[4px] bg-main border border-ui leading-relaxed">${formatOracleText(c.oracleText)}</p>
 
           <div>
             <div class="mono-num text-[10px] uppercase font-bold text-mut mb-1.5">Legalidad por formato</div>
@@ -684,7 +749,14 @@ async function openCardDetailModal(cardId) {
                   <span class="font-medium text-main">${escapeHtml(o.seller)} <span class="mono-num text-[10px] text-mut">(${escapeHtml(o.conditionGrade || 'NM')})</span></span>
                   <div class="flex items-center gap-2">
                     <span class="mono-num font-bold text-main">${formatEur(o.priceEur)}</span>
-                    <button onclick="addToCart(${Number(c.id)}, { seller: '${escapeHtml(o.seller)}', conditionGrade: '${escapeHtml(o.conditionGrade || 'NM')}', unitPrice: ${Number(o.priceEur)} })" class="px-2 py-0.5 rounded-[3px] btn-acc mono-num text-[10px] cursor-pointer">+ Cesta</button>
+                    <button
+                      data-action="add-cart-offer"
+                      data-card-id="${Number(c.id)}"
+                      data-seller="${escapeHtml(o.seller || 'MadridSingles')}"
+                      data-cond="${escapeHtml(o.conditionGrade || 'NM')}"
+                      data-price="${Number(o.priceEur || 0)}"
+                      class="px-2 py-0.5 rounded-[3px] btn-acc mono-num text-[10px] cursor-pointer"
+                    >+ Cesta</button>
                   </div>
                 </div>
               `).join('')}
@@ -692,8 +764,8 @@ async function openCardDetailModal(cardId) {
           </div>
 
           <div class="flex flex-wrap gap-2 pt-1">
-            <button onclick="addCardToActiveDeck(${Number(c.id)})" class="px-3 py-1.5 rounded-[4px] bg-alt border border-ui hover:border-[var(--accent)] mono-num text-xs font-medium text-main cursor-pointer">+ Añadir al mazo activo</button>
-            <button onclick="toggleWishlist(${Number(c.id)})" class="px-3 py-1.5 rounded-[4px] bg-main border border-ui hover:border-[var(--accent)] mono-num text-xs font-medium text-main cursor-pointer">${inWish ? '★ En Deseados' : '☆ Añadir a Deseados'}</button>
+            <button data-action="add-deck" data-card-id="${Number(c.id)}" class="px-3 py-1.5 rounded-[4px] bg-alt border border-ui hover:border-[var(--accent)] mono-num text-xs font-medium text-main cursor-pointer">+ Añadir al mazo activo</button>
+            <button data-action="toggle-wishlist" data-card-id="${Number(c.id)}" data-from="modal" class="px-3 py-1.5 rounded-[4px] bg-main border border-ui hover:border-[var(--accent)] mono-num text-xs font-medium text-main cursor-pointer">${inWish ? '★ En Deseados' : '☆ Añadir a Deseados'}</button>
           </div>
         </div>
       </div>
@@ -709,7 +781,7 @@ function closeCardDetailModal() {
   modal.classList.remove('flex');
 }
 
-async function toggleWishlist(cardId) {
+async function toggleWishlist(cardId, from = 'modal') {
   try {
     const res = await Api.wishlist.toggle(cardId);
     showToast(res.inWishlist ? 'Añadida a tu lista de deseados.' : 'Quitada de tu lista de deseados.');
@@ -717,8 +789,15 @@ async function toggleWishlist(cardId) {
       inventoryData.kpis.wishlistCount = res.wishlistCount;
       const wishEl = document.getElementById('kpi-wish-count');
       if (wishEl) wishEl.textContent = String(res.wishlistCount);
+      const tabWishEl = document.getElementById('coltab-wish-count');
+      if (tabWishEl) tabWishEl.textContent = String(res.wishlistCount);
     }
-    await openCardDetailModal(cardId);
+    if (from === 'modal') {
+      await openCardDetailModal(cardId);
+    }
+    if (activeModule === 'coleccion' && collectionTab === 'wishlist') {
+      await loadWishlistCards();
+    }
   } catch (err) {
     showToast(err.message || 'No se pudo actualizar Deseados.');
   }
@@ -792,15 +871,15 @@ async function runScryfallSearch() {
               </div>
               <div class="space-y-1">
                 ${scryfallContext === 'deck' ? `
-                  <button onclick="importScryfallCard(${idx}, 'deck')" class="w-full py-1 rounded-[4px] btn-acc mono-num text-[10px] font-semibold cursor-pointer">+ Importar al mazo</button>
+                  <button data-action="import-scryfall" data-idx="${idx}" data-target="deck" class="w-full py-1 rounded-[4px] btn-acc mono-num text-[10px] font-semibold cursor-pointer">+ Importar al mazo</button>
                 ` : scryfallContext === 'inventory' ? `
-                  <button onclick="importScryfallCard(${idx}, 'inventory')" class="w-full py-1 rounded-[4px] btn-acc mono-num text-[10px] font-semibold cursor-pointer">+ Importar a colección</button>
+                  <button data-action="import-scryfall" data-idx="${idx}" data-target="inventory" class="w-full py-1 rounded-[4px] btn-acc mono-num text-[10px] font-semibold cursor-pointer">+ Importar a colección</button>
                 ` : `
-                  <button onclick="importScryfallCard(${idx}, 'catalog')" class="w-full py-1 rounded-[4px] btn-acc mono-num text-[10px] font-semibold cursor-pointer">+ Importar al catálogo</button>
+                  <button data-action="import-scryfall" data-idx="${idx}" data-target="catalog" class="w-full py-1 rounded-[4px] btn-acc mono-num text-[10px] font-semibold cursor-pointer">+ Importar al catálogo</button>
                 `}
                 <div class="grid grid-cols-2 gap-1">
-                  <button onclick="importScryfallCard(${idx}, 'cart')" class="py-1 rounded-[4px] bg-alt border border-ui hover:border-[var(--accent)] mono-num text-[10px] text-main cursor-pointer">+ Cesta</button>
-                  <button onclick="importScryfallCard(${idx}, '${scryfallContext === 'deck' ? 'inventory' : 'deck'}')" class="py-1 rounded-[4px] bg-main border border-ui hover:border-[var(--accent)] mono-num text-[10px] text-main cursor-pointer">${scryfallContext === 'deck' ? '+ Col.' : '+ Mazo'}</button>
+                  <button data-action="import-scryfall" data-idx="${idx}" data-target="cart" class="py-1 rounded-[4px] bg-alt border border-ui hover:border-[var(--accent)] mono-num text-[10px] text-main cursor-pointer">+ Cesta</button>
+                  <button data-action="import-scryfall" data-idx="${idx}" data-target="${scryfallContext === 'deck' ? 'inventory' : 'deck'}" class="py-1 rounded-[4px] bg-main border border-ui hover:border-[var(--accent)] mono-num text-[10px] text-main cursor-pointer">${scryfallContext === 'deck' ? '+ Col.' : '+ Mazo'}</button>
                 </div>
               </div>
             </div>
@@ -931,16 +1010,19 @@ async function createNewDeck() {
     return;
   }
 
-  try {
-    const created = await Api.decks.create(name, format);
-    decks.push(created);
-    activeDeckId = created.id;
-    closeNewDeckModal();
-    renderDeckModule();
-    showToast(`Mazo "${created.name}" (${created.format}) creado.`);
-  } catch (err) {
-    showToast(err.message || 'No se pudo crear el mazo.');
-  }
+  const btn = document.getElementById('create-deck-submit-btn');
+  await withButtonLock(btn, 'Creando...', async () => {
+    try {
+      const created = await Api.decks.create(name, format);
+      decks.push(created);
+      activeDeckId = created.id;
+      closeNewDeckModal();
+      renderDeckModule();
+      showToast(`Mazo "${created.name}" (${created.format}) creado.`);
+    } catch (err) {
+      showToast(err.message || 'No se pudo crear el mazo.');
+    }
+  });
 }
 
 async function deleteActiveDeck() {
@@ -950,6 +1032,10 @@ async function deleteActiveDeck() {
   }
   const deck = getActiveDeck();
   if (!deck) return;
+
+  if (!window.confirm(`¿Eliminar el mazo "${deck.name}"? Esta acción no se puede deshacer.`)) {
+    return;
+  }
 
   try {
     await Api.decks.remove(deck.id);
@@ -1001,6 +1087,16 @@ async function addCardToActiveDeck(cardId) {
   }
 }
 
+function evaluateDeckCardRules(card, deckFormat) {
+  const rule = FORMAT_RULES[deckFormat] || { target: 60, maxCopies: 4 };
+  const qty = Number(card?.quantity || 0);
+  const copyViolation = !isBasicLand(card) && qty > rule.maxCopies;
+  const formats = Array.isArray(card?.formats) ? card.formats.map(f => String(f).toLowerCase()) : [];
+  const formatKey = String(deckFormat || '').toLowerCase();
+  const illegalFormat = formats.length > 0 && formatKey && !formats.includes(formatKey);
+  return { copyViolation, illegalFormat, maxCopies: rule.maxCopies };
+}
+
 function renderDeckModule() {
   const deck = getActiveDeck();
   const deckSel = document.getElementById('deck-selector');
@@ -1009,6 +1105,8 @@ function renderDeckModule() {
   if (!deck) {
     deckSel.innerHTML = '';
     document.getElementById('deck-title-line').textContent = 'Sin mazos disponibles';
+    const valStrip = document.getElementById('deck-validation-strip');
+    if (valStrip) valStrip.innerHTML = '';
     document.getElementById('deck-cards-container').innerHTML =
       `<div class="bg-surf border border-ui rounded-[6px] p-8 text-center text-xs text-mut">Crea un nuevo mazo para empezar.</div>`;
     return;
@@ -1032,7 +1130,30 @@ function renderDeckModule() {
   const allCards = groups.flatMap((g, gIdx) => (g.cards || []).map((c, cIdx) => ({ ...c, gIdx, cIdx })));
   const totalCards = allCards.reduce((a, c) => a + Number(c.quantity || 0), 0);
   const totalValue = allCards.reduce((a, c) => a + Number(c.priceEur || 0) * Number(c.quantity || 0), 0);
-  const targetSize = FORMAT_RULES[deck.format]?.target || 60;
+  const rule = FORMAT_RULES[deck.format] || { target: 60, maxCopies: 4 };
+  const targetSize = rule.target;
+
+  // Validación real de reglas y legalidad
+  const sizeValid = deck.format === 'Commander' ? totalCards === targetSize : totalCards >= targetSize;
+  let copyViolationCount = 0;
+  let illegalCount = 0;
+  allCards.forEach(c => {
+    const check = evaluateDeckCardRules(c, deck.format);
+    if (check.copyViolation) copyViolationCount++;
+    if (check.illegalFormat) illegalCount++;
+  });
+
+  const valStrip = document.getElementById('deck-validation-strip');
+  if (valStrip) {
+    const sizeCls = sizeValid ? 'validation-pill-ok' : 'validation-pill-warn';
+    const copyCls = copyViolationCount === 0 ? 'validation-pill-ok' : 'validation-pill-err';
+    const legalCls = illegalCount === 0 ? 'validation-pill-ok' : 'validation-pill-err';
+    valStrip.innerHTML = `
+      <span class="validation-pill ${sizeCls}">${sizeValid ? '✓' : '•'} ${totalCards}/${targetSize} cartas</span>
+      <span class="validation-pill ${copyCls}">${copyViolationCount === 0 ? `✓ Máx. ${rule.maxCopies} copias` : `⚠ ${copyViolationCount} exceso de copias (máx. ${rule.maxCopies})`}</span>
+      <span class="validation-pill ${legalCls}">${illegalCount === 0 ? `✓ Legal en ${escapeHtml(deck.format)}` : `⚠ ${illegalCount} ilegales en ${escapeHtml(deck.format)}`}</span>
+    `;
+  }
 
   let missingCopiesTotal = 0;
   let missingCostTotal = 0;
@@ -1103,7 +1224,7 @@ function renderDeckModule() {
 
   const container = document.getElementById('deck-cards-container');
   if (!allCards.length) {
-    container.innerHTML = `<div class="bg-surf border border-ui rounded-[6px] p-8 text-center text-xs text-mut">Este mazo aún no tiene cartas. Usa <strong>+ Añadir</strong> o <strong>+ Scryfall</strong> para empezar.</div>`;
+    container.innerHTML = `<div class="bg-surf border border-ui rounded-[6px] p-8 text-center text-xs text-mut">Este mazo aún no tiene cartas. Usa <strong>+ Añadir</strong>, <strong>+ Scryfall</strong> o <strong>Importar lista</strong> para empezar.</div>`;
     return;
   }
 
@@ -1121,16 +1242,20 @@ function renderDeckModule() {
             ${grpCards.length ? grpCards.map((c, cIdx) => {
               const ownedQty = Number(c.ownedQty || 0);
               const missingQty = Math.max(0, Number(c.quantity || 0) - ownedQty);
+              const check = evaluateDeckCardRules(c, deck.format);
+              const invalid = check.copyViolation || check.illegalFormat;
               return `
-                <div onmouseenter="previewDeckCardByIdx(${gIdx}, ${cIdx})" onclick="previewDeckCardByIdx(${gIdx}, ${cIdx})" class="py-1.5 px-1 flex items-center justify-between gap-2 hover:bg-[var(--surface-2)] rounded-[3px] cursor-pointer">
+                <div data-hover-action="preview-deck" data-action="preview-deck" data-gidx="${gIdx}" data-cidx="${cIdx}" class="py-1.5 px-1.5 flex items-center justify-between gap-2 hover:bg-[var(--surface-2)] rounded-[3px] cursor-pointer ${invalid ? 'border-l-2 border-[var(--neg)] bg-[var(--surface-2)]/40' : ''}">
                   <div class="min-w-0 flex items-center gap-2">
                     <div class="mtg-thumb-frame">
                       ${buildCardImageHtml(c, 'small')}
                     </div>
                     <div class="min-w-0">
-                      <div class="flex items-center gap-1.5">
+                      <div class="flex items-center gap-1.5 flex-wrap">
                         <span class="mono-num text-xs font-bold text-acc">${c.quantity}x</span>
                         <span class="text-xs font-medium text-main truncate">${escapeHtml(c.name)}</span>
+                        ${check.illegalFormat ? `<span class="mono-num text-[9px] font-bold px-1 py-0.2 rounded-[3px] border border-[var(--neg)]" style="color:var(--neg)">Ilegal en ${escapeHtml(deck.format)}</span>` : ''}
+                        ${check.copyViolation ? `<span class="mono-num text-[9px] font-bold px-1 py-0.2 rounded-[3px] border border-[var(--neg)]" style="color:var(--neg)">Máx. ${check.maxCopies}</span>` : ''}
                       </div>
                       <span class="mono-num text-[9px] font-semibold" style="color:${missingQty === 0 ? 'var(--pos)' : 'var(--neg)'}">
                         ${missingQty === 0 ? `✓ Tienes ${ownedQty}` : `• Faltan ${missingQty} (tienes ${ownedQty})`}
@@ -1139,8 +1264,8 @@ function renderDeckModule() {
                   </div>
                   <div class="flex items-center gap-1 shrink-0">
                     ${renderManaBadges(c.mana)}
-                    <button onclick="event.stopPropagation(); changeDeckCardQty(${Number(c.cardId)}, -1)" class="w-4 h-4 rounded-[3px] bg-main border border-ui mono-num text-[10px] leading-none cursor-pointer">−</button>
-                    <button onclick="event.stopPropagation(); changeDeckCardQty(${Number(c.cardId)}, 1)" class="w-4 h-4 rounded-[3px] bg-main border border-ui mono-num text-[10px] leading-none cursor-pointer">+</button>
+                    <button data-action="deck-qty" data-card-id="${Number(c.cardId)}" data-delta="-1" class="w-4 h-4 rounded-[3px] bg-main border border-ui mono-num text-[10px] leading-none cursor-pointer">−</button>
+                    <button data-action="deck-qty" data-card-id="${Number(c.cardId)}" data-delta="1" class="w-4 h-4 rounded-[3px] bg-main border border-ui mono-num text-[10px] leading-none cursor-pointer">+</button>
                   </div>
                 </div>
               `;
@@ -1153,22 +1278,30 @@ function renderDeckModule() {
     container.innerHTML = `<div class="deck-spoiler-grid">${allCards.map(c => {
       const ownedQty = Number(c.ownedQty || 0);
       const missingQty = Math.max(0, Number(c.quantity || 0) - ownedQty);
+      const check = evaluateDeckCardRules(c, deck.format);
+      const invalid = check.copyViolation || check.illegalFormat;
       return `
-        <div onmouseenter="previewDeckCardByIdx(${c.gIdx}, ${c.cIdx})" class="bg-surf border border-ui rounded-[5px] overflow-hidden flex flex-col">
+        <div data-hover-action="preview-deck" data-gidx="${c.gIdx}" data-cidx="${c.cIdx}" class="bg-surf border border-ui rounded-[5px] overflow-hidden flex flex-col ${invalid ? 'deck-card-invalid' : ''}">
           <div class="px-2 py-1 border-b border-ui flex items-center justify-between bg-surf">
             <span class="mono-num text-[10px] font-bold text-acc">${c.quantity}x [${escapeHtml(c.setCode)}]</span>
             <span class="mono-num text-[9px] font-bold px-1 rounded-[3px] solid-badge" style="color:${missingQty === 0 ? 'var(--pos)' : 'var(--neg)'}">
               ${missingQty === 0 ? 'EN COL.' : `FALTA ${missingQty}`}
             </span>
           </div>
+          ${invalid ? `
+            <div class="px-2 py-0.5 bg-alt border-b border-ui flex flex-wrap gap-1">
+              ${check.illegalFormat ? `<span class="mono-num text-[9px] font-bold" style="color:var(--neg)">Ilegal en ${escapeHtml(deck.format)}</span>` : ''}
+              ${check.copyViolation ? `<span class="mono-num text-[9px] font-bold" style="color:var(--neg)">Máx. ${check.maxCopies}</span>` : ''}
+            </div>
+          ` : ''}
           <div class="p-2 bg-main">
             <div class="mtg-card-frame">${buildCardImageHtml(c, 'normal')}</div>
           </div>
           <div class="px-2 py-1.5 bg-surf border-t border-ui flex items-center justify-between gap-1">
             <span class="text-[11px] font-semibold text-main truncate">${escapeHtml(c.name)}</span>
             <div class="flex items-center gap-1 shrink-0">
-              <button onclick="changeDeckCardQty(${Number(c.cardId)}, -1)" class="w-4 h-4 rounded-[3px] bg-main border border-ui mono-num text-[10px] cursor-pointer">−</button>
-              <button onclick="changeDeckCardQty(${Number(c.cardId)}, 1)" class="w-4 h-4 rounded-[3px] bg-main border border-ui mono-num text-[10px] cursor-pointer">+</button>
+              <button data-action="deck-qty" data-card-id="${Number(c.cardId)}" data-delta="-1" class="w-4 h-4 rounded-[3px] bg-main border border-ui mono-num text-[10px] cursor-pointer">−</button>
+              <button data-action="deck-qty" data-card-id="${Number(c.cardId)}" data-delta="1" class="w-4 h-4 rounded-[3px] bg-main border border-ui mono-num text-[10px] cursor-pointer">+</button>
             </div>
           </div>
         </div>
@@ -1179,16 +1312,128 @@ function renderDeckModule() {
   if (allCards[0]) previewDeckCardByIdx(allCards[0].gIdx, allCards[0].cIdx);
 }
 
-function previewDeckCardByIdx(gIdx, cIdx) {
-  const deck = getActiveDeck();
-  const c = deck?.groups?.[gIdx]?.cards?.[cIdx];
+function previewDeckCardObject(c) {
   if (!c) return;
   document.getElementById('deck-inspector-img-wrap').innerHTML = buildCardImageHtml(c, 'normal');
   document.getElementById('deck-preview-set').textContent = `[${c.setCode || '---'}]`;
   document.getElementById('deck-preview-name').textContent = c.name || '—';
   document.getElementById('deck-preview-mana').innerHTML = renderManaBadges(c.mana);
   document.getElementById('deck-preview-type').textContent = c.typeLine || '—';
-  document.getElementById('deck-preview-text').textContent = c.oracleText || 'Sin texto de reglas.';
+  document.getElementById('deck-preview-text').innerHTML = formatOracleText(c.oracleText);
+}
+
+function previewDeckCardByIdx(gIdx, cIdx) {
+  const deck = getActiveDeck();
+  const c = deck?.groups?.[gIdx]?.cards?.[cIdx];
+  previewDeckCardObject(c);
+}
+
+// --- Exportar e Importar listas de mazo (MTGO / Arena) ---
+async function exportActiveDeckList() {
+  const deck = getActiveDeck();
+  if (!deck) {
+    showToast('No hay ningún mazo activo para exportar.');
+    return;
+  }
+  const lines = [];
+  (deck.groups || []).forEach(g => (g.cards || []).forEach(c => {
+    const qty = Number(c.quantity || 1);
+    const setPart = c.setCode ? ` [${c.setCode}]` : '';
+    lines.push(`${qty} ${c.name}${setPart}`);
+  }));
+  if (!lines.length) {
+    showToast('El mazo está vacío.');
+    return;
+  }
+  const text = lines.join('\n');
+  try {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      await navigator.clipboard.writeText(text);
+    } else {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      document.body.removeChild(ta);
+    }
+    showToast(`Lista de "${deck.name}" copiada (${lines.length} líneas).`);
+  } catch (e) {
+    showToast('No se pudo copiar al portapapeles.');
+  }
+}
+
+function openImportDeckModal() {
+  const deck = getActiveDeck();
+  if (!deck) {
+    showToast('Crea o selecciona un mazo primero.');
+    return;
+  }
+  const ta = document.getElementById('import-deck-textarea');
+  const resBox = document.getElementById('import-deck-result');
+  if (ta) ta.value = '';
+  if (resBox) {
+    resBox.classList.add('hidden');
+    resBox.innerHTML = '';
+  }
+  const modal = document.getElementById('import-deck-modal');
+  modal.classList.remove('hidden');
+  modal.classList.add('flex');
+  if (ta) ta.focus();
+}
+
+function closeImportDeckModal() {
+  const modal = document.getElementById('import-deck-modal');
+  modal.classList.add('hidden');
+  modal.classList.remove('flex');
+}
+
+async function submitImportDeckList() {
+  const deck = getActiveDeck();
+  if (!deck) return;
+  const ta = document.getElementById('import-deck-textarea');
+  const resBox = document.getElementById('import-deck-result');
+  const text = (ta?.value || '').trim();
+  if (!text) {
+    showToast('Pega al menos una línea de carta para importar.');
+    return;
+  }
+
+  const btn = document.getElementById('import-deck-submit-btn');
+  await withButtonLock(btn, 'Importando...', async () => {
+    try {
+      const res = await Api.decks.importList(deck.id, text);
+      if (res && res.deck) {
+        replaceDeckInState(res.deck);
+      }
+      await Promise.all([loadDecks(), loadAllCatalogCards()]);
+
+      const importedCount = res?.importedCount ?? res?.addedCount ?? res?.imported ?? 0;
+      const notFound = Array.isArray(res?.notFound) ? res.notFound
+        : (Array.isArray(res?.unmatched) ? res.unmatched
+        : (Array.isArray(res?.missingCards) ? res.missingCards : []));
+
+      if (notFound.length && resBox) {
+        resBox.innerHTML = `
+          <div style="color:var(--pos)">✓ Importadas: <strong>${Number(importedCount)}</strong> cartas.</div>
+          <div style="color:var(--neg)">No encontradas (${notFound.length}): ${notFound.map(n => escapeHtml(n)).join(', ')}</div>
+        `;
+        resBox.classList.remove('hidden');
+        showToast(`Importadas ${importedCount} cartas (${notFound.length} no encontradas).`);
+      } else {
+        closeImportDeckModal();
+        showToast(`Lista importada en "${deck.name}": ${importedCount} cartas añadidas.`);
+      }
+    } catch (err) {
+      if (resBox) {
+        resBox.innerHTML = `<div style="color:var(--neg)">${escapeHtml(err.message || 'Error al importar la lista.')}</div>`;
+        resBox.classList.remove('hidden');
+      }
+      showToast(err.message || 'No se pudo importar la lista.');
+    }
+  });
 }
 
 async function addMissingDeckCardsToCart() {
@@ -1211,7 +1456,7 @@ async function addMissingDeckCardsToCart() {
   }
 }
 
-// --- Simulador de Mano Inicial (cliente) ---
+// --- Simulador de Mano Inicial (Mulligan de Londres real + métricas) ---
 function toggleHandSimulator(forceState) {
   const panel = document.getElementById('hand-sim-panel');
   const show = typeof forceState === 'boolean' ? forceState : panel.classList.contains('hidden');
@@ -1236,6 +1481,9 @@ function buildShuffledDeckPool() {
 
 function drawOpeningHand(size = 7) {
   mulliganCount = 0;
+  mulliganSelectingBottom = false;
+  mulliganBottomTarget = 0;
+  selectedBottomIndices.clear();
   currentHandPool = buildShuffledDeckPool();
   currentHandShown = currentHandPool.splice(0, Math.min(size, currentHandPool.length));
   renderHandSim();
@@ -1243,13 +1491,54 @@ function drawOpeningHand(size = 7) {
 
 function doMulligan() {
   mulliganCount++;
-  const nextSize = Math.max(1, 7 - mulliganCount);
   currentHandPool = buildShuffledDeckPool();
-  currentHandShown = currentHandPool.splice(0, Math.min(nextSize, currentHandPool.length));
+  currentHandShown = currentHandPool.splice(0, Math.min(7, currentHandPool.length));
+  selectedBottomIndices.clear();
+  mulliganBottomTarget = Math.min(mulliganCount, currentHandShown.length);
+  mulliganSelectingBottom = mulliganBottomTarget > 0;
   renderHandSim();
 }
 
+function toggleHandCardBottom(idx) {
+  if (!mulliganSelectingBottom) return;
+  if (selectedBottomIndices.has(idx)) {
+    selectedBottomIndices.delete(idx);
+  } else {
+    if (selectedBottomIndices.size >= mulliganBottomTarget) {
+      showToast(`Ya has seleccionado ${mulliganBottomTarget} carta(s) para enviar al fondo.`);
+      return;
+    }
+    selectedBottomIndices.add(idx);
+  }
+  renderHandSim();
+}
+
+function confirmMulliganBottom() {
+  if (!mulliganSelectingBottom) return;
+  if (selectedBottomIndices.size !== mulliganBottomTarget) {
+    showToast(`Selecciona exactamente ${mulliganBottomTarget} carta(s) para enviar al fondo.`);
+    return;
+  }
+  const toBottom = [];
+  const kept = [];
+  currentHandShown.forEach((c, idx) => {
+    if (selectedBottomIndices.has(idx)) toBottom.push(c);
+    else kept.push(c);
+  });
+  currentHandPool.push(...toBottom);
+  currentHandShown = kept;
+  mulliganSelectingBottom = false;
+  mulliganBottomTarget = 0;
+  selectedBottomIndices.clear();
+  renderHandSim();
+  showToast(`Enviadas ${toBottom.length} carta(s) al fondo de la biblioteca.`);
+}
+
 function drawNextFromPool() {
+  if (mulliganSelectingBottom) {
+    showToast('Confirma primero las cartas que van al fondo (Mulligan de Londres).');
+    return;
+  }
   if (!currentHandPool.length) {
     showToast('No quedan más cartas en la biblioteca.');
     return;
@@ -1259,14 +1548,64 @@ function drawNextFromPool() {
 }
 
 function renderHandSim() {
-  document.getElementById('hand-sim-status').textContent =
-    `${currentHandShown.length} cartas · Mulligan ${mulliganCount}`;
-  document.getElementById('hand-sim-cards').innerHTML = currentHandShown.map(c => `
-    <div class="space-y-1">
-      <div class="mtg-card-frame">${buildCardImageHtml(c, 'normal')}</div>
-      <div class="mono-num text-[10px] text-main truncate text-center">${escapeHtml(c.name)}</div>
-    </div>
-  `).join('');
+  const statusEl = document.getElementById('hand-sim-status');
+  const metricsEl = document.getElementById('hand-sim-metrics');
+  const hintEl = document.getElementById('hand-sim-mulligan-hint');
+  const confirmBtn = document.getElementById('hand-sim-confirm-bottom-btn');
+  const drawBtn = document.getElementById('hand-sim-draw-btn');
+
+  let lands = 0;
+  let spells = 0;
+  let cmcSum = 0;
+  currentHandShown.forEach(c => {
+    if ((c.typeLine || '').toLowerCase().includes('land')) {
+      lands++;
+    } else {
+      spells++;
+      cmcSum += Number(c.cmc || 0);
+    }
+  });
+  const avgCmc = spells > 0 ? (cmcSum / spells).toFixed(1) : '0.0';
+
+  if (statusEl) {
+    statusEl.textContent = `${currentHandShown.length} cartas · Mulligan ${mulliganCount} · Biblioteca: ${currentHandPool.length}`;
+  }
+  if (metricsEl) {
+    metricsEl.textContent = `Tierras: ${lands} · Hechizos: ${spells} · CMC medio: ${avgCmc}`;
+  }
+
+  if (confirmBtn) {
+    confirmBtn.classList.toggle('hidden', !mulliganSelectingBottom);
+    confirmBtn.textContent = `Confirmar al fondo (${selectedBottomIndices.size}/${mulliganBottomTarget})`;
+    confirmBtn.disabled = selectedBottomIndices.size !== mulliganBottomTarget;
+  }
+  if (drawBtn) {
+    drawBtn.disabled = mulliganSelectingBottom;
+  }
+  if (hintEl) {
+    if (mulliganSelectingBottom) {
+      hintEl.textContent = `Mulligan de Londres: haz clic en ${mulliganBottomTarget} carta(s) para enviarlas al fondo de la biblioteca (${selectedBottomIndices.size}/${mulliganBottomTarget}).`;
+      hintEl.classList.remove('hidden');
+    } else {
+      hintEl.classList.add('hidden');
+    }
+  }
+
+  document.getElementById('hand-sim-cards').innerHTML = currentHandShown.map((c, idx) => {
+    const isBottom = mulliganSelectingBottom && selectedBottomIndices.has(idx);
+    return `
+      <div
+        data-hover-action="preview-hand"
+        data-action="hand-card-click"
+        data-hand-idx="${idx}"
+        class="hand-card-wrap space-y-1 ${mulliganSelectingBottom ? 'hand-card-selectable' : 'cursor-pointer'} ${isBottom ? 'hand-card-bottom-selected' : ''}"
+      >
+        ${isBottom ? '<span class="hand-bottom-badge">Al fondo</span>' : ''}
+        <div class="mtg-card-frame">${buildCardImageHtml(c, 'normal')}</div>
+        <div class="mono-num text-[10px] text-main truncate text-center">${escapeHtml(c.name)}</div>
+      </div>
+    `;
+  }).join('');
 }
 
 // ============================================================================
@@ -1301,11 +1640,30 @@ function toggleTradeCard(side, cardId) {
   renderTradeWorkbench();
 }
 
+function selectMissingPartnerTradeCards() {
+  const missingSet = getDeckMissingCardNames();
+  const matching = (tradeWorkbench.theirCards || []).filter(c =>
+    missingSet.has((c.name || '').toLowerCase())
+  );
+  if (!matching.length) {
+    showToast('No hay cartas faltantes de tu mazo activo en la carpeta del compañero.');
+    return;
+  }
+  matching.forEach(c => selectedTheirTradeIds.add(String(c.cardId)));
+  renderTradeWorkbench();
+  showToast(`Seleccionadas ${matching.length} carta(s) faltantes de tu mazo activo.`);
+}
+
 function renderTradeWorkbench() {
   const partner = tradeWorkbench.partnerHandle || '@iker_mtg';
   document.getElementById('trade-partner-title').textContent = partner;
   document.getElementById('trade-partner-offer').textContent = partner;
   document.getElementById('trade-partner-folder').textContent = partner;
+
+  const theirFilterInput = document.getElementById('trade-their-filter');
+  if (theirFilterInput) {
+    theirFilterInput.placeholder = `Filtrar carpeta de ${partner}...`;
+  }
 
   const missingSet = getDeckMissingCardNames();
   const mySelected = tradeWorkbench.myCards.filter(c => selectedMyTradeIds.has(String(c.cardId)));
@@ -1327,35 +1685,50 @@ function renderTradeWorkbench() {
   diffBadge.textContent = `Diferencia: ${diff >= 0 ? '+' : ''}${formatEur(diff)}`;
   diffBadge.style.color = Math.abs(diff) <= 5 ? 'var(--pos)' : 'var(--neg)';
 
+  const myFilter = (document.getElementById('trade-my-filter')?.value || '').trim().toLowerCase();
+  const theirFilter = (theirFilterInput?.value || '').trim().toLowerCase();
+
+  const filterList = (list, query) => {
+    if (!query) return list;
+    return list.filter(c =>
+      (c.name || '').toLowerCase().includes(query) ||
+      (c.setCode || '').toLowerCase().includes(query)
+    );
+  };
+
   const renderRow = (list, side) => {
     if (!list.length) {
-      return `<div class="p-6 text-center text-xs text-mut">No hay cartas disponibles en esta carpeta.</div>`;
+      return `<div class="p-6 text-center text-xs text-mut">No hay cartas que coincidan en esta carpeta.</div>`;
     }
     const selSet = side === 'my' ? selectedMyTradeIds : selectedTheirTradeIds;
     return list.map(c => {
       const checked = selSet.has(String(c.cardId));
       const needed = side === 'their' && missingSet.has((c.name || '').toLowerCase());
+      const checkboxId = `trade-cb-${side}-${Number(c.cardId)}`;
       return `
-        <label class="px-3.5 py-2.5 flex items-center justify-between gap-2 hover:bg-[var(--surface-2)]/60 cursor-pointer">
-          <div class="flex items-center gap-2.5 min-w-0">
-            <input type="checkbox" ${checked ? 'checked' : ''} onchange="toggleTradeCard('${side}', ${Number(c.cardId)})" class="w-4 h-4 accent-[var(--accent)] cursor-pointer" />
-            <div class="mtg-thumb-frame">${buildCardImageHtml(c, 'small')}</div>
-            <div class="min-w-0">
+        <div class="px-3.5 py-2.5 flex items-center justify-between gap-2 hover:bg-[var(--surface-2)]/60">
+          <div class="flex items-center gap-2.5 min-w-0 flex-1">
+            <input id="${checkboxId}" type="checkbox" ${checked ? 'checked' : ''} data-change-action="toggle-trade" data-side="${side}" data-card-id="${Number(c.cardId)}" class="w-4 h-4 accent-[var(--accent)] cursor-pointer shrink-0" />
+            <div class="mtg-thumb-frame cursor-pointer" title="Ver ficha de carta" data-action="open-detail" data-card-id="${Number(c.cardId)}">${buildCardImageHtml(c, 'small')}</div>
+            <label for="${checkboxId}" class="min-w-0 flex-1 cursor-pointer">
               <div class="flex items-center gap-1.5 flex-wrap">
                 <span class="text-xs font-semibold text-main truncate">${escapeHtml(c.name)}</span>
                 ${needed ? '<span class="mono-num text-[9px] font-bold px-1.5 py-0.5 rounded-[3px] bg-acc-soft">Te falta en mazo</span>' : ''}
               </div>
               <div class="mono-num text-[10px] text-mut">[${escapeHtml(c.setCode)}] · ${escapeHtml(c.conditionGrade || 'NM')}</div>
-            </div>
+            </label>
           </div>
-          <span class="mono-num text-xs font-bold text-main shrink-0">${formatEur(c.priceEur)}</span>
-        </label>
+          <div class="flex items-center gap-2 shrink-0">
+            <button data-action="open-detail" data-card-id="${Number(c.cardId)}" class="px-2 py-0.5 rounded-[3px] bg-main border border-ui hover:border-[var(--accent)] mono-num text-[10px] text-mut hover:text-main cursor-pointer">Ficha</button>
+            <span class="mono-num text-xs font-bold text-main">${formatEur(c.priceEur)}</span>
+          </div>
+        </div>
       `;
     }).join('');
   };
 
-  document.getElementById('trade-my-list').innerHTML = renderRow(tradeWorkbench.myCards, 'my');
-  document.getElementById('trade-their-list').innerHTML = renderRow(tradeWorkbench.theirCards, 'their');
+  document.getElementById('trade-my-list').innerHTML = renderRow(filterList(tradeWorkbench.myCards, myFilter), 'my');
+  document.getElementById('trade-their-list').innerHTML = renderRow(filterList(tradeWorkbench.theirCards, theirFilter), 'their');
 
   renderTradeProposals();
 }
@@ -1390,8 +1763,8 @@ function renderTradeProposals() {
           </div>
         </div>
         <div class="flex items-center gap-1.5 shrink-0">
-          ${status !== 'ACEPTADO' ? `<button onclick="updateTradeStatus(${Number(p.id)}, 'ACEPTADO')" class="px-2.5 py-1 rounded-[4px] btn-acc mono-num text-[10px] font-semibold cursor-pointer">Aceptar</button>` : ''}
-          ${status !== 'RECHAZADO' ? `<button onclick="updateTradeStatus(${Number(p.id)}, 'RECHAZADO')" class="px-2.5 py-1 rounded-[4px] bg-main border border-ui hover:border-[var(--neg)] mono-num text-[10px] text-mut hover:text-[var(--neg)] cursor-pointer">Rechazar</button>` : ''}
+          ${status !== 'ACEPTADO' ? `<button data-action="trade-status" data-proposal-id="${Number(p.id)}" data-status="ACEPTADO" class="px-2.5 py-1 rounded-[4px] btn-acc mono-num text-[10px] font-semibold cursor-pointer">Aceptar</button>` : ''}
+          ${status !== 'RECHAZADO' ? `<button data-action="trade-status" data-proposal-id="${Number(p.id)}" data-status="RECHAZADO" class="px-2.5 py-1 rounded-[4px] bg-main border border-ui hover:border-[var(--neg)] mono-num text-[10px] text-mut hover:text-[var(--neg)] cursor-pointer">Rechazar</button>` : ''}
         </div>
       </div>
     `;
@@ -1406,17 +1779,20 @@ async function proposeTrade() {
     return;
   }
 
-  try {
-    await Api.trades.create({
-      partnerHandle: tradeWorkbench.partnerHandle,
-      myCardIds,
-      theirCardIds
-    });
-    showToast(`Propuesta enviada a ${tradeWorkbench.partnerHandle}.`);
-    await loadTradeWorkbench();
-  } catch (err) {
-    showToast(err.message || 'No se pudo enviar la propuesta.');
-  }
+  const btn = document.getElementById('propose-trade-btn');
+  await withButtonLock(btn, 'Enviando...', async () => {
+    try {
+      await Api.trades.create({
+        partnerHandle: tradeWorkbench.partnerHandle,
+        myCardIds,
+        theirCardIds
+      });
+      showToast(`Propuesta enviada a ${tradeWorkbench.partnerHandle}.`);
+      await loadTradeWorkbench();
+    } catch (err) {
+      showToast(err.message || 'No se pudo enviar la propuesta.');
+    }
+  });
 }
 
 async function updateTradeStatus(proposalId, status) {
@@ -1457,12 +1833,106 @@ function renderInventoryModule() {
 function updatePortfolioKpis() {
   const k = inventoryData.kpis || {};
   document.getElementById('sidebar-portfolio-val').textContent = formatEur(k.totalValue);
+  const mobVal = document.getElementById('mobile-portfolio-val');
+  if (mobVal) mobVal.textContent = formatEur(k.totalValue);
   document.getElementById('kpi-total-val').textContent = formatEur(k.totalValue);
   document.getElementById('kpi-total-cards').textContent = String(k.totalCards ?? 0);
   document.getElementById('kpi-unique-cards').textContent = `${k.uniqueCards ?? 0} únicas`;
   document.getElementById('kpi-top-card').textContent = k.topCardName || '—';
   document.getElementById('kpi-top-val').textContent = formatEur(k.topCardValue);
   document.getElementById('kpi-wish-count').textContent = String(k.wishlistCount ?? 0);
+  const tabWish = document.getElementById('coltab-wish-count');
+  if (tabWish) tabWish.textContent = String(k.wishlistCount ?? 0);
+}
+
+function setCollectionTab(tab, shouldScroll = false) {
+  collectionTab = tab === 'wishlist' ? 'wishlist' : 'inventory';
+  const invPane = document.getElementById('collection-inventory-pane');
+  const wishPane = document.getElementById('collection-wishlist-pane');
+  const subtitle = document.getElementById('coltab-subtitle');
+
+  if (invPane) invPane.classList.toggle('hidden', collectionTab !== 'inventory');
+  if (wishPane) wishPane.classList.toggle('hidden', collectionTab !== 'wishlist');
+  if (subtitle) {
+    subtitle.textContent = collectionTab === 'wishlist'
+      ? 'Cartas en seguimiento · Vista completa 63:88'
+      : 'Gestión completa de copias';
+  }
+
+  document.querySelectorAll('.coltab-btn').forEach(btn => {
+    const act = btn.getAttribute('data-coltab') === collectionTab;
+    btn.style.backgroundColor = act ? 'var(--accent)' : 'transparent';
+    btn.style.color = act ? 'var(--accent-ink)' : 'var(--muted)';
+  });
+
+  if (collectionTab === 'wishlist') {
+    loadWishlistCards();
+    if (shouldScroll && wishPane) {
+      wishPane.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
+  }
+}
+
+async function loadWishlistCards() {
+  const container = document.getElementById('wishlist-grid-container');
+  if (container) {
+    container.innerHTML = `<div class="py-10 text-center mono-num text-xs text-mut">Cargando lista de deseados...</div>`;
+  }
+  try {
+    const list = await Api.wishlist.cards();
+    wishlistCards = Array.isArray(list) ? list : [];
+    inventoryData.kpis.wishlistCount = wishlistCards.length;
+    const wishEl = document.getElementById('kpi-wish-count');
+    if (wishEl) wishEl.textContent = String(wishlistCards.length);
+    const tabWish = document.getElementById('coltab-wish-count');
+    if (tabWish) tabWish.textContent = String(wishlistCards.length);
+  } catch (e) {
+    wishlistCards = [];
+    showToast('Error al cargar la lista de deseados.');
+  }
+  renderWishlistGrid();
+}
+
+function renderWishlistGrid() {
+  const container = document.getElementById('wishlist-grid-container');
+  if (!container) return;
+
+  if (!wishlistCards.length) {
+    container.innerHTML = `
+      <div class="py-10 text-center space-y-2">
+        <div class="text-xs text-mut">Tu lista de deseados está vacía.</div>
+        <div class="mono-num text-[11px] text-mut">Abre la ficha de cualquier carta en Mercado y pulsa <strong>☆ Añadir a Deseados</strong>.</div>
+      </div>
+    `;
+    return;
+  }
+
+  container.innerHTML = `
+    <div class="deck-spoiler-grid">
+      ${wishlistCards.map(c => `
+        <article class="bg-main border border-ui rounded-[6px] overflow-hidden flex flex-col">
+          <div class="px-2 py-1.5 bg-surf border-b border-ui flex items-center justify-between gap-1 mono-num text-[10px]">
+            <span class="font-bold text-main">[${escapeHtml(c.setCode || 'MTG')}]</span>
+            <span class="font-bold text-acc">${formatEur(c.priceEur)}</span>
+          </div>
+          <div class="p-2 bg-main cursor-pointer" data-action="open-detail" data-card-id="${Number(c.id)}">
+            <div class="mtg-card-frame">${buildCardImageHtml(c, 'normal')}</div>
+          </div>
+          <div class="p-2 bg-surf border-t border-ui flex-1 flex flex-col justify-between gap-2">
+            <div>
+              <div class="text-xs font-bold text-main truncate" title="${escapeHtml(c.name)}">${escapeHtml(c.name)}</div>
+              <div class="mono-num text-[10px] text-mut truncate">${escapeHtml(c.typeLine || '')}</div>
+            </div>
+            <div class="grid grid-cols-3 gap-1">
+              <button data-action="add-cart" data-card-id="${Number(c.id)}" class="py-1 rounded-[4px] btn-acc mono-num text-[10px] font-semibold cursor-pointer">+ Cesta</button>
+              <button data-action="open-detail" data-card-id="${Number(c.id)}" class="py-1 rounded-[4px] bg-main border border-ui hover:border-[var(--accent)] mono-num text-[10px] text-main cursor-pointer">Ficha</button>
+              <button data-action="toggle-wishlist" data-card-id="${Number(c.id)}" data-from="wishlist" class="py-1 rounded-[4px] bg-main border border-ui hover:border-[var(--neg)] mono-num text-[10px] text-mut hover:text-[var(--neg)] cursor-pointer">Quitar</button>
+            </div>
+          </div>
+        </article>
+      `).join('')}
+    </div>
+  `;
 }
 
 function sortInventoryBy(key) {
@@ -1492,9 +1962,14 @@ async function addCardToInventory() {
   }
 }
 
-async function stepInventoryQty(itemId, nextQty) {
+async function stepInventoryQty(itemId, nextQty, cardName = '') {
   try {
     if (nextQty <= 0) {
+      const label = cardName ? `"${cardName}"` : 'esta carta';
+      if (!window.confirm(`¿Quitar ${label} de tu colección?`)) {
+        renderInventoryTable();
+        return;
+      }
       inventoryData = await Api.inventory.remove(itemId);
       showToast('Carta eliminada de Mi Colección.');
     } else {
@@ -1507,9 +1982,9 @@ async function stepInventoryQty(itemId, nextQty) {
   }
 }
 
-function setInventoryQty(itemId, rawVal) {
+function setInventoryQty(itemId, rawVal, cardName = '') {
   const val = parseInt(rawVal, 10);
-  stepInventoryQty(itemId, isNaN(val) ? 0 : val);
+  stepInventoryQty(itemId, isNaN(val) ? 0 : val, cardName);
 }
 
 function renderInventoryTable() {
@@ -1542,15 +2017,15 @@ function renderInventoryTable() {
     <tr class="hover:bg-[var(--surface-2)]/50">
       <td class="py-2 px-3.5">
         <div class="inline-flex items-center gap-1">
-          <button onclick="stepInventoryQty(${Number(i.id)}, ${Number(i.quantity) - 1})" class="w-5 h-5 rounded-[3px] bg-main border border-ui hover:border-[var(--accent)] mono-num text-xs leading-none cursor-pointer">−</button>
-          <input type="number" min="0" max="999" value="${Number(i.quantity)}" onchange="setInventoryQty(${Number(i.id)}, this.value)" class="w-11 h-6 px-1 rounded-[3px] bg-surf border border-ui focus:border-[var(--accent)] focus:outline-none mono-num text-xs font-bold text-main text-center" />
-          <button onclick="stepInventoryQty(${Number(i.id)}, ${Number(i.quantity) + 1})" class="w-5 h-5 rounded-[3px] bg-main border border-ui hover:border-[var(--accent)] mono-num text-xs leading-none cursor-pointer">+</button>
+          <button data-action="inv-step" data-item-id="${Number(i.id)}" data-next-qty="${Number(i.quantity) - 1}" data-card-name="${escapeHtml(i.name)}" class="w-5 h-5 rounded-[3px] bg-main border border-ui hover:border-[var(--accent)] mono-num text-xs leading-none cursor-pointer">−</button>
+          <input type="number" min="0" max="999" value="${Number(i.quantity)}" data-change-action="inv-set" data-item-id="${Number(i.id)}" data-card-name="${escapeHtml(i.name)}" class="w-11 h-6 px-1 rounded-[3px] bg-surf border border-ui focus:border-[var(--accent)] focus:outline-none mono-num text-xs font-bold text-main text-center" />
+          <button data-action="inv-step" data-item-id="${Number(i.id)}" data-next-qty="${Number(i.quantity) + 1}" data-card-name="${escapeHtml(i.name)}" class="w-5 h-5 rounded-[3px] bg-main border border-ui hover:border-[var(--accent)] mono-num text-xs leading-none cursor-pointer">+</button>
         </div>
       </td>
       <td class="py-2 px-3">
         <div class="flex items-center gap-2.5">
-          <div class="mtg-thumb-frame cursor-pointer" onclick="openCardDetailModal(${Number(i.cardId)})">${buildCardImageHtml(i, 'small')}</div>
-          <button onclick="openCardDetailModal(${Number(i.cardId)})" class="text-xs font-semibold text-main hover:text-[var(--accent)] text-left cursor-pointer">${escapeHtml(i.name)}</button>
+          <div class="mtg-thumb-frame cursor-pointer" data-action="open-detail" data-card-id="${Number(i.cardId)}">${buildCardImageHtml(i, 'small')}</div>
+          <button data-action="open-detail" data-card-id="${Number(i.cardId)}" class="text-xs font-semibold text-main hover:text-[var(--accent)] text-left cursor-pointer">${escapeHtml(i.name)}</button>
         </div>
       </td>
       <td class="py-2 px-3 mono-num text-xs text-mut">[${escapeHtml(i.setCode)}]</td>
@@ -1559,7 +2034,7 @@ function renderInventoryTable() {
       <td class="py-2 px-3 mono-num text-xs text-right text-mut">${formatEur(i.unitPrice)}</td>
       <td class="py-2 px-3.5 mono-num text-xs text-right font-bold text-main">${formatEur(Number(i.quantity) * Number(i.unitPrice))}</td>
       <td class="py-2 px-3 text-right">
-        <button onclick="stepInventoryQty(${Number(i.id)}, 0)" class="mono-num text-[11px] text-mut hover:text-[var(--neg)] cursor-pointer">Quitar</button>
+        <button data-action="inv-step" data-item-id="${Number(i.id)}" data-next-qty="0" data-card-name="${escapeHtml(i.name)}" class="mono-num text-[11px] text-mut hover:text-[var(--neg)] cursor-pointer">Quitar</button>
       </td>
     </tr>
   `).join('') : `<tr><td colspan="8" class="py-6 text-center text-xs text-mut">No hay cartas en tu colección con ese filtro.</td></tr>`;
@@ -1609,10 +2084,11 @@ function renderPortfolioChart() {
     <path d="${linePath}" fill="none" stroke="var(--accent)" stroke-width="2" />
     ${coords.map((c, i) => `
       <text x="${c.x.toFixed(1)}" y="${H - 8}" text-anchor="${i === 0 ? 'start' : (i === coords.length - 1 ? 'end' : 'middle')}" fill="var(--muted)" font-size="10" font-family="IBM Plex Mono, monospace">${escapeHtml(c.date)}</text>
-      <circle cx="${c.x.toFixed(1)}" cy="${c.y.toFixed(1)}" r="4.5" fill="var(--accent)" stroke="var(--surface)" stroke-width="1.5" style="cursor:pointer"
-        onmouseenter="showChartTooltip(${c.x.toFixed(1)}, ${c.y.toFixed(1)}, '${escapeHtml(c.date)}', ${c.val})"
-        onclick="showChartTooltip(${c.x.toFixed(1)}, ${c.y.toFixed(1)}, '${escapeHtml(c.date)}', ${c.val})"
-        onmouseleave="hideChartTooltip()" />
+      <circle class="portfolio-dot" cx="${c.x.toFixed(1)}" cy="${c.y.toFixed(1)}" r="4.5" fill="var(--accent)" stroke="var(--surface)" stroke-width="1.5" style="cursor:pointer"
+        data-chart-x="${c.x.toFixed(1)}"
+        data-chart-y="${c.y.toFixed(1)}"
+        data-chart-date="${escapeHtml(c.date)}"
+        data-chart-val="${Number(c.val || 0)}" />
     `).join('')}
   `;
 }
@@ -1779,9 +2255,9 @@ function renderCart() {
                 <div class="mono-num text-[10px] text-mut">[${escapeHtml(item.setCode)}] · ${escapeHtml(item.conditionGrade || 'NM')} · ${formatEur(item.unitPrice)}</div>
               </div>
               <div class="flex items-center gap-1.5 shrink-0">
-                <button onclick="updateCartQty(${Number(item.id)}, -1)" class="w-5 h-5 rounded-[3px] bg-surf border border-ui mono-num text-xs cursor-pointer">−</button>
+                <button data-action="cart-qty" data-item-id="${Number(item.id)}" data-delta="-1" class="w-5 h-5 rounded-[3px] bg-surf border border-ui mono-num text-xs cursor-pointer">−</button>
                 <span class="mono-num text-xs font-bold text-main w-5 text-center">${Number(item.quantity)}</span>
-                <button onclick="updateCartQty(${Number(item.id)}, 1)" class="w-5 h-5 rounded-[3px] bg-surf border border-ui mono-num text-xs cursor-pointer">+</button>
+                <button data-action="cart-qty" data-item-id="${Number(item.id)}" data-delta="1" class="w-5 h-5 rounded-[3px] bg-surf border border-ui mono-num text-xs cursor-pointer">+</button>
               </div>
             </div>
           `).join('')}
@@ -1802,19 +2278,22 @@ async function checkoutOrder() {
     return;
   }
 
-  try {
-    const res = await Api.cart.checkout();
-    if (res.cart) {
-      cartData = res.cart;
-      renderCart();
+  const btn = document.getElementById('checkout-btn');
+  await withButtonLock(btn, 'Tramitando...', async () => {
+    try {
+      const res = await Api.cart.checkout();
+      if (res.cart) {
+        cartData = res.cart;
+        renderCart();
+      }
+      await Promise.all([loadInventory(), loadOrders()]);
+      if (decks.length) await loadDecks();
+      openCartDrawer(false);
+      showToast(res.message || `Pedido #${res.orderId} completado: cartas añadidas a Mi Colección.`);
+    } catch (err) {
+      showToast(err.message || 'Error al tramitar el pedido.');
     }
-    await Promise.all([loadInventory(), loadOrders()]);
-    if (decks.length) await loadDecks();
-    openCartDrawer(false);
-    showToast(res.message || `Pedido #${res.orderId} completado: cartas añadidas a Mi Colección.`);
-  } catch (err) {
-    showToast(err.message || 'Error al tramitar el pedido.');
-  }
+  });
 }
 
 // ============================================================================
@@ -1854,9 +2333,141 @@ document.addEventListener('DOMContentLoaded', async () => {
     }).observe(chartWrap);
   }
 
+  // Fallback seguro de imágenes (captura eventos de error sin inline JS)
+  document.addEventListener('error', (e) => {
+    const target = e.target;
+    if (!target || target.tagName !== 'IMG' || !target.dataset.fallback) return;
+    if (!target.dataset.fb) {
+      target.dataset.fb = '1';
+      target.src = target.dataset.fallback;
+    } else {
+      target.style.display = 'none';
+    }
+  }, true);
+
+  // Delegación global de clics (sin interpolación JS inline)
   document.addEventListener('click', (e) => {
     if (!e.target.closest('#portfolio-chart-wrap')) hideChartTooltip();
+
+    const dot = e.target.closest('.portfolio-dot');
+    if (dot) {
+      showChartTooltip(
+        Number(dot.dataset.chartX),
+        Number(dot.dataset.chartY),
+        dot.dataset.chartDate || '',
+        Number(dot.dataset.chartVal || 0)
+      );
+      return;
+    }
+
+    const actionEl = e.target.closest('[data-action]');
+    if (!actionEl) return;
+
+    const action = actionEl.dataset.action;
+    if (action === 'toggle-syntax') {
+      toggleSyntaxFilter(actionEl.dataset.token || '');
+    } else if (action === 'open-detail') {
+      openCardDetailModal(Number(actionEl.dataset.cardId));
+    } else if (action === 'add-cart') {
+      addToCart(Number(actionEl.dataset.cardId));
+    } else if (action === 'add-cart-offer') {
+      addToCart(Number(actionEl.dataset.cardId), {
+        seller: actionEl.dataset.seller || 'MadridSingles',
+        conditionGrade: actionEl.dataset.cond || 'NM',
+        unitPrice: Number(actionEl.dataset.price || 0)
+      });
+    } else if (action === 'add-deck') {
+      addCardToActiveDeck(Number(actionEl.dataset.cardId));
+    } else if (action === 'toggle-wishlist') {
+      toggleWishlist(Number(actionEl.dataset.cardId), actionEl.dataset.from || 'modal');
+    } else if (action === 'open-scryfall-market') {
+      openScryfallModal('market', actionEl.dataset.query || '');
+    } else if (action === 'import-scryfall') {
+      importScryfallCard(Number(actionEl.dataset.idx), actionEl.dataset.target || 'catalog');
+    } else if (action === 'deck-qty') {
+      e.stopPropagation();
+      changeDeckCardQty(Number(actionEl.dataset.cardId), Number(actionEl.dataset.delta));
+    } else if (action === 'preview-deck') {
+      previewDeckCardByIdx(Number(actionEl.dataset.gidx), Number(actionEl.dataset.cidx));
+    } else if (action === 'hand-card-click') {
+      const idx = Number(actionEl.dataset.handIdx);
+      if (mulliganSelectingBottom) {
+        toggleHandCardBottom(idx);
+      } else if (currentHandShown[idx]) {
+        previewDeckCardObject(currentHandShown[idx]);
+      }
+    } else if (action === 'trade-status') {
+      updateTradeStatus(Number(actionEl.dataset.proposalId), actionEl.dataset.status || 'PENDIENTE');
+    } else if (action === 'inv-step') {
+      stepInventoryQty(
+        Number(actionEl.dataset.itemId),
+        Number(actionEl.dataset.nextQty),
+        actionEl.dataset.cardName || ''
+      );
+    } else if (action === 'cart-qty') {
+      updateCartQty(Number(actionEl.dataset.itemId), Number(actionEl.dataset.delta));
+    }
   });
+
+  // Delegación global de cambios (checkboxes e inputs numéricos)
+  document.addEventListener('change', (e) => {
+    const el = e.target.closest('[data-change-action]');
+    if (!el) return;
+    const action = el.dataset.changeAction;
+    if (action === 'toggle-trade') {
+      toggleTradeCard(el.dataset.side || 'my', Number(el.dataset.cardId));
+    } else if (action === 'inv-set') {
+      setInventoryQty(Number(el.dataset.itemId), el.value, el.dataset.cardName || '');
+    }
+  });
+
+  // Delegación global de hover para inspectores 63:88 y puntos del gráfico
+  document.addEventListener('mouseover', (e) => {
+    const dot = e.target.closest('.portfolio-dot');
+    if (dot) {
+      showChartTooltip(
+        Number(dot.dataset.chartX),
+        Number(dot.dataset.chartY),
+        dot.dataset.chartDate || '',
+        Number(dot.dataset.chartVal || 0)
+      );
+      return;
+    }
+
+    const hoverEl = e.target.closest('[data-hover-action]');
+    if (!hoverEl) {
+      lastHoverKey = '';
+      return;
+    }
+    const hAction = hoverEl.dataset.hoverAction;
+    if (hAction === 'inspect-market') {
+      const key = `market:${hoverEl.dataset.cardId}`;
+      if (key !== lastHoverKey) {
+        lastHoverKey = key;
+        inspectMarketCard(Number(hoverEl.dataset.cardId));
+      }
+    } else if (hAction === 'preview-deck') {
+      const key = `deck:${hoverEl.dataset.gidx}:${hoverEl.dataset.cidx}`;
+      if (key !== lastHoverKey) {
+        lastHoverKey = key;
+        previewDeckCardByIdx(Number(hoverEl.dataset.gidx), Number(hoverEl.dataset.cidx));
+      }
+    } else if (hAction === 'preview-hand') {
+      const idx = Number(hoverEl.dataset.handIdx);
+      const key = `hand:${idx}`;
+      if (key !== lastHoverKey && currentHandShown[idx]) {
+        lastHoverKey = key;
+        previewDeckCardObject(currentHandShown[idx]);
+      }
+    }
+  });
+
+  const portfolioSvg = document.getElementById('portfolio-svg');
+  if (portfolioSvg) {
+    portfolioSvg.addEventListener('mouseout', (e) => {
+      if (e.target.closest('.portfolio-dot')) hideChartTooltip();
+    });
+  }
 
   document.addEventListener('keydown', (e) => {
     const tag = (e.target.tagName || '').toLowerCase();
@@ -1865,11 +2476,13 @@ document.addEventListener('DOMContentLoaded', async () => {
     if (e.key === 'Escape') {
       const authModal = document.getElementById('auth-modal');
       const deckModal = document.getElementById('new-deck-modal');
+      const importModal = document.getElementById('import-deck-modal');
       const detailModal = document.getElementById('card-detail-modal');
       const scryfallModal = document.getElementById('scryfall-modal');
       const drawer = document.getElementById('cart-drawer');
       if (!authModal.classList.contains('hidden')) closeAuthModal();
       else if (!deckModal.classList.contains('hidden')) closeNewDeckModal();
+      else if (importModal && !importModal.classList.contains('hidden')) closeImportDeckModal();
       else if (!detailModal.classList.contains('hidden')) closeCardDetailModal();
       else if (!scryfallModal.classList.contains('hidden')) closeScryfallModal();
       else if (!drawer.classList.contains('hidden')) openCartDrawer(false);

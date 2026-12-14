@@ -142,6 +142,11 @@ const Api = (() => {
         request(`/api/decks/${encodeURIComponent(id)}/cards`, {
           method: 'POST',
           body: { cardId, delta }
+        }),
+      importList: (id, deckList) =>
+        request(`/api/decks/${encodeURIComponent(id)}/import`, {
+          method: 'POST',
+          body: { deckList }
         })
     },
 
@@ -165,6 +170,7 @@ const Api = (() => {
     },
 
     wishlist: {
+      cards: () => request('/api/wishlist/cards'),
       toggle: (cardId) =>
         request(`/api/wishlist/${encodeURIComponent(cardId)}/toggle`, {
           method: 'POST'

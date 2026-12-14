@@ -3,6 +3,8 @@ package com.canjemtg.controller;
 import com.canjemtg.dto.DeckDtos.DeckCardChangeRequest;
 import com.canjemtg.dto.DeckDtos.DeckCreateRequest;
 import com.canjemtg.dto.DeckDtos.DeckDto;
+import com.canjemtg.dto.DeckDtos.DeckImportRequest;
+import com.canjemtg.dto.DeckDtos.DeckImportResultDto;
 import com.canjemtg.dto.DeckDtos.DeckUpdateRequest;
 import com.canjemtg.service.DeckService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -63,5 +65,14 @@ public class DeckController {
             @RequestBody DeckCardChangeRequest request,
             @RequestHeader(value = "X-Auth-Token", required = false) String token) {
         return deckService.changeCardQty(id, request, token);
+    }
+
+    @PostMapping("/{id}/import")
+    @Operation(summary = "Importar lista de cartas en texto al mazo")
+    public DeckImportResultDto importDeckList(
+            @PathVariable Long id,
+            @Valid @RequestBody DeckImportRequest request,
+            @RequestHeader(value = "X-Auth-Token", required = false) String token) {
+        return deckService.importDeckList(id, request, token);
     }
 }

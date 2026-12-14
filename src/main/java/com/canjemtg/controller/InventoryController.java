@@ -1,5 +1,6 @@
 package com.canjemtg.controller;
 
+import com.canjemtg.dto.CardDtos.CardDto;
 import com.canjemtg.dto.InventoryDtos.AddInventoryRequest;
 import com.canjemtg.dto.InventoryDtos.InventoryResponse;
 import com.canjemtg.dto.InventoryDtos.UpdateInventoryQtyRequest;
@@ -54,6 +55,12 @@ public class InventoryController {
     @Operation(summary = "Listar IDs de cartas en lista de deseados")
     public List<Long> getWishlist(@RequestHeader(value = "X-Auth-Token", required = false) String token) {
         return inventoryService.getWishlistCardIds(token);
+    }
+
+    @GetMapping("/api/wishlist/cards")
+    @Operation(summary = "Listar cartas completas en la lista de deseados")
+    public List<CardDto> getWishlistCards(@RequestHeader(value = "X-Auth-Token", required = false) String token) {
+        return inventoryService.getWishlistCards(token);
     }
 
     @PostMapping("/api/wishlist/{cardId}/toggle")

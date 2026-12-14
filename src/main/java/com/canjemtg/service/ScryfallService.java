@@ -5,16 +5,20 @@ import com.canjemtg.entity.Card;
 import com.canjemtg.repository.CardRepository;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.time.Duration;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.client.HttpClientErrorException;
@@ -26,19 +30,29 @@ import org.springframework.web.server.ResponseStatusException;
 public class ScryfallService {
 
     private static final int MAX_LIVE_RESULTS = 24;
+    private static final long CACHE_TTL_MS = 5 * 60 * 1000L;
+    private static final int MAX_CACHE_ENTRIES = 100;
     private static final Pattern MANA_SYMBOL_PATTERN = Pattern.compile("\\{([^}]+)\\}");
+
+    private record CacheEntry(List<CardDto> results, long expiresAt) {
+    }
 
     private final RestClient restClient;
     private final CardRepository cardRepository;
     private final CardMapper cardMapper;
+    private final ConcurrentHashMap<String, CacheEntry> searchCache = new ConcurrentHashMap<>();
 
     public ScryfallService(
             @Value("${app.scryfall.base-url:https://api.scryfall.com}") String baseUrl,
             @Value("${app.scryfall.user-agent:CanjeMTG/1.0}") String userAgent,
             CardRepository cardRepository,
             CardMapper cardMapper) {
+        SimpleClientHttpRequestFactory requestFactory = new SimpleClientHttpRequestFactory();
+        requestFactory.setConnectTimeout(Duration.ofSeconds(5));
+        requestFactory.setReadTimeout(Duration.ofSeconds(8));
         this.restClient = RestClient.builder()
                 .baseUrl(baseUrl)
+                .requestFactory(requestFactory)
                 .defaultHeader("User-Agent", userAgent)
                 .defaultHeader("Accept", "application/json")
                 .build();
@@ -53,6 +67,13 @@ public class ScryfallService {
             return List.of();
         }
 
+        String normalizedKey = query.trim().toLowerCase(Locale.ROOT);
+        long now = System.currentTimeMillis();
+        CacheEntry cached = searchCache.get(normalizedKey);
+        if (cached != null && cached.expiresAt() > now) {
+            return cached.results();
+        }
+
         Map<String, Object> body;
         try {
             body = restClient.get()
@@ -64,8 +85,10 @@ public class ScryfallService {
                     .retrieve()
                     .body(new ParameterizedTypeReference<Map<String, Object>>() {});
         } catch (HttpClientErrorException.NotFound ex) {
+            cacheResults(normalizedKey, List.of());
             return List.of();
         } catch (HttpClientErrorException.BadRequest ex) {
+            cacheResults(normalizedKey, List.of());
             return List.of();
         } catch (RestClientException ex) {
             throw new ResponseStatusException(
@@ -74,29 +97,74 @@ public class ScryfallService {
         }
 
         if (body == null || !(body.get("data") instanceof List<?> rawList)) {
+            cacheResults(normalizedKey, List.of());
             return List.of();
         }
 
-        List<CardDto> results = new ArrayList<>();
+        List<Map<String, Object>> cardMaps = new ArrayList<>();
+        List<String> scryfallIds = new ArrayList<>();
         for (Object item : rawList) {
-            if (results.size() >= MAX_LIVE_RESULTS) {
+            if (cardMaps.size() >= MAX_LIVE_RESULTS) {
                 break;
             }
             if (item instanceof Map<?, ?> rawMap) {
                 Map<String, Object> cardMap = (Map<String, Object>) rawMap;
-                CardDto dto = mapScryfallCard(cardMap);
-                if (dto != null) {
-                    results.add(dto);
+                cardMaps.add(cardMap);
+                String sfId = asString(cardMap.get("id"));
+                if (sfId != null && !sfId.isBlank()) {
+                    scryfallIds.add(sfId);
                 }
             }
         }
-        return results;
+
+        Map<String, Card> existingByScryfallId = new HashMap<>();
+        if (!scryfallIds.isEmpty()) {
+            for (Card existing : cardRepository.findByScryfallIdIn(scryfallIds)) {
+                if (existing.getScryfallId() != null) {
+                    existingByScryfallId.put(existing.getScryfallId(), existing);
+                }
+            }
+        }
+
+        List<CardDto> results = new ArrayList<>();
+        for (Map<String, Object> cardMap : cardMaps) {
+            CardDto dto = mapScryfallCard(cardMap, existingByScryfallId);
+            if (dto != null) {
+                results.add(dto);
+            }
+        }
+        List<CardDto> immutableResults = List.copyOf(results);
+        cacheResults(normalizedKey, immutableResults);
+        return immutableResults;
+    }
+
+    private void cacheResults(String key, List<CardDto> results) {
+        long now = System.currentTimeMillis();
+        if (searchCache.size() >= MAX_CACHE_ENTRIES) {
+            searchCache.entrySet().removeIf(e -> e.getValue().expiresAt() <= now);
+            if (searchCache.size() >= MAX_CACHE_ENTRIES) {
+                searchCache.clear();
+            }
+        }
+        searchCache.put(key, new CacheEntry(results, now + CACHE_TTL_MS));
+    }
+
+    private boolean isAllowedImageUrl(String url) {
+        if (url == null || url.isBlank()) {
+            return true;
+        }
+        String trimmed = url.trim();
+        return trimmed.startsWith("https://cards.scryfall.io/")
+                || trimmed.startsWith("https://api.scryfall.com/cards/named?");
     }
 
     @Transactional
     public CardDto importCard(CardDto dto) {
         if (dto == null || dto.name() == null || dto.name().isBlank()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Datos de carta inválidos para importar");
+        }
+        if (!isAllowedImageUrl(dto.imageNormalUrl()) || !isAllowedImageUrl(dto.imageSmallUrl())) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "URL de imagen no permitida");
         }
 
         if (dto.scryfallId() != null && !dto.scryfallId().isBlank()) {
@@ -146,11 +214,12 @@ public class ScryfallService {
         card.setTags("recent");
 
         Card saved = cardRepository.save(card);
+        searchCache.clear();
         return cardMapper.toDto(saved);
     }
 
     @SuppressWarnings("unchecked")
-    private CardDto mapScryfallCard(Map<String, Object> cardMap) {
+    private CardDto mapScryfallCard(Map<String, Object> cardMap, Map<String, Card> existingByScryfallId) {
         String scryfallId = asString(cardMap.get("id"));
         String name = asString(cardMap.get("name"));
         if (name == null || name.isBlank()) {
@@ -226,10 +295,10 @@ public class ScryfallService {
         Long persistedId = null;
         String slug = buildSlug(name, setCode, scryfallId);
         if (scryfallId != null && !scryfallId.isBlank()) {
-            Optional<Card> existing = cardRepository.findByScryfallId(scryfallId);
-            if (existing.isPresent()) {
-                persistedId = existing.get().getId();
-                slug = existing.get().getSlug();
+            Card existing = existingByScryfallId.get(scryfallId);
+            if (existing != null) {
+                persistedId = existing.getId();
+                slug = existing.getSlug();
             }
         }
 

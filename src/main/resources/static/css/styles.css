@@ -161,6 +161,89 @@ html, body {
 .mana-R { background: #F5CFC3; color: #631F12; }
 .mana-G { background: #C8E6CE; color: #164723; }
 .mana-C { background: #E2E5E7; color: #32373B; }
+.mana-T { background: #DCDFD9; color: #24292E; font-size: 11px; }
+
+.oracle-text .mana-pip {
+  width: 15px;
+  height: 15px;
+  font-size: 9px;
+  vertical-align: -2px;
+  margin: 0 1px;
+}
+
+/* Fila activa en tabla de Mercado */
+.row-active {
+  background-color: var(--accent-soft);
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+
+/* Selección de cartas al fondo en Mulligan de Londres */
+.hand-card-wrap {
+  position: relative;
+  border-radius: 6px;
+  padding: 4px;
+  border: 2px solid transparent;
+  transition: border-color 0.15s ease, background-color 0.15s ease, transform 0.12s ease;
+}
+.hand-card-wrap.hand-card-selectable {
+  cursor: pointer;
+}
+.hand-card-wrap.hand-card-selectable:hover {
+  border-color: var(--accent);
+}
+.hand-card-wrap.hand-card-bottom-selected {
+  border-color: var(--neg);
+  background-color: var(--surface-2);
+}
+.hand-bottom-badge {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  right: 8px;
+  z-index: 10;
+  text-align: center;
+  padding: 2px 6px;
+  border-radius: 3px;
+  background-color: var(--neg);
+  color: #FFFFFF;
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  pointer-events: none;
+}
+
+/* Validación de reglas en Mazos */
+.deck-card-invalid {
+  border-color: var(--neg) !important;
+}
+.validation-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  border-radius: 4px;
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 10px;
+  font-weight: 600;
+  border: 1px solid var(--border);
+  background-color: var(--bg);
+  color: var(--ink);
+}
+.validation-pill-ok {
+  background-color: var(--accent-soft);
+  color: var(--pos);
+  border-color: var(--accent);
+}
+.validation-pill-warn {
+  background-color: var(--surface-2);
+  color: var(--muted);
+}
+.validation-pill-err {
+  background-color: var(--surface-2);
+  color: var(--neg);
+  border-color: var(--neg);
+}
 
 /* Marcos de carta completa MTG 63:88 (Scryfall) */
 .mtg-card-frame {

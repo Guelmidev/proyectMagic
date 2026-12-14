@@ -55,9 +55,13 @@ public class Deck {
         this.name = name;
         this.format = format;
         this.createdAt = LocalDateTime.now();
+        this.cards = new ArrayList<>();
     }
 
     public void addCard(DeckCard deckCard) {
+        if (this.cards == null) {
+            this.cards = new ArrayList<>();
+        }
         deckCard.setDeck(this);
         this.cards.add(deckCard);
     }

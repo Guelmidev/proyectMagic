@@ -16,8 +16,10 @@ import com.canjemtg.repository.TradeProposalRepository;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import lombok.RequiredArgsConstructor;
@@ -85,13 +87,20 @@ public class TradeService {
 
     @Transactional
     public TradeProposalDto createProposal(CreateTradeRequest req, String token) {
-        List<Long> myIds = (req != null && req.myCardIds() != null) ? req.myCardIds() : List.of();
-        List<Long> theirIds = (req != null && req.theirCardIds() != null) ? req.theirCardIds() : List.of();
+        List<Long> rawMyIds = (req != null && req.myCardIds() != null) ? req.myCardIds() : List.of();
+        List<Long> rawTheirIds = (req != null && req.theirCardIds() != null) ? req.theirCardIds() : List.of();
 
-        if (myIds.isEmpty() && theirIds.isEmpty()) {
+        Set<Long> myIds = rawMyIds.stream()
+                .filter(Objects::nonNull)
+                .collect(LinkedHashSet::new, Set::add, Set::addAll);
+        Set<Long> theirIds = rawTheirIds.stream()
+                .filter(Objects::nonNull)
+                .collect(LinkedHashSet::new, Set::add, Set::addAll);
+
+        if (myIds.isEmpty() || theirIds.isEmpty()) {
             throw new ResponseStatusException(
                     HttpStatus.BAD_REQUEST,
-                    "Selecciona al menos una carta para proponer el intercambio");
+                    "Debes seleccionar al menos una carta tuya y una carta del otro jugador");
         }
 
         AppUser user = authService.resolveUser(token);
@@ -145,6 +154,13 @@ public class TradeService {
         AppUser user = authService.resolveUser(token);
         TradeProposal proposal = tradeProposalRepository.findByIdAndProposer(proposalId, user)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Propuesta de cambio no encontrada"));
+
+        if ("ACEPTADO".equalsIgnoreCase(proposal.getStatus())
+                || "RECHAZADO".equalsIgnoreCase(proposal.getStatus())) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "No se puede modificar una propuesta ya cerrada");
+        }
 
         proposal.setStatus(normalized);
         TradeProposal saved = tradeProposalRepository.save(proposal);

@@ -1,5 +1,6 @@
 package com.canjemtg.service;
 
+import com.canjemtg.dto.CardDtos.CardDto;
 import com.canjemtg.dto.InventoryDtos.AddInventoryRequest;
 import com.canjemtg.dto.InventoryDtos.InventoryItemDto;
 import com.canjemtg.dto.InventoryDtos.InventoryResponse;
@@ -39,6 +40,7 @@ public class InventoryService {
     private final PortfolioSnapshotRepository portfolioSnapshotRepository;
     private final CardRepository cardRepository;
     private final AuthService authService;
+    private final CardMapper cardMapper;
 
     @Transactional(readOnly = true)
     public InventoryResponse getInventory(String token) {
@@ -127,6 +129,14 @@ public class InventoryService {
         AppUser user = authService.resolveUser(token);
         return wishlistItemRepository.findByOwner(user).stream()
                 .map(wi -> wi.getCard().getId())
+                .toList();
+    }
+
+    @Transactional(readOnly = true)
+    public List<CardDto> getWishlistCards(String token) {
+        AppUser user = authService.resolveUser(token);
+        return wishlistItemRepository.findByOwner(user).stream()
+                .map(wi -> cardMapper.toDto(wi.getCard()))
                 .toList();
     }
 

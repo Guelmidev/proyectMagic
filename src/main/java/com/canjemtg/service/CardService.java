@@ -117,6 +117,20 @@ public class CardService {
             return CardMapper.splitCsv(card.getFormats()).stream()
                     .anyMatch(f -> f.toLowerCase(Locale.ROOT).contains(val));
         }
+        if (token.startsWith("c:")) {
+            String colors = token.substring(2);
+            if (colors.isEmpty()) {
+                return true;
+            }
+            String combinedMana = String.join("", CardMapper.splitCsv(card.getManaCost()))
+                    .toLowerCase(Locale.ROOT);
+            for (int i = 0; i < colors.length(); i++) {
+                if (combinedMana.indexOf(colors.charAt(i)) < 0) {
+                    return false;
+                }
+            }
+            return true;
+        }
         if (token.equals("is:foil")) {
             return Boolean.TRUE.equals(card.getFoil());
         }
