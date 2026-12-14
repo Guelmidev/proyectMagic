@@ -13,6 +13,8 @@ import static org.hamcrest.Matchers.is;
 import static org.hamcrest.Matchers.lessThanOrEqualTo;
 import static org.hamcrest.Matchers.not;
 import static org.hamcrest.Matchers.notNullValue;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -21,7 +23,11 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.canjemtg.entity.Card;
 import com.canjemtg.repository.CardRepository;
+import com.canjemtg.service.ScryfallBulkSyncService;
 import com.jayway.jsonpath.JsonPath;
+import java.io.ByteArrayInputStream;
+import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -43,6 +49,9 @@ class CanjeMtgApiIntegrationTests {
 
     @Autowired
     private CardRepository cardRepository;
+
+    @Autowired
+    private ScryfallBulkSyncService scryfallBulkSyncService;
 
     private MockMvc mockMvc;
 
@@ -577,5 +586,96 @@ class CanjeMtgApiIntegrationTests {
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.status", is(400)))
                 .andExpect(jsonPath("$.message", not(blankOrNullString())));
+    }
+
+    // =========================================================================
+    // 8. Scryfall Bulk Data Streaming Sync & Scalable Catalog
+    // =========================================================================
+
+    @Test
+    void bulkImportFromStreamInsertsNewCardsUpdatesExistingAndSkipsTokens() throws Exception {
+        String mockBulkJson = """
+                [
+                  {
+                    "id": "11111111-1111-1111-1111-111111111111",
+                    "name": "Lightning Bolt",
+                    "set": "lea",
+                    "layout": "normal",
+                    "rarity": "common",
+                    "cmc": 1.0,
+                    "mana_cost": "{R}",
+                    "type_line": "Instant",
+                    "oracle_text": "Lightning Bolt deals 3 damage to any target.",
+                    "legalities": { "modern": "legal", "commander": "legal", "legacy": "legal", "standard": "not_legal" },
+                    "image_uris": {
+                      "normal": "https://cards.scryfall.io/normal/front/1/1/lightning-bolt.jpg",
+                      "small": "https://cards.scryfall.io/small/front/1/1/lightning-bolt.jpg"
+                    },
+                    "prices": { "eur": "1.75" }
+                  },
+                  {
+                    "id": "22222222-2222-2222-2222-222222222222",
+                    "name": "Sol Ring",
+                    "set": "cmm",
+                    "layout": "normal",
+                    "rarity": "uncommon",
+                    "cmc": 1.0,
+                    "mana_cost": "{1}",
+                    "type_line": "Artifact",
+                    "oracle_text": "{T}: Add {C}{C}.",
+                    "legalities": { "commander": "legal", "vintage": "restricted" },
+                    "image_uris": {
+                      "normal": "https://cards.scryfall.io/normal/front/2/2/sol-ring.jpg",
+                      "small": "https://cards.scryfall.io/small/front/2/2/sol-ring.jpg"
+                    },
+                    "prices": { "eur": "2.50" }
+                  },
+                  {
+                    "id": "33333333-3333-3333-3333-333333333333",
+                    "name": "Treasure Token",
+                    "set": "tcmm",
+                    "layout": "token",
+                    "rarity": "common",
+                    "cmc": 0.0,
+                    "type_line": "Token Artifact — Treasure",
+                    "image_uris": {
+                      "normal": "https://cards.scryfall.io/normal/front/3/3/treasure.jpg"
+                    },
+                    "prices": { "eur": "0.20" }
+                  }
+                ]
+                """;
+
+        int processed = scryfallBulkSyncService.importFromStream(
+                new ByteArrayInputStream(mockBulkJson.getBytes(StandardCharsets.UTF_8)));
+
+        assertEquals(2, processed);
+        assertTrue(cardRepository.findByNameIgnoreCase("Lightning Bolt").isPresent());
+        assertTrue(cardRepository.findByNameIgnoreCase("Treasure Token").isEmpty());
+
+        Card updatedSolRing = findSeededCard("solring");
+        assertEquals(0, new BigDecimal("2.50").compareTo(updatedSolRing.getPriceEur()));
+
+        mockMvc.perform(get("/api/cards")
+                        .param("q", "Lightning Bolt"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$", hasSize(greaterThanOrEqualTo(1))))
+                .andExpect(jsonPath("$[*].name", hasItem("Lightning Bolt")));
+    }
+
+    @Test
+    void syncStatusEndpointReturnsCurrentState() throws Exception {
+        mockMvc.perform(get("/api/scryfall/sync/status"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.bulkType", is("oracle_cards")))
+                .andExpect(jsonPath("$.totalCardsInDb", greaterThanOrEqualTo(14)));
+    }
+
+    @Test
+    void listCardsRespectsLimitParameter() throws Exception {
+        mockMvc.perform(get("/api/cards")
+                        .param("limit", "5"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$", hasSize(5)));
     }
 }

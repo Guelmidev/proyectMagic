@@ -388,6 +388,85 @@ html, body {
   color: var(--neg);
 }
 
+/* Autocompletado en vivo (Mazos y Mi Colección) */
+.live-search-wrap {
+  position: relative;
+}
+.live-search-dropdown {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  right: 0;
+  z-index: 35;
+  max-height: 290px;
+  overflow-y: auto;
+  background-color: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.14);
+}
+.live-search-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 8px;
+  border: none;
+  border-bottom: 1px solid var(--border);
+  background: transparent;
+  color: var(--ink);
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 0.12s ease;
+}
+.live-search-item:last-child {
+  border-bottom: none;
+}
+.live-search-item:hover {
+  background-color: var(--accent-soft);
+}
+.live-search-thumb {
+  width: 24px;
+  height: 34px;
+  min-width: 24px;
+  aspect-ratio: 63 / 88;
+  border-radius: 2px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  background-color: var(--surface-2);
+  flex-shrink: 0;
+}
+.live-search-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+/* Indicador de sincronización Scryfall Bulk -> H2 */
+.sync-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 9999px;
+  background-color: var(--muted);
+  flex-shrink: 0;
+}
+.sync-dot-ok {
+  background-color: var(--pos);
+}
+.sync-dot-err {
+  background-color: var(--neg);
+}
+.sync-dot-syncing {
+  background-color: var(--accent);
+  animation: sync-pulse 1.2s ease-in-out infinite;
+}
+@keyframes sync-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.35; }
+}
+
 /* Media queries explícitas */
 @media (max-width: 1024px) {
   .app-shell {

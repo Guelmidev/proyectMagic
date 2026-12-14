@@ -1,6 +1,8 @@
 package com.canjemtg.controller;
 
 import com.canjemtg.dto.CardDtos.CardDto;
+import com.canjemtg.dto.CardDtos.SyncStatusDto;
+import com.canjemtg.service.ScryfallBulkSyncService;
 import com.canjemtg.service.ScryfallService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -20,6 +22,7 @@ import org.springframework.web.bind.annotation.RestController;
 public class ScryfallController {
 
     private final ScryfallService scryfallService;
+    private final ScryfallBulkSyncService scryfallBulkSyncService;
 
     @GetMapping("/search")
     @Operation(summary = "Buscar cartas en tiempo real mediante la API de Scryfall")
@@ -31,5 +34,17 @@ public class ScryfallController {
     @Operation(summary = "Importar una carta de Scryfall al catálogo local H2")
     public CardDto importCard(@RequestBody CardDto dto) {
         return scryfallService.importCard(dto);
+    }
+
+    @GetMapping("/sync/status")
+    @Operation(summary = "Consultar el estado de la sincronización masiva de Scryfall oracle_cards")
+    public SyncStatusDto getSyncStatus() {
+        return scryfallBulkSyncService.getStatus();
+    }
+
+    @PostMapping("/sync")
+    @Operation(summary = "Iniciar sincronización masiva de Scryfall oracle_cards en segundo plano")
+    public SyncStatusDto triggerSync(@RequestParam(defaultValue = "false") boolean force) {
+        return scryfallBulkSyncService.triggerSyncAsync(force);
     }
 }

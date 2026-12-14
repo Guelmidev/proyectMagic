@@ -43,6 +43,17 @@ let currentUser = {
 let allCatalogCards = [];
 let marketCards = [];
 let carouselCards = [];
+const transientCardsByKey = new Map();
+let marketSearchSeq = 0;
+
+let deckSearchDebounceTimer = null;
+let deckSearchSeq = 0;
+let invSearchDebounceTimer = null;
+let invSearchSeq = 0;
+let invSelectedCardKey = '';
+
+let syncPollTimer = null;
+let lastSyncStatus = null;
 
 let decks = [];
 let activeDeckId = null;
@@ -110,6 +121,30 @@ function escapeHtml(str) {
 
 function formatEur(val) {
   return '€' + Number(val || 0).toFixed(2).replace('.', ',');
+}
+
+function formatCountEs(val) {
+  return Number(val || 0).toLocaleString('es-ES');
+}
+
+function getCardKey(card) {
+  if (!card) return '';
+  if (card.id !== null && card.id !== undefined && String(card.id).trim() !== '') {
+    return String(card.id);
+  }
+  if (card.scryfallId) {
+    return `tmp:${card.scryfallId}`;
+  }
+  return `tmp:${String(card.name || '').toLowerCase()}|${String(card.setCode || '').toLowerCase()}|${card.foil ? '1' : '0'}`;
+}
+
+function registerTransientCard(card) {
+  if (!card) return '';
+  const key = getCardKey(card);
+  if (card.id === null || card.id === undefined) {
+    transientCardsByKey.set(key, card);
+  }
+  return key;
 }
 
 function formatDateShort(iso) {
@@ -444,24 +479,15 @@ async function switchModule(mod) {
 // ============================================================================
 async function loadAllCatalogCards() {
   try {
-    const list = await Api.cards.list();
+    const list = await Api.cards.list({ limit: 60 });
     allCatalogCards = Array.isArray(list) ? list : [];
-    populateCatalogSelects();
   } catch (e) {
     console.error('Error cargando catálogo completo:', e);
   }
 }
 
-function populateCatalogSelects() {
-  const optionsHtml = allCatalogCards.map(c =>
-    `<option value="${escapeHtml(c.id)}">${escapeHtml(c.name)} [${escapeHtml(c.setCode)}] · ${formatEur(c.priceEur)}</option>`
-  ).join('');
-
-  const deckSel = document.getElementById('deck-quick-add-select');
-  if (deckSel) deckSel.innerHTML = optionsHtml;
-
-  const invSel = document.getElementById('inv-add-card-select');
-  if (invSel) invSel.innerHTML = optionsHtml;
+async function refreshMarket() {
+  await Promise.all([loadCarousel(), loadMarketTable()]);
 }
 
 function renderSyntaxChips() {
@@ -492,7 +518,7 @@ function handleMarketSearch(val) {
   clearTimeout(searchDebounceTimer);
   searchDebounceTimer = setTimeout(() => {
     loadMarketTable();
-  }, 200);
+  }, 220);
 }
 
 function clearSearchInput() {
@@ -601,14 +627,21 @@ async function loadMarketTable() {
     el.textContent = marketSort.key === k ? (marketSort.dir === 'asc' ? '↑' : '↓') : '';
   });
 
+  const seq = ++marketSearchSeq;
+  const trimmed = searchQuery.trim();
+
   try {
     const list = await Api.cards.list({
-      q: searchQuery.trim(),
+      q: trimmed,
       sort: marketSort.key,
-      dir: marketSort.dir
+      dir: marketSort.dir,
+      limit: 60,
+      fallbackScryfall: Boolean(trimmed)
     });
+    if (seq !== marketSearchSeq) return;
     marketCards = Array.isArray(list) ? list : [];
   } catch (e) {
+    if (seq !== marketSearchSeq) return;
     marketCards = [];
     showToast('Error al cargar el catálogo del mercado.');
   }
@@ -633,20 +666,22 @@ function renderMarketTable() {
   }
 
   tbody.innerHTML = marketCards.map(c => {
+    const cardKey = registerTransientCard(c);
+    const isTransient = c.id === null || c.id === undefined;
     const trend = Number(c.trend7d || 0);
     const trendStr = (trend >= 0 ? '+' : '') + trend.toFixed(1) + '%';
     const trendCol = trend >= 0 ? 'var(--pos)' : 'var(--neg)';
-    const isActive = String(activeInspectedCardId) === String(c.id);
+    const isActive = String(activeInspectedCardId) === String(cardKey);
     return `
-      <tr data-market-card-id="${Number(c.id)}" data-hover-action="inspect-market" data-card-id="${Number(c.id)}" class="hover:bg-[var(--surface-2)]/60 ${isActive ? 'row-active' : ''}">
+      <tr data-market-card-id="${escapeHtml(cardKey)}" data-hover-action="inspect-market" data-card-id="${escapeHtml(cardKey)}" class="hover:bg-[var(--surface-2)]/60 ${isActive ? 'row-active' : ''}">
         <td class="py-2 px-3.5">
           <div class="flex items-center gap-2.5">
-            <div class="mtg-thumb-frame cursor-pointer" data-action="open-detail" data-card-id="${Number(c.id)}">
+            <div class="mtg-thumb-frame cursor-pointer" data-action="open-detail" data-card-id="${escapeHtml(cardKey)}">
               ${buildCardImageHtml(c, 'small')}
             </div>
             <div class="min-w-0">
-              <button data-action="open-detail" data-card-id="${Number(c.id)}" class="text-xs font-semibold text-main hover:text-[var(--accent)] text-left block truncate cursor-pointer">
-                ${escapeHtml(c.name)} ${c.foil ? '<span class="mono-num text-[9px] px-1 py-0.2 rounded-[3px] bg-acc-soft ml-1">FOIL</span>' : ''}
+              <button data-action="open-detail" data-card-id="${escapeHtml(cardKey)}" class="text-xs font-semibold text-main hover:text-[var(--accent)] text-left block truncate cursor-pointer">
+                ${escapeHtml(c.name)} ${c.foil ? '<span class="mono-num text-[9px] px-1 py-0.2 rounded-[3px] bg-acc-soft ml-1">FOIL</span>' : ''}${isTransient ? '<span class="mono-num text-[9px] px-1 py-0.2 rounded-[3px] solid-badge ml-1">SCRYFALL</span>' : ''}
               </button>
               <div class="mono-num text-[10px] text-mut truncate">${escapeHtml(c.typeLine || '')} · ${escapeHtml(c.seller || 'MadridSingles')}</div>
             </div>
@@ -658,29 +693,88 @@ function renderMarketTable() {
         <td class="py-2 px-3 mono-num text-xs text-right font-semibold" style="color:${trendCol}">${trendStr}</td>
         <td class="py-2 px-3 mono-num text-xs text-right font-bold text-main">${formatEur(c.priceEur)}</td>
         <td class="py-2 px-3.5 text-right">
-          <button data-action="add-cart" data-card-id="${Number(c.id)}" class="px-2.5 py-1 rounded-[4px] btn-acc mono-num text-[11px] font-semibold cursor-pointer">+ Cesta</button>
+          <button data-action="add-cart" data-card-id="${escapeHtml(cardKey)}" class="px-2.5 py-1 rounded-[4px] btn-acc mono-num text-[11px] font-semibold cursor-pointer">+ Cesta</button>
         </td>
       </tr>
     `;
   }).join('');
 
-  inspectMarketCard(marketCards[0].id);
+  inspectMarketCard(getCardKey(marketCards[0]));
 }
 
-function findCardById(cardId) {
+function findCardByKey(cardKey) {
+  const key = String(cardKey ?? '');
+  if (!key) return null;
+  if (transientCardsByKey.has(key)) return transientCardsByKey.get(key);
   return (
-    marketCards.find(c => String(c.id) === String(cardId)) ||
-    carouselCards.find(c => String(c.id) === String(cardId)) ||
-    wishlistCards.find(c => String(c.id) === String(cardId)) ||
-    allCatalogCards.find(c => String(c.id) === String(cardId)) ||
+    marketCards.find(c => getCardKey(c) === key || String(c.id) === key) ||
+    carouselCards.find(c => getCardKey(c) === key || String(c.id) === key) ||
+    wishlistCards.find(c => getCardKey(c) === key || String(c.id) === key) ||
+    allCatalogCards.find(c => getCardKey(c) === key || String(c.id) === key) ||
     null
   );
 }
 
-function inspectMarketCard(cardId) {
-  const c = findCardById(cardId);
+function findCardById(cardId) {
+  return findCardByKey(cardId);
+}
+
+async function ensurePersistedCard(cardOrKey) {
+  if (cardOrKey && typeof cardOrKey === 'object') {
+    if (cardOrKey.id !== null && cardOrKey.id !== undefined) {
+      return { id: Number(cardOrKey.id), card: cardOrKey };
+    }
+    const oldKey = getCardKey(cardOrKey);
+    const saved = await Api.scryfall.importCard(cardOrKey);
+    promoteTransientCard(oldKey, saved);
+    return { id: Number(saved.id), card: saved };
+  }
+
+  const key = String(cardOrKey ?? '').trim();
+  if (!key) throw new Error('Carta no seleccionada.');
+
+  if (!key.startsWith('tmp:')) {
+    const numId = Number(key);
+    if (!Number.isNaN(numId) && numId > 0) {
+      return { id: numId, card: findCardByKey(key) };
+    }
+  }
+
+  const dto = transientCardsByKey.get(key) || findCardByKey(key);
+  if (!dto) throw new Error('Carta no encontrada.');
+  if (dto.id !== null && dto.id !== undefined) {
+    return { id: Number(dto.id), card: dto };
+  }
+
+  const saved = await Api.scryfall.importCard(dto);
+  promoteTransientCard(key, saved);
+  return { id: Number(saved.id), card: saved };
+}
+
+function promoteTransientCard(oldKey, savedCard) {
+  if (!savedCard || savedCard.id == null) return;
+  transientCardsByKey.delete(oldKey);
+
+  const mIdx = marketCards.findIndex(c => getCardKey(c) === oldKey);
+  if (mIdx >= 0) {
+    marketCards[mIdx] = savedCard;
+  }
+  if (!allCatalogCards.some(c => String(c.id) === String(savedCard.id))) {
+    allCatalogCards.unshift(savedCard);
+  }
+  if (activeInspectedCardId === oldKey) {
+    activeInspectedCardId = String(savedCard.id);
+  }
+  if (activeModule === 'mercado' && mIdx >= 0) {
+    renderMarketTable();
+    inspectMarketCard(String(savedCard.id));
+  }
+}
+
+function inspectMarketCard(cardKey) {
+  const c = findCardByKey(cardKey);
   if (!c) return;
-  activeInspectedCardId = String(c.id);
+  activeInspectedCardId = getCardKey(c);
 
   document.querySelectorAll('#market-table-body tr[data-market-card-id]').forEach(row => {
     row.classList.toggle('row-active', row.getAttribute('data-market-card-id') === activeInspectedCardId);
@@ -694,12 +788,16 @@ function inspectMarketCard(cardId) {
   document.getElementById('market-insp-oracle').innerHTML = formatOracleText(c.oracleText);
   document.getElementById('market-insp-price').textContent = formatEur(c.priceEur);
   document.getElementById('market-insp-seller').textContent = c.seller || 'MadridSingles';
-  document.getElementById('market-insp-cart-btn').onclick = () => addToCart(c.id);
-  document.getElementById('market-insp-deck-btn').onclick = () => addCardToActiveDeck(c.id);
-  document.getElementById('market-insp-detail-btn').onclick = () => openCardDetailModal(c.id);
+
+  const cartBtn = document.getElementById('market-insp-cart-btn');
+  const deckBtn = document.getElementById('market-insp-deck-btn');
+  const detailBtn = document.getElementById('market-insp-detail-btn');
+  if (cartBtn) cartBtn.dataset.cardId = activeInspectedCardId;
+  if (deckBtn) deckBtn.dataset.cardId = activeInspectedCardId;
+  if (detailBtn) detailBtn.dataset.cardId = activeInspectedCardId;
 }
 
-async function openCardDetailModal(cardId) {
+async function openCardDetailModal(cardKey) {
   const modal = document.getElementById('card-detail-modal');
   const title = document.getElementById('detail-modal-title');
   const body = document.getElementById('detail-modal-body');
@@ -710,6 +808,7 @@ async function openCardDetailModal(cardId) {
   modal.classList.add('flex');
 
   try {
+    const { id: cardId } = await ensurePersistedCard(cardKey);
     const detail = await Api.cards.detail(cardId);
     const c = detail.card;
     const inWish = Boolean(detail.inWishlist);
@@ -1048,9 +1147,127 @@ async function deleteActiveDeck() {
   }
 }
 
-function quickAddCardToActiveDeck() {
-  const sel = document.getElementById('deck-quick-add-select');
-  if (sel && sel.value) addCardToActiveDeck(Number(sel.value));
+function closeAllLiveSearchDropdowns() {
+  document.querySelectorAll('.live-search-dropdown').forEach(el => el.classList.add('hidden'));
+}
+
+function renderLiveSearchDropdown(container, cards, actionName) {
+  if (!container) return;
+  if (!Array.isArray(cards) || !cards.length) {
+    container.innerHTML = `<div class="px-3 py-2.5 text-center mono-num text-[11px] text-mut">Sin resultados</div>`;
+    container.classList.remove('hidden');
+    return;
+  }
+
+  container.innerHTML = cards.map(c => {
+    const cardKey = registerTransientCard(c);
+    return `
+      <button type="button" data-action="${escapeHtml(actionName)}" data-card-key="${escapeHtml(cardKey)}" class="live-search-item">
+        <div class="flex items-center gap-2 min-w-0">
+          <div class="live-search-thumb">${buildCardImageHtml(c, 'small')}</div>
+          <div class="min-w-0">
+            <div class="text-xs font-semibold text-main truncate">${escapeHtml(c.name)}</div>
+            <div class="mono-num text-[10px] text-mut truncate">[${escapeHtml(c.setCode || 'MTG')}]${c.id == null ? ' · Scryfall' : ''}</div>
+          </div>
+        </div>
+        <span class="mono-num text-[11px] font-bold text-acc shrink-0">${formatEur(c.priceEur)}</span>
+      </button>
+    `;
+  }).join('');
+  container.classList.remove('hidden');
+}
+
+function handleDeckCardSearchInput(rawVal) {
+  const q = String(rawVal || '').trim();
+  const resultsEl = document.getElementById('deck-card-search-results');
+  clearTimeout(deckSearchDebounceTimer);
+
+  if (q.length < 2) {
+    if (resultsEl) {
+      resultsEl.innerHTML = '';
+      resultsEl.classList.add('hidden');
+    }
+    return;
+  }
+
+  deckSearchDebounceTimer = setTimeout(async () => {
+    const seq = ++deckSearchSeq;
+    if (resultsEl) {
+      resultsEl.innerHTML = `<div class="px-3 py-2 text-center mono-num text-[10px] text-mut">Buscando...</div>`;
+      resultsEl.classList.remove('hidden');
+    }
+    try {
+      const list = await Api.cards.list({ q, limit: 10, fallbackScryfall: true });
+      if (seq !== deckSearchSeq) return;
+      renderLiveSearchDropdown(resultsEl, Array.isArray(list) ? list : [], 'deck-autocomplete-pick');
+    } catch (e) {
+      if (seq !== deckSearchSeq) return;
+      if (resultsEl) {
+        resultsEl.innerHTML = `<div class="px-3 py-2 text-center mono-num text-[10px]" style="color:var(--neg);">Error al buscar cartas</div>`;
+        resultsEl.classList.remove('hidden');
+      }
+    }
+  }, 220);
+}
+
+async function pickDeckAutocompleteCard(cardKey) {
+  const input = document.getElementById('deck-card-search-input');
+  const resultsEl = document.getElementById('deck-card-search-results');
+  if (resultsEl) resultsEl.classList.add('hidden');
+  if (input) input.value = '';
+  if (!cardKey) return;
+  await addCardToActiveDeck(cardKey);
+}
+
+function handleInvCardSearchInput(rawVal) {
+  invSelectedCardKey = '';
+  const hiddenEl = document.getElementById('inv-selected-card-key');
+  if (hiddenEl) hiddenEl.value = '';
+
+  const q = String(rawVal || '').trim();
+  const resultsEl = document.getElementById('inv-card-search-results');
+  clearTimeout(invSearchDebounceTimer);
+
+  if (q.length < 2) {
+    if (resultsEl) {
+      resultsEl.innerHTML = '';
+      resultsEl.classList.add('hidden');
+    }
+    return;
+  }
+
+  invSearchDebounceTimer = setTimeout(async () => {
+    const seq = ++invSearchSeq;
+    if (resultsEl) {
+      resultsEl.innerHTML = `<div class="px-3 py-2 text-center mono-num text-[10px] text-mut">Buscando...</div>`;
+      resultsEl.classList.remove('hidden');
+    }
+    try {
+      const list = await Api.cards.list({ q, limit: 10, fallbackScryfall: true });
+      if (seq !== invSearchSeq) return;
+      renderLiveSearchDropdown(resultsEl, Array.isArray(list) ? list : [], 'inv-autocomplete-pick');
+    } catch (e) {
+      if (seq !== invSearchSeq) return;
+      if (resultsEl) {
+        resultsEl.innerHTML = `<div class="px-3 py-2 text-center mono-num text-[10px]" style="color:var(--neg);">Error al buscar cartas</div>`;
+        resultsEl.classList.remove('hidden');
+      }
+    }
+  }, 220);
+}
+
+function pickInvAutocompleteCard(cardKey) {
+  const card = findCardByKey(cardKey);
+  const input = document.getElementById('inv-card-search-input');
+  const hiddenEl = document.getElementById('inv-selected-card-key');
+  const resultsEl = document.getElementById('inv-card-search-results');
+
+  invSelectedCardKey = cardKey || '';
+  if (hiddenEl) hiddenEl.value = invSelectedCardKey;
+  if (input && card) {
+    input.value = `${card.name} [${card.setCode || 'MTG'}]`;
+  }
+  if (resultsEl) resultsEl.classList.add('hidden');
 }
 
 function setDeckViewMode(mode) {
@@ -1070,7 +1287,7 @@ async function changeDeckCardQty(cardId, delta) {
   }
 }
 
-async function addCardToActiveDeck(cardId) {
+async function addCardToActiveDeck(cardKey) {
   if (!decks.length) await loadDecks();
   const deck = getActiveDeck();
   if (!deck) {
@@ -1078,6 +1295,7 @@ async function addCardToActiveDeck(cardId) {
     return;
   }
   try {
+    const { id: cardId } = await ensurePersistedCard(cardKey);
     const updated = await Api.decks.updateCard(deck.id, cardId, 1);
     replaceDeckInState(updated);
     showToast(`Carta añadida a "${updated.name}" (${updated.format}).`);
@@ -1224,7 +1442,7 @@ function renderDeckModule() {
 
   const container = document.getElementById('deck-cards-container');
   if (!allCards.length) {
-    container.innerHTML = `<div class="bg-surf border border-ui rounded-[6px] p-8 text-center text-xs text-mut">Este mazo aún no tiene cartas. Usa <strong>+ Añadir</strong>, <strong>+ Scryfall</strong> o <strong>Importar lista</strong> para empezar.</div>`;
+    container.innerHTML = `<div class="bg-surf border border-ui rounded-[6px] p-8 text-center text-xs text-mut">Este mazo aún no tiene cartas. Usa el buscador de cartas, <strong>+ Scryfall</strong> o <strong>Importar lista</strong> para empezar.</div>`;
     return;
   }
 
@@ -1945,18 +2163,29 @@ function sortInventoryBy(key) {
 }
 
 async function addCardToInventory() {
-  const cardId = Number(document.getElementById('inv-add-card-select').value);
+  const hiddenEl = document.getElementById('inv-selected-card-key');
+  const searchInput = document.getElementById('inv-card-search-input');
+  const selectedKey = invSelectedCardKey || hiddenEl?.value || '';
   const qtyInput = document.getElementById('inv-add-qty');
   const qty = Math.max(1, parseInt(qtyInput.value, 10) || 1);
   const cond = document.getElementById('inv-add-cond').value || 'NM';
-  if (!cardId) return;
+
+  if (!selectedKey) {
+    showToast('Busca y selecciona una carta primero.');
+    if (searchInput) searchInput.focus();
+    return;
+  }
 
   try {
+    const { id: cardId, card } = await ensurePersistedCard(selectedKey);
     inventoryData = await Api.inventory.add(cardId, qty, cond);
+    invSelectedCardKey = '';
+    if (hiddenEl) hiddenEl.value = '';
+    if (searchInput) searchInput.value = '';
     qtyInput.value = 1;
     renderInventoryModule();
     if (decks.length) await loadDecks();
-    showToast(`Añadidas ${qty}x cartas (${cond}) a Mi Colección.`);
+    showToast(`Añadidas ${qty}x ${card?.name || 'cartas'} (${cond}) a Mi Colección.`);
   } catch (err) {
     showToast(err.message || 'No se pudo añadir a la colección.');
   }
@@ -2181,17 +2410,17 @@ async function loadCart() {
   renderCart();
 }
 
-async function addToCart(cardId, opts = {}) {
-  const card = findCardById(cardId);
-  const payload = {
-    cardId: Number(cardId),
-    seller: opts.seller || card?.seller || 'MadridSingles',
-    conditionGrade: opts.conditionGrade || card?.conditionGrade || 'NM',
-    unitPrice: typeof opts.unitPrice === 'number' ? opts.unitPrice : Number(card?.priceEur || 0),
-    quantity: opts.quantity || 1
-  };
-
+async function addToCart(cardKey, opts = {}) {
   try {
+    const { id: cardId, card } = await ensurePersistedCard(cardKey);
+    const payload = {
+      cardId: Number(cardId),
+      seller: opts.seller || card?.seller || 'MadridSingles',
+      conditionGrade: opts.conditionGrade || card?.conditionGrade || 'NM',
+      unitPrice: typeof opts.unitPrice === 'number' ? opts.unitPrice : Number(card?.priceEur || 0),
+      quantity: opts.quantity || 1
+    };
+
     cartData = await Api.cart.addItem(payload);
     renderCart();
     showToast(`Añadida: ${card?.name || 'Carta'} (${formatEur(payload.unitPrice)} · ${payload.seller})`);
@@ -2297,6 +2526,104 @@ async function checkoutOrder() {
 }
 
 // ============================================================================
+// 9B. ESTADO DE SINCRONIZACIÓN SCRYFALL BULK → H2 (SIDEBAR)
+// ============================================================================
+function renderSyncStatus(data) {
+  const textEl = document.getElementById('sync-status-text');
+  const dotEl = document.getElementById('sync-status-dot');
+  const btnEl = document.getElementById('sync-trigger-btn');
+  if (!textEl) return;
+
+  const status = String(data?.status || 'IDLE').toUpperCase();
+  const dbCount = data?.totalInDb ?? data?.totalCardsInDb ?? data?.totalCards ?? data?.cardCount ?? data?.catalogCount ?? allCatalogCards.length ?? 0;
+  const progressCount = data?.processedCards ?? data?.importedCount ?? data?.syncedCount ?? data?.processedCount ?? data?.imported ?? data?.synced ?? dbCount;
+
+  if (dotEl) {
+    dotEl.classList.remove('sync-dot-syncing', 'sync-dot-ok', 'sync-dot-err');
+    if (status === 'SYNCING') dotEl.classList.add('sync-dot-syncing');
+    else if (status === 'ERROR' || status === 'FAILED') dotEl.classList.add('sync-dot-err');
+    else dotEl.classList.add('sync-dot-ok');
+  }
+
+  if (status === 'SYNCING') {
+    const label = `Sincronizando Scryfall... (${formatCountEs(progressCount)})`;
+    textEl.textContent = label;
+    textEl.title = label;
+    if (btnEl) {
+      btnEl.disabled = true;
+      btnEl.textContent = 'Sincronizando...';
+    }
+  } else if (status === 'ERROR' || status === 'FAILED') {
+    const label = `Catálogo H2: ${formatCountEs(dbCount)} cartas`;
+    textEl.textContent = label;
+    textEl.title = data?.lastError || data?.message || data?.error || 'Error en última sincronización';
+    if (btnEl) {
+      btnEl.disabled = false;
+      btnEl.textContent = '↻ Sincronizar';
+    }
+  } else {
+    const label = `Catálogo H2: ${formatCountEs(dbCount)} cartas`;
+    textEl.textContent = label;
+    textEl.title = label;
+    if (btnEl) {
+      btnEl.disabled = false;
+      btnEl.textContent = '↻ Sincronizar';
+    }
+  }
+}
+
+async function checkSyncStatus() {
+  clearTimeout(syncPollTimer);
+  syncPollTimer = null;
+
+  try {
+    const data = await Api.scryfall.syncStatus();
+    renderSyncStatus(data);
+
+    const status = String(data?.status || 'IDLE').toUpperCase();
+    const prevStatus = lastSyncStatus;
+    lastSyncStatus = status;
+
+    if (status === 'SYNCING') {
+      syncPollTimer = setTimeout(() => checkSyncStatus(), 3000);
+    } else if (prevStatus === 'SYNCING') {
+      await Promise.all([refreshMarket(), loadAllCatalogCards()]);
+      const dbCount = data?.totalInDb ?? data?.totalCardsInDb ?? data?.totalCards ?? data?.cardCount ?? 0;
+      if (status === 'ERROR' || status === 'FAILED') {
+        showToast(data?.message || 'Error al sincronizar catálogo Scryfall.');
+      } else {
+        showToast(`Catálogo H2 sincronizado: ${formatCountEs(dbCount)} cartas.`);
+      }
+    }
+  } catch (e) {
+    // Endpoint opcional o temporalmente no disponible: mantener pill discreta
+    renderSyncStatus({ status: 'IDLE', totalInDb: allCatalogCards.length });
+  }
+}
+
+async function triggerBulkSync(btn) {
+  try {
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = 'Iniciando...';
+    }
+    const res = await Api.scryfall.triggerSync(true);
+    if (res && typeof res === 'object') {
+      renderSyncStatus(res);
+    }
+    showToast('Sincronización Scryfall → H2 iniciada.');
+    lastSyncStatus = 'SYNCING';
+    await checkSyncStatus();
+  } catch (err) {
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = '↻ Sincronizar';
+    }
+    showToast(err.message || 'No se pudo iniciar la sincronización.');
+  }
+}
+
+// ============================================================================
 // 10. INICIALIZACIÓN Y EVENTOS GLOBALES
 // ============================================================================
 document.addEventListener('DOMContentLoaded', async () => {
@@ -2316,6 +2643,17 @@ document.addEventListener('DOMContentLoaded', async () => {
     loadCart()
   ]);
   await switchModule('mercado');
+  checkSyncStatus();
+
+  // Buscadores en vivo con autocompletado (Mazos y Mi Colección)
+  const deckSearchInput = document.getElementById('deck-card-search-input');
+  if (deckSearchInput) {
+    deckSearchInput.addEventListener('input', (e) => handleDeckCardSearchInput(e.target.value));
+  }
+  const invSearchInput = document.getElementById('inv-card-search-input');
+  if (invSearchInput) {
+    invSearchInput.addEventListener('input', (e) => handleInvCardSearchInput(e.target.value));
+  }
 
   const strip = document.getElementById('carousel-strip');
   let scrollRaf = null;
@@ -2348,6 +2686,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   // Delegación global de clics (sin interpolación JS inline)
   document.addEventListener('click', (e) => {
     if (!e.target.closest('#portfolio-chart-wrap')) hideChartTooltip();
+    if (!e.target.closest('.live-search-wrap')) closeAllLiveSearchDropdowns();
 
     const dot = e.target.closest('.portfolio-dot');
     if (dot) {
@@ -2367,17 +2706,23 @@ document.addEventListener('DOMContentLoaded', async () => {
     if (action === 'toggle-syntax') {
       toggleSyntaxFilter(actionEl.dataset.token || '');
     } else if (action === 'open-detail') {
-      openCardDetailModal(Number(actionEl.dataset.cardId));
+      if (actionEl.dataset.cardId) openCardDetailModal(actionEl.dataset.cardId);
     } else if (action === 'add-cart') {
-      addToCart(Number(actionEl.dataset.cardId));
+      if (actionEl.dataset.cardId) addToCart(actionEl.dataset.cardId);
     } else if (action === 'add-cart-offer') {
-      addToCart(Number(actionEl.dataset.cardId), {
+      addToCart(actionEl.dataset.cardId, {
         seller: actionEl.dataset.seller || 'MadridSingles',
         conditionGrade: actionEl.dataset.cond || 'NM',
         unitPrice: Number(actionEl.dataset.price || 0)
       });
     } else if (action === 'add-deck') {
-      addCardToActiveDeck(Number(actionEl.dataset.cardId));
+      if (actionEl.dataset.cardId) addCardToActiveDeck(actionEl.dataset.cardId);
+    } else if (action === 'deck-autocomplete-pick') {
+      pickDeckAutocompleteCard(actionEl.dataset.cardKey || '');
+    } else if (action === 'inv-autocomplete-pick') {
+      pickInvAutocompleteCard(actionEl.dataset.cardKey || '');
+    } else if (action === 'trigger-bulk-sync') {
+      triggerBulkSync(actionEl);
     } else if (action === 'toggle-wishlist') {
       toggleWishlist(Number(actionEl.dataset.cardId), actionEl.dataset.from || 'modal');
     } else if (action === 'open-scryfall-market') {
@@ -2441,10 +2786,11 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
     const hAction = hoverEl.dataset.hoverAction;
     if (hAction === 'inspect-market') {
-      const key = `market:${hoverEl.dataset.cardId}`;
-      if (key !== lastHoverKey) {
+      const cardKey = hoverEl.dataset.cardId || '';
+      const key = `market:${cardKey}`;
+      if (cardKey && key !== lastHoverKey) {
         lastHoverKey = key;
-        inspectMarketCard(Number(hoverEl.dataset.cardId));
+        inspectMarketCard(cardKey);
       }
     } else if (hAction === 'preview-deck') {
       const key = `deck:${hoverEl.dataset.gidx}:${hoverEl.dataset.cidx}`;
@@ -2474,6 +2820,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     const inField = tag === 'input' || tag === 'textarea' || tag === 'select';
 
     if (e.key === 'Escape') {
+      closeAllLiveSearchDropdowns();
       const authModal = document.getElementById('auth-modal');
       const deckModal = document.getElementById('new-deck-modal');
       const importModal = document.getElementById('import-deck-modal');

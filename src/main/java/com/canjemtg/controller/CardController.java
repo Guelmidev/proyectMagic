@@ -27,9 +27,11 @@ public class CardController {
     public List<CardDto> listCards(
             @RequestParam(required = false) String q,
             @RequestParam(required = false) String tag,
-            @RequestParam(required = false) String sort,
-            @RequestParam(required = false) String dir) {
-        return cardService.listCards(q, tag, sort, dir);
+            @RequestParam(defaultValue = "price") String sort,
+            @RequestParam(defaultValue = "desc") String dir,
+            @RequestParam(defaultValue = "60") int limit,
+            @RequestParam(defaultValue = "false") boolean fallbackScryfall) {
+        return cardService.listCards(q, tag, sort, dir, limit, fallbackScryfall);
     }
 
     @GetMapping("/{id}")

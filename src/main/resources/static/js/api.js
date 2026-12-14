@@ -107,8 +107,8 @@ const Api = (() => {
 
     // --- Market & Live Scryfall ---
     cards: {
-      list: ({ q, tag, sort, dir } = {}) =>
-        request(`/api/cards${buildQuery({ q, tag, sort, dir })}`),
+      list: ({ q, tag, sort, dir, limit, fallbackScryfall } = {}) =>
+        request(`/api/cards${buildQuery({ q, tag, sort, dir, limit, fallbackScryfall })}`),
       detail: (id) => request(`/api/cards/${encodeURIComponent(id)}`)
     },
 
@@ -118,6 +118,11 @@ const Api = (() => {
         request('/api/scryfall/import', {
           method: 'POST',
           body: cardDto
+        }),
+      syncStatus: () => request('/api/scryfall/sync/status'),
+      triggerSync: (force = false) =>
+        request(`/api/scryfall/sync${buildQuery({ force })}`, {
+          method: 'POST'
         })
     },
 

@@ -26,9 +26,22 @@ public class CardService {
     private final WishlistItemRepository wishlistItemRepository;
     private final AuthService authService;
     private final CardMapper cardMapper;
+    private final ScryfallService scryfallService;
 
     @Transactional(readOnly = true)
     public List<CardDto> listCards(String query, String tag, String sort, String dir) {
+        return listCards(query, tag, sort, dir, 60, false);
+    }
+
+    @Transactional(readOnly = true)
+    public List<CardDto> listCards(
+            String query,
+            String tag,
+            String sort,
+            String dir,
+            int limit,
+            boolean fallbackScryfall) {
+        int clampedLimit = Math.max(1, Math.min(120, limit));
         List<Card> cards = cardRepository.findAll();
 
         Comparator<Card> comparator = buildComparator(sort);
@@ -36,12 +49,21 @@ public class CardService {
             comparator = comparator.reversed();
         }
 
-        return cards.stream()
+        List<CardDto> results = cards.stream()
                 .filter(card -> matchesTag(card, tag))
                 .filter(card -> matchesQuery(card, query))
                 .sorted(comparator)
+                .limit(clampedLimit)
                 .map(cardMapper::toDto)
                 .toList();
+
+        if (results.isEmpty() && fallbackScryfall && query != null && query.trim().length() >= 3) {
+            return scryfallService.searchLive(query.trim()).stream()
+                    .limit(clampedLimit)
+                    .toList();
+        }
+
+        return results;
     }
 
     @Transactional(readOnly = true)

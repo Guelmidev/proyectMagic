@@ -1,6 +1,7 @@
 package com.canjemtg.dto;
 
 import java.math.BigDecimal;
+import java.time.LocalDateTime;
 import java.util.List;
 
 public final class CardDtos {
@@ -40,5 +41,15 @@ public final class CardDtos {
             CardDto card,
             boolean inWishlist,
             List<SellerOfferDto> offers) {
+    }
+
+    public record SyncStatusDto(
+            String bulkType,
+            String status,
+            String scryfallUpdatedAt,
+            LocalDateTime lastSyncedAt,
+            Integer processedCards,
+            Integer totalCardsInDb,
+            String lastError) {
     }
 }

@@ -32,6 +32,7 @@ public class ScryfallService {
     private static final int MAX_LIVE_RESULTS = 24;
     private static final long CACHE_TTL_MS = 5 * 60 * 1000L;
     private static final int MAX_CACHE_ENTRIES = 100;
+    private static final long MIN_REQUEST_INTERVAL_MS = 120L;
     private static final Pattern MANA_SYMBOL_PATTERN = Pattern.compile("\\{([^}]+)\\}");
 
     private record CacheEntry(List<CardDto> results, long expiresAt) {
@@ -41,6 +42,7 @@ public class ScryfallService {
     private final CardRepository cardRepository;
     private final CardMapper cardMapper;
     private final ConcurrentHashMap<String, CacheEntry> searchCache = new ConcurrentHashMap<>();
+    private long lastRequestTimeMs = 0L;
 
     public ScryfallService(
             @Value("${app.scryfall.base-url:https://api.scryfall.com}") String baseUrl,
@@ -76,6 +78,7 @@ public class ScryfallService {
 
         Map<String, Object> body;
         try {
+            throttleRequest();
             body = restClient.get()
                     .uri(uriBuilder -> uriBuilder
                             .path("/cards/search")
@@ -89,6 +92,8 @@ public class ScryfallService {
             return List.of();
         } catch (HttpClientErrorException.BadRequest ex) {
             cacheResults(normalizedKey, List.of());
+            return List.of();
+        } catch (HttpClientErrorException.TooManyRequests ex) {
             return List.of();
         } catch (RestClientException ex) {
             throw new ResponseStatusException(
@@ -136,6 +141,19 @@ public class ScryfallService {
         List<CardDto> immutableResults = List.copyOf(results);
         cacheResults(normalizedKey, immutableResults);
         return immutableResults;
+    }
+
+    private synchronized void throttleRequest() {
+        long now = System.currentTimeMillis();
+        long elapsed = now - lastRequestTimeMs;
+        if (elapsed < MIN_REQUEST_INTERVAL_MS) {
+            try {
+                Thread.sleep(MIN_REQUEST_INTERVAL_MS - elapsed);
+            } catch (InterruptedException ex) {
+                Thread.currentThread().interrupt();
+            }
+        }
+        lastRequestTimeMs = System.currentTimeMillis();
     }
 
     private void cacheResults(String key, List<CardDto> results) {

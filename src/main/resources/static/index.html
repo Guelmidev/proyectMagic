@@ -116,6 +116,21 @@
           </div>
         </div>
 
+        <!-- Estado de sincronización Scryfall Bulk → H2 -->
+        <div id="sync-status-card" class="p-2 rounded-[5px] bg-main border border-ui space-y-1.5">
+          <div class="flex items-center gap-1.5 min-w-0">
+            <span id="sync-status-dot" class="sync-dot"></span>
+            <span id="sync-status-text" class="mono-num text-[10px] text-mut truncate" title="Estado del catálogo local H2">Catálogo H2: —</span>
+          </div>
+          <button
+            id="sync-trigger-btn"
+            data-action="trigger-bulk-sync"
+            class="w-full py-1 px-2 rounded-[4px] bg-surf border border-ui hover:border-[var(--accent)] mono-num text-[10px] font-medium text-main cursor-pointer transition-colors"
+          >
+            ↻ Sincronizar
+          </button>
+        </div>
+
         <div class="flex items-center justify-between px-1 mono-num text-[10px] text-mut">
           <a href="/swagger-ui.html" target="_blank" rel="noopener" class="hover:text-[var(--accent)] underline">Swagger API</a>
           <a href="/h2-console" target="_blank" rel="noopener" class="hover:text-[var(--accent)] underline">H2 Console</a>
@@ -224,9 +239,9 @@
               <span id="market-insp-seller" class="mono-num text-[10px] text-mut">—</span>
             </div>
             <div class="grid grid-cols-3 gap-1.5">
-              <button id="market-insp-cart-btn" class="py-1.5 rounded-[4px] btn-acc mono-num text-[11px] font-semibold cursor-pointer">+ Cesta</button>
-              <button id="market-insp-deck-btn" class="py-1.5 rounded-[4px] bg-alt border border-ui hover:border-[var(--accent)] mono-num text-[11px] font-medium text-main cursor-pointer">+ Mazo</button>
-              <button id="market-insp-detail-btn" class="py-1.5 rounded-[4px] bg-main border border-ui hover:border-[var(--accent)] mono-num text-[11px] font-medium text-main cursor-pointer">Ficha</button>
+              <button id="market-insp-cart-btn" data-action="add-cart" data-card-id="" class="py-1.5 rounded-[4px] btn-acc mono-num text-[11px] font-semibold cursor-pointer">+ Cesta</button>
+              <button id="market-insp-deck-btn" data-action="add-deck" data-card-id="" class="py-1.5 rounded-[4px] bg-alt border border-ui hover:border-[var(--accent)] mono-num text-[11px] font-medium text-main cursor-pointer">+ Mazo</button>
+              <button id="market-insp-detail-btn" data-action="open-detail" data-card-id="" class="py-1.5 rounded-[4px] bg-main border border-ui hover:border-[var(--accent)] mono-num text-[11px] font-medium text-main cursor-pointer">Ficha</button>
             </div>
           </aside>
         </div>
@@ -262,10 +277,16 @@
             </div>
 
             <div class="flex flex-wrap items-center gap-1.5 w-full sm:w-auto">
-              <select id="deck-quick-add-select" class="h-8 px-2 rounded-[4px] bg-main border border-ui text-xs text-main flex-1 sm:w-52 focus:outline-none"></select>
-              <button onclick="quickAddCardToActiveDeck()" class="h-8 px-2.5 rounded-[4px] bg-alt border border-ui hover:border-[var(--accent)] mono-num text-[11px] font-medium text-main shrink-0 cursor-pointer">
-                + Añadir
-              </button>
+              <div class="live-search-wrap relative flex-1 sm:w-64">
+                <input
+                  id="deck-card-search-input"
+                  type="text"
+                  autocomplete="off"
+                  placeholder="Buscar carta para añadir al mazo..."
+                  class="w-full h-8 px-2.5 rounded-[4px] bg-main border border-ui focus:border-[var(--accent)] focus:outline-none text-xs text-main"
+                />
+                <div id="deck-card-search-results" class="live-search-dropdown hidden"></div>
+              </div>
               <button onclick="openScryfallModal('deck')" class="h-8 px-2.5 rounded-[4px] btn-acc mono-num text-[11px] font-semibold shrink-0 cursor-pointer">
                 + Scryfall
               </button>
@@ -474,7 +495,7 @@
         </div>
 
         <!-- Pestañas Inventario | Lista de Deseados -->
-        <div class="bg-surf border border-ui rounded-[6px] overflow-hidden">
+        <div class="bg-surf border border-ui rounded-[6px] overflow-visible">
           <div class="px-3 py-2 bg-main border-b border-ui flex flex-wrap items-center justify-between gap-2">
             <div class="flex items-center gap-1 bg-surf p-0.5 rounded-[4px] border border-ui">
               <button onclick="setCollectionTab('inventory')" data-coltab="inventory" class="coltab-btn px-3 py-1 rounded-[3px] mono-num text-[11px] font-semibold cursor-pointer">Inventario</button>
@@ -502,7 +523,17 @@
               <!-- Barra rápida para añadir cartas del catálogo o desde Scryfall -->
               <div class="pt-2 border-t border-ui flex flex-wrap items-center gap-2">
                 <span class="mono-num text-[10px] font-bold uppercase text-mut">Añadir a colección:</span>
-                <select id="inv-add-card-select" class="h-7 px-2 rounded-[4px] bg-surf border border-ui text-xs text-main flex-1 min-w-[180px] focus:outline-none"></select>
+                <div class="live-search-wrap relative flex-1 min-w-[200px]">
+                  <input
+                    id="inv-card-search-input"
+                    type="text"
+                    autocomplete="off"
+                    placeholder="Buscar carta para añadir a colección..."
+                    class="w-full h-7 px-2.5 rounded-[4px] bg-surf border border-ui focus:border-[var(--accent)] focus:outline-none text-xs text-main"
+                  />
+                  <input id="inv-selected-card-key" type="hidden" value="" />
+                  <div id="inv-card-search-results" class="live-search-dropdown hidden"></div>
+                </div>
                 <div class="flex items-center gap-1">
                   <label for="inv-add-qty" class="mono-num text-[10px] text-mut">Cant.</label>
                   <input id="inv-add-qty" type="number" min="1" max="99" value="1" class="w-14 h-7 px-2 rounded-[4px] bg-surf border border-ui mono-num text-xs text-main text-center focus:outline-none focus:border-[var(--accent)]" />
