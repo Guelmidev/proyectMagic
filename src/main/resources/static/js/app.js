@@ -79,13 +79,21 @@ let inventoryData = {
   items: [],
   kpis: {
     totalValue: 0,
+    totalCost: 0,
+    totalProfitLoss: 0,
+    totalProfitLossPct: 0,
     totalCards: 0,
     uniqueCards: 0,
     topCardName: '—',
     topCardValue: 0,
     wishlistCount: 0
   },
-  history: []
+  history: [],
+  analytics: {
+    byColor: [],
+    byRarity: [],
+    bySet: []
+  }
 };
 
 let ordersList = [];
@@ -128,6 +136,18 @@ function escapeHtml(str) {
 
 function formatEur(val) {
   return '€' + Number(val || 0).toFixed(2).replace('.', ',');
+}
+
+function formatSignedEur(val) {
+  const n = Number(val || 0);
+  const sign = n >= 0 ? '+' : '-';
+  return `${sign}${formatEur(Math.abs(n))}`;
+}
+
+function formatSignedPct(val) {
+  const n = Number(val || 0);
+  const sign = n >= 0 ? '+' : '-';
+  return `${sign}${Math.abs(n).toFixed(1)}%`;
 }
 
 function formatCountEs(val) {
@@ -1158,7 +1178,7 @@ async function quickAddCardToInventory(cardIdOrKey, conditionGrade = 'NM') {
   try {
     const { id: cardId, card } = await ensurePersistedCard(cardIdOrKey);
     const cond = conditionGrade || card?.conditionGrade || 'NM';
-    inventoryData = await Api.inventory.add(cardId, 1, cond);
+    inventoryData = normalizeInventoryResponse(await Api.inventory.add(cardId, 1, cond));
     renderInventoryModule();
     if (decks.length) await loadDecks();
     showToast(`Añadida 1x ${card?.name || 'carta'} (${cond}) a Mi Colección.`);
@@ -1302,7 +1322,9 @@ async function importScryfallCard(idx, targetAction = 'catalog') {
     } else if (targetAction === 'inventory') {
       const cond = document.getElementById('inv-add-cond')?.value || 'NM';
       const qty = Math.max(1, parseInt(document.getElementById('inv-add-qty')?.value, 10) || 1);
-      inventoryData = await Api.inventory.add(saved.id, qty, cond);
+      const rawPrice = document.getElementById('inv-add-price')?.value?.trim() || '';
+      const unitPrice = rawPrice !== '' && !Number.isNaN(Number(rawPrice)) && Number(rawPrice) >= 0 ? Number(rawPrice) : null;
+      inventoryData = normalizeInventoryResponse(await Api.inventory.add(saved.id, qty, cond, unitPrice));
       renderInventoryModule();
       showToast(`Importada y añadida a Mi Colección: ${saved.name}`);
       closeScryfallModal();
@@ -1921,7 +1943,7 @@ async function submitImportDeckList() {
       }
       await Promise.all([loadDecks(), loadAllCatalogCards()]);
 
-      const importedCount = res?.importedCount ?? res?.addedCount ?? res?.imported ?? 0;
+      const importedCount = res?.importedRows ?? res?.importedCount ?? res?.addedCount ?? res?.imported ?? 0;
       const notFound = Array.isArray(res?.notFound) ? res.notFound
         : (Array.isArray(res?.unmatched) ? res.unmatched
         : (Array.isArray(res?.missingCards) ? res.missingCards : []));
@@ -2319,16 +2341,33 @@ async function updateTradeStatus(proposalId, status) {
 // ============================================================================
 // 8. MÓDULO 4 — MI COLECCIÓN (KPIS + GRÁFICO + INVENTARIO + PEDIDOS)
 // ============================================================================
+function normalizeInventoryResponse(data) {
+  return {
+    items: Array.isArray(data?.items) ? data.items : [],
+    kpis: data?.kpis || {
+      totalValue: 0,
+      totalCost: 0,
+      totalProfitLoss: 0,
+      totalProfitLossPct: 0,
+      totalCards: 0,
+      uniqueCards: 0,
+      topCardName: '—',
+      topCardValue: 0,
+      wishlistCount: 0
+    },
+    history: Array.isArray(data?.history) ? data.history : [],
+    analytics: {
+      byColor: Array.isArray(data?.analytics?.byColor) ? data.analytics.byColor : [],
+      byRarity: Array.isArray(data?.analytics?.byRarity) ? data.analytics.byRarity : [],
+      bySet: Array.isArray(data?.analytics?.bySet) ? data.analytics.bySet : []
+    }
+  };
+}
+
 async function loadInventory() {
   try {
     const data = await Api.inventory.get();
-    inventoryData = {
-      items: Array.isArray(data?.items) ? data.items : [],
-      kpis: data?.kpis || {
-        totalValue: 0, totalCards: 0, uniqueCards: 0, topCardName: '—', topCardValue: 0, wishlistCount: 0
-      },
-      history: Array.isArray(data?.history) ? data.history : []
-    };
+    inventoryData = normalizeInventoryResponse(data);
   } catch (e) {
     console.error('Error cargando inventario:', e);
   }
@@ -2337,16 +2376,34 @@ async function loadInventory() {
 
 function renderInventoryModule() {
   updatePortfolioKpis();
+  renderPortfolioAnalytics();
   renderInventoryTable();
   if (activeModule === 'coleccion') renderPortfolioChart();
 }
 
 function updatePortfolioKpis() {
   const k = inventoryData.kpis || {};
-  document.getElementById('sidebar-portfolio-val').textContent = formatEur(k.totalValue);
+  const totalVal = Number(k.totalValue ?? 0);
+  const totalCost = k.totalCost != null ? Number(k.totalCost) : totalVal;
+  const totalPnl = k.totalProfitLoss != null ? Number(k.totalProfitLoss) : (totalVal - totalCost);
+  const pnlPct = k.totalProfitLossPct != null
+    ? Number(k.totalProfitLossPct)
+    : (k.profitLossPct != null
+      ? Number(k.profitLossPct)
+      : (totalCost > 0 ? (totalPnl / totalCost) * 100 : 0));
+
+  document.getElementById('sidebar-portfolio-val').textContent = formatEur(totalVal);
   const mobVal = document.getElementById('mobile-portfolio-val');
-  if (mobVal) mobVal.textContent = formatEur(k.totalValue);
-  document.getElementById('kpi-total-val').textContent = formatEur(k.totalValue);
+  if (mobVal) mobVal.textContent = formatEur(totalVal);
+  document.getElementById('kpi-total-val').textContent = formatEur(totalVal);
+
+  const pnlEl = document.getElementById('kpi-pnl-summary');
+  if (pnlEl) {
+    pnlEl.textContent = `Coste ${formatEur(totalCost)} · ${formatSignedEur(totalPnl)} (${formatSignedPct(pnlPct)})`;
+    pnlEl.style.color = totalPnl >= 0 ? 'var(--pos)' : 'var(--neg)';
+    pnlEl.title = pnlEl.textContent;
+  }
+
   document.getElementById('kpi-total-cards').textContent = String(k.totalCards ?? 0);
   document.getElementById('kpi-unique-cards').textContent = `${k.uniqueCards ?? 0} únicas`;
   document.getElementById('kpi-top-card').textContent = k.topCardName || '—';
@@ -2354,6 +2411,92 @@ function updatePortfolioKpis() {
   document.getElementById('kpi-wish-count').textContent = String(k.wishlistCount ?? 0);
   const tabWish = document.getElementById('coltab-wish-count');
   if (tabWish) tabWish.textContent = String(k.wishlistCount ?? 0);
+}
+
+function normalizeAnalyticsBucket(b) {
+  const key = String(b?.key ?? b?.code ?? b?.label ?? '').trim();
+  const label = String(b?.label ?? b?.name ?? key).trim();
+  const value = Number(b?.value ?? b?.totalValue ?? b?.amount ?? 0);
+  const pct = Number(b?.percent ?? b?.percentage ?? b?.pct ?? b?.sharePct ?? 0);
+  return { key, label, value, pct };
+}
+
+function renderPortfolioAnalytics() {
+  const analytics = inventoryData.analytics || {};
+  const colorEl = document.getElementById('analytics-by-color');
+  const rarityEl = document.getElementById('analytics-by-rarity');
+  const setEl = document.getElementById('analytics-by-set');
+  if (!colorEl && !rarityEl && !setEl) return;
+
+  const colorLabels = {
+    W: 'Blanco',
+    U: 'Azul',
+    B: 'Negro',
+    R: 'Rojo',
+    G: 'Verde',
+    C: 'Incoloro'
+  };
+
+  const renderBarRow = (leftHtml, value, pct) => {
+    const safePct = Math.max(0, Math.min(100, Number(pct || 0)));
+    const barW = safePct > 0 ? Math.max(2, safePct) : 0;
+    return `
+      <div class="space-y-1">
+        <div class="flex items-center justify-between gap-2 text-[11px]">
+          <div class="flex items-center gap-1.5 min-w-0">${leftHtml}</div>
+          <div class="mono-num text-[10px] shrink-0 flex items-center gap-1.5">
+            <span class="font-semibold text-main">${formatEur(value)}</span>
+            <span class="text-mut w-9 text-right">${safePct.toFixed(1)}%</span>
+          </div>
+        </div>
+        <div class="h-1.5 w-full bg-alt rounded-[2px] overflow-hidden">
+          <div class="h-full rounded-[2px]" style="width:${barW}%;background-color:var(--accent);"></div>
+        </div>
+      </div>
+    `;
+  };
+
+  if (colorEl) {
+    const colorBuckets = (Array.isArray(analytics.byColor) ? analytics.byColor : []).map(normalizeAnalyticsBucket);
+    colorEl.innerHTML = colorBuckets.length
+      ? colorBuckets.map(b => {
+          const code = b.key.toUpperCase();
+          const pip = ['W', 'U', 'B', 'R', 'G', 'C'].includes(code) ? code : 'C';
+          const label = b.label && b.label.toUpperCase() !== pip ? b.label : (colorLabels[pip] || b.label || pip);
+          return renderBarRow(
+            `<span class="mana-pip mana-${pip}">${escapeHtml(pip)}</span><span class="text-main font-medium truncate">${escapeHtml(label)}</span>`,
+            b.value,
+            b.pct
+          );
+        }).join('')
+      : `<div class="py-4 text-center mono-num text-[11px] text-mut">Sin datos de color</div>`;
+  }
+
+  if (rarityEl) {
+    const rarityBuckets = (Array.isArray(analytics.byRarity) ? analytics.byRarity : []).map(normalizeAnalyticsBucket);
+    rarityEl.innerHTML = rarityBuckets.length
+      ? rarityBuckets.map(b => renderBarRow(
+          `<span class="text-main font-medium truncate">${escapeHtml(b.label || b.key || '—')}</span>`,
+          b.value,
+          b.pct
+        )).join('')
+      : `<div class="py-4 text-center mono-num text-[11px] text-mut">Sin datos de rareza</div>`;
+  }
+
+  if (setEl) {
+    const setBuckets = (Array.isArray(analytics.bySet) ? analytics.bySet : []).map(normalizeAnalyticsBucket);
+    setEl.innerHTML = setBuckets.length
+      ? setBuckets.map(b => {
+          const rawCode = (b.key || b.label || 'MTG').toUpperCase();
+          const badge = rawCode.startsWith('[') ? rawCode : `[${rawCode}]`;
+          return renderBarRow(
+            `<span class="mono-num text-[10px] font-bold text-acc shrink-0">${escapeHtml(badge)}</span>`,
+            b.value,
+            b.pct
+          );
+        }).join('')
+      : `<div class="py-4 text-center mono-num text-[11px] text-mut">Sin ediciones registradas</div>`;
+  }
 }
 
 function setCollectionTab(tab, shouldScroll = false) {
@@ -2458,6 +2601,11 @@ async function addCardToInventory() {
   const qtyInput = document.getElementById('inv-add-qty');
   const qty = Math.max(1, parseInt(qtyInput.value, 10) || 1);
   const cond = document.getElementById('inv-add-cond').value || 'NM';
+  const priceInput = document.getElementById('inv-add-price');
+  const rawPrice = priceInput ? priceInput.value.trim() : '';
+  const unitPrice = rawPrice !== '' && !Number.isNaN(Number(rawPrice)) && Number(rawPrice) >= 0
+    ? Number(rawPrice)
+    : null;
 
   if (!selectedKey) {
     showToast('Busca y selecciona una carta primero.');
@@ -2467,11 +2615,13 @@ async function addCardToInventory() {
 
   try {
     const { id: cardId, card } = await ensurePersistedCard(selectedKey);
-    inventoryData = await Api.inventory.add(cardId, qty, cond);
+    const updated = await Api.inventory.add(cardId, qty, cond, unitPrice);
+    inventoryData = normalizeInventoryResponse(updated);
     invSelectedCardKey = '';
     if (hiddenEl) hiddenEl.value = '';
     if (searchInput) searchInput.value = '';
     qtyInput.value = 1;
+    if (priceInput) priceInput.value = '';
     renderInventoryModule();
     if (decks.length) await loadDecks();
     showToast(`Añadidas ${qty}x ${card?.name || 'cartas'} (${cond}) a Mi Colección.`);
@@ -2488,10 +2638,10 @@ async function stepInventoryQty(itemId, nextQty, cardName = '') {
         renderInventoryTable();
         return;
       }
-      inventoryData = await Api.inventory.remove(itemId);
+      inventoryData = normalizeInventoryResponse(await Api.inventory.remove(itemId));
       showToast('Carta eliminada de Mi Colección.');
     } else {
-      inventoryData = await Api.inventory.updateQty(itemId, Math.min(999, nextQty));
+      inventoryData = normalizeInventoryResponse(await Api.inventory.updateQty(itemId, Math.min(999, nextQty)));
     }
     renderInventoryModule();
     if (decks.length) await loadDecks();
@@ -2508,6 +2658,19 @@ function setInventoryQty(itemId, rawVal, cardName = '') {
 function setInventoryViewMode(mode) {
   inventoryViewMode = mode === 'table' ? 'table' : 'grid';
   renderInventoryTable();
+}
+
+function computeInventoryItemMetrics(i) {
+  const qty = Number(i?.quantity || 0);
+  const marketPrice = Number(i?.marketPrice ?? i?.currentPrice ?? i?.unitPrice ?? 0);
+  const costPrice = Number(i?.unitPrice ?? i?.costBasis ?? marketPrice);
+  const marketTotal = i?.marketTotal != null ? Number(i.marketTotal) : (qty * marketPrice);
+  const costTotal = i?.costTotal != null ? Number(i.costTotal) : (qty * costPrice);
+  const profitLoss = i?.profitLoss != null ? Number(i.profitLoss) : (marketTotal - costTotal);
+  const profitLossPct = i?.profitLossPct != null
+    ? Number(i.profitLossPct)
+    : (costTotal > 0 ? (profitLoss / costTotal) * 100 : 0);
+  return { qty, marketPrice, costPrice, marketTotal, costTotal, profitLoss, profitLossPct };
 }
 
 function renderInventoryTable() {
@@ -2539,8 +2702,10 @@ function renderInventoryTable() {
     return true;
   }).sort((a, b) => {
     const dir = invSort.dir === 'asc' ? 1 : -1;
-    const va = invSort.key === 'total' ? Number(a.quantity) * Number(a.unitPrice) : a[invSort.key];
-    const vb = invSort.key === 'total' ? Number(b.quantity) * Number(b.unitPrice) : b[invSort.key];
+    const ma = computeInventoryItemMetrics(a);
+    const mb = computeInventoryItemMetrics(b);
+    const va = invSort.key === 'total' ? ma.marketTotal : (invSort.key === 'unitPrice' ? ma.marketPrice : a[invSort.key]);
+    const vb = invSort.key === 'total' ? mb.marketTotal : (invSort.key === 'unitPrice' ? mb.marketPrice : b[invSort.key]);
     if (typeof va === 'number' && typeof vb === 'number') return (va - vb) * dir;
     return String(va ?? '').localeCompare(String(vb ?? '')) * dir;
   });
@@ -2548,13 +2713,16 @@ function renderInventoryTable() {
   const gridBody = document.getElementById('inventory-grid-body');
   if (gridBody) {
     gridBody.innerHTML = rows.length ? rows.map(i => {
-      const qty = Number(i.quantity || 0);
-      const unit = Number(i.unitPrice || 0);
-      const total = qty * unit;
+      const m = computeInventoryItemMetrics(i);
+      const hasPnl = Math.abs(m.profitLoss) >= 0.01;
+      const pnlColor = m.profitLoss >= 0 ? 'var(--pos)' : 'var(--neg)';
+      const line2Left = hasPnl
+        ? `<span class="mono-num text-[10px] font-semibold truncate" style="color:${pnlColor}" title="Coste ${escapeHtml(formatEur(m.costTotal))} · ${escapeHtml(formatSignedPct(m.profitLossPct))}">${formatSignedEur(m.profitLoss)}</span>`
+        : `<span class="mono-num text-[10px] text-mut truncate">${formatEur(m.marketPrice)}/u</span>`;
       return `
         <article class="bg-surf border border-ui hover:border-[var(--accent)] rounded-[5px] overflow-hidden flex flex-col transition-colors">
           <div class="px-2 py-1 bg-surf border-b border-ui flex items-center justify-between gap-1 mono-num text-[10px]">
-            <span class="font-bold text-acc truncate">${qty}x [${escapeHtml(i.setCode || 'MTG')}]</span>
+            <span class="font-bold text-acc truncate">${m.qty}x [${escapeHtml(i.setCode || 'MTG')}]</span>
             <span class="px-1 rounded-[3px] solid-badge text-[9px] font-semibold text-mut shrink-0">${escapeHtml(i.conditionGrade || 'NM')}</span>
           </div>
           <div class="p-2 bg-main cursor-pointer" data-action="open-detail" data-card-id="${Number(i.cardId)}">
@@ -2563,13 +2731,13 @@ function renderInventoryTable() {
           <div class="px-2 py-1.5 bg-surf border-t border-ui flex-1 flex flex-col justify-between gap-1.5">
             <div class="flex items-center justify-between gap-1">
               <button data-action="open-detail" data-card-id="${Number(i.cardId)}" class="text-left text-[11px] font-semibold text-main hover:text-[var(--accent)] truncate cursor-pointer" title="${escapeHtml(i.name)}">${escapeHtml(i.name)}</button>
-              <span class="mono-num text-[11px] font-bold text-main shrink-0">${formatEur(total)}</span>
+              <span class="mono-num text-[11px] font-bold text-main shrink-0">${formatEur(m.marketTotal)}</span>
             </div>
             <div class="flex items-center justify-between gap-1 pt-1 border-t border-ui">
-              <span class="mono-num text-[10px] text-mut truncate">${formatEur(unit)}/u</span>
+              ${line2Left}
               <div class="inline-flex items-center gap-1 shrink-0">
-                <button data-action="inv-step" data-item-id="${Number(i.id)}" data-next-qty="${qty - 1}" data-card-name="${escapeHtml(i.name)}" title="Restar 1" class="w-5 h-5 rounded-[3px] bg-main border border-ui hover:border-[var(--accent)] mono-num text-[11px] leading-none cursor-pointer">−</button>
-                <button data-action="inv-step" data-item-id="${Number(i.id)}" data-next-qty="${qty + 1}" data-card-name="${escapeHtml(i.name)}" title="Sumar 1" class="w-5 h-5 rounded-[3px] bg-main border border-ui hover:border-[var(--accent)] mono-num text-[11px] leading-none cursor-pointer">+</button>
+                <button data-action="inv-step" data-item-id="${Number(i.id)}" data-next-qty="${m.qty - 1}" data-card-name="${escapeHtml(i.name)}" title="Restar 1" class="w-5 h-5 rounded-[3px] bg-main border border-ui hover:border-[var(--accent)] mono-num text-[11px] leading-none cursor-pointer">−</button>
+                <button data-action="inv-step" data-item-id="${Number(i.id)}" data-next-qty="${m.qty + 1}" data-card-name="${escapeHtml(i.name)}" title="Sumar 1" class="w-5 h-5 rounded-[3px] bg-main border border-ui hover:border-[var(--accent)] mono-num text-[11px] leading-none cursor-pointer">+</button>
                 <button data-action="inv-step" data-item-id="${Number(i.id)}" data-next-qty="0" data-card-name="${escapeHtml(i.name)}" title="Quitar de colección" class="w-5 h-5 rounded-[3px] bg-main border border-ui hover:border-[var(--neg)] mono-num text-[11px] leading-none text-mut hover:text-[var(--neg)] cursor-pointer">×</button>
               </div>
             </div>
@@ -2582,31 +2750,144 @@ function renderInventoryTable() {
   const tbody = document.getElementById('inventory-table-body');
   if (!tbody) return;
 
-  tbody.innerHTML = rows.length ? rows.map(i => `
-    <tr class="hover:bg-[var(--surface-2)]/50">
-      <td class="py-2 px-3.5">
-        <div class="inline-flex items-center gap-1">
-          <button data-action="inv-step" data-item-id="${Number(i.id)}" data-next-qty="${Number(i.quantity) - 1}" data-card-name="${escapeHtml(i.name)}" class="w-5 h-5 rounded-[3px] bg-main border border-ui hover:border-[var(--accent)] mono-num text-xs leading-none cursor-pointer">−</button>
-          <input type="number" min="0" max="999" value="${Number(i.quantity)}" data-change-action="inv-set" data-item-id="${Number(i.id)}" data-card-name="${escapeHtml(i.name)}" class="w-11 h-6 px-1 rounded-[3px] bg-surf border border-ui focus:border-[var(--accent)] focus:outline-none mono-num text-xs font-bold text-main text-center" />
-          <button data-action="inv-step" data-item-id="${Number(i.id)}" data-next-qty="${Number(i.quantity) + 1}" data-card-name="${escapeHtml(i.name)}" class="w-5 h-5 rounded-[3px] bg-main border border-ui hover:border-[var(--accent)] mono-num text-xs leading-none cursor-pointer">+</button>
-        </div>
-      </td>
-      <td class="py-2 px-3">
-        <div class="flex items-center gap-2.5">
-          <div class="mtg-thumb-frame cursor-pointer" data-action="open-detail" data-card-id="${Number(i.cardId)}">${buildCardImageHtml(i, 'small')}</div>
-          <button data-action="open-detail" data-card-id="${Number(i.cardId)}" class="text-xs font-semibold text-main hover:text-[var(--accent)] text-left cursor-pointer">${escapeHtml(i.name)}</button>
-        </div>
-      </td>
-      <td class="py-2 px-3 mono-num text-xs text-mut">[${escapeHtml(i.setCode)}]</td>
-      <td class="py-2 px-3 mono-num text-xs text-mut">${escapeHtml(i.rarity || '—')}</td>
-      <td class="py-2 px-3 mono-num text-xs text-main">${escapeHtml(i.conditionGrade || 'NM')}</td>
-      <td class="py-2 px-3 mono-num text-xs text-right text-mut">${formatEur(i.unitPrice)}</td>
-      <td class="py-2 px-3.5 mono-num text-xs text-right font-bold text-main">${formatEur(Number(i.quantity) * Number(i.unitPrice))}</td>
-      <td class="py-2 px-3 text-right">
-        <button data-action="inv-step" data-item-id="${Number(i.id)}" data-next-qty="0" data-card-name="${escapeHtml(i.name)}" class="mono-num text-[11px] text-mut hover:text-[var(--neg)] cursor-pointer">Quitar</button>
-      </td>
-    </tr>
-  `).join('') : `<tr><td colspan="8" class="py-6 text-center text-xs text-mut">No hay cartas en tu colección con ese filtro.</td></tr>`;
+  tbody.innerHTML = rows.length ? rows.map(i => {
+    const m = computeInventoryItemMetrics(i);
+    const hasPnl = Math.abs(m.profitLoss) >= 0.01;
+    const pnlColor = m.profitLoss >= 0 ? 'var(--pos)' : 'var(--neg)';
+    return `
+      <tr class="hover:bg-[var(--surface-2)]/50">
+        <td class="py-2 px-3.5">
+          <div class="inline-flex items-center gap-1">
+            <button data-action="inv-step" data-item-id="${Number(i.id)}" data-next-qty="${m.qty - 1}" data-card-name="${escapeHtml(i.name)}" class="w-5 h-5 rounded-[3px] bg-main border border-ui hover:border-[var(--accent)] mono-num text-xs leading-none cursor-pointer">−</button>
+            <input type="number" min="0" max="999" value="${m.qty}" data-change-action="inv-set" data-item-id="${Number(i.id)}" data-card-name="${escapeHtml(i.name)}" class="w-11 h-6 px-1 rounded-[3px] bg-surf border border-ui focus:border-[var(--accent)] focus:outline-none mono-num text-xs font-bold text-main text-center" />
+            <button data-action="inv-step" data-item-id="${Number(i.id)}" data-next-qty="${m.qty + 1}" data-card-name="${escapeHtml(i.name)}" class="w-5 h-5 rounded-[3px] bg-main border border-ui hover:border-[var(--accent)] mono-num text-xs leading-none cursor-pointer">+</button>
+          </div>
+        </td>
+        <td class="py-2 px-3">
+          <div class="flex items-center gap-2.5">
+            <div class="mtg-thumb-frame cursor-pointer" data-action="open-detail" data-card-id="${Number(i.cardId)}">${buildCardImageHtml(i, 'small')}</div>
+            <button data-action="open-detail" data-card-id="${Number(i.cardId)}" class="text-xs font-semibold text-main hover:text-[var(--accent)] text-left cursor-pointer">${escapeHtml(i.name)}</button>
+          </div>
+        </td>
+        <td class="py-2 px-3 mono-num text-xs text-mut">[${escapeHtml(i.setCode)}]</td>
+        <td class="py-2 px-3 mono-num text-xs text-mut">${escapeHtml(i.rarity || '—')}</td>
+        <td class="py-2 px-3 mono-num text-xs text-main">${escapeHtml(i.conditionGrade || 'NM')}</td>
+        <td class="py-2 px-3 mono-num text-xs text-right text-mut" title="Coste unitario: ${escapeHtml(formatEur(m.costPrice))}">${formatEur(m.marketPrice)}</td>
+        <td class="py-2 px-3.5 mono-num text-xs text-right">
+          <div class="font-bold text-main">${formatEur(m.marketTotal)}</div>
+          ${hasPnl ? `<div class="text-[10px] font-semibold" style="color:${pnlColor}">${formatSignedEur(m.profitLoss)} (${formatSignedPct(m.profitLossPct)})</div>` : ''}
+        </td>
+        <td class="py-2 px-3 text-right">
+          <button data-action="inv-step" data-item-id="${Number(i.id)}" data-next-qty="0" data-card-name="${escapeHtml(i.name)}" class="mono-num text-[11px] text-mut hover:text-[var(--neg)] cursor-pointer">Quitar</button>
+        </td>
+      </tr>
+    `;
+  }).join('') : `<tr><td colspan="8" class="py-6 text-center text-xs text-mut">No hay cartas en tu colección con ese filtro.</td></tr>`;
+}
+
+// --- Exportar / Importar Colección CSV ---
+async function exportInventoryCsv(btn) {
+  await withButtonLock(btn, 'Exportando...', async () => {
+    try {
+      const csvText = await Api.inventory.exportCsv();
+      const blob = new Blob([csvText], { type: 'text/csv;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'canje-mtg-coleccion.csv';
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      showToast('Colección exportada como canje-mtg-coleccion.csv.');
+    } catch (err) {
+      showToast(err.message || 'No se pudo exportar la colección CSV.');
+    }
+  });
+}
+
+function openImportCsvModal() {
+  const fileInput = document.getElementById('import-csv-file');
+  const ta = document.getElementById('import-csv-textarea');
+  const resBox = document.getElementById('import-csv-result');
+  if (fileInput) fileInput.value = '';
+  if (ta) ta.value = '';
+  if (resBox) {
+    resBox.classList.add('hidden');
+    resBox.innerHTML = '';
+  }
+  const modal = document.getElementById('import-csv-modal');
+  if (modal) {
+    modal.classList.remove('hidden');
+    modal.classList.add('flex');
+  }
+  if (ta) ta.focus();
+}
+
+function closeImportCsvModal() {
+  const modal = document.getElementById('import-csv-modal');
+  if (modal) {
+    modal.classList.add('hidden');
+    modal.classList.remove('flex');
+  }
+}
+
+function handleImportCsvFileChange(inputEl) {
+  const file = inputEl?.files?.[0];
+  if (!file) return;
+  const ta = document.getElementById('import-csv-textarea');
+  const reader = new FileReader();
+  reader.onload = (ev) => {
+    if (ta) ta.value = String(ev.target?.result || '');
+  };
+  reader.onerror = () => {
+    showToast('No se pudo leer el archivo CSV seleccionado.');
+  };
+  reader.readAsText(file, 'utf-8');
+}
+
+async function submitImportCsv() {
+  const ta = document.getElementById('import-csv-textarea');
+  const resBox = document.getElementById('import-csv-result');
+  const csv = (ta?.value || '').trim();
+  if (!csv) {
+    showToast('Selecciona un archivo o pega contenido CSV para importar.');
+    return;
+  }
+
+  const btn = document.getElementById('import-csv-submit-btn');
+  await withButtonLock(btn, 'Importando...', async () => {
+    try {
+      const res = await Api.inventory.importCsv(csv);
+      if (res && res.inventory) {
+        inventoryData = normalizeInventoryResponse(res.inventory);
+      } else if (res && Array.isArray(res.items)) {
+        inventoryData = normalizeInventoryResponse(res);
+      } else {
+        await loadInventory();
+      }
+      renderInventoryModule();
+      if (decks.length) await loadDecks();
+
+      const importedCount = res?.importedRows ?? res?.importedCount ?? res?.addedCount ?? res?.imported ?? 0;
+      const notFound = Array.isArray(res?.notFound) ? res.notFound
+        : (Array.isArray(res?.unmatched) ? res.unmatched
+        : (Array.isArray(res?.missingCards) ? res.missingCards : []));
+
+      closeImportCsvModal();
+      if (notFound.length) {
+        showToast(`Importadas ${importedCount} líneas CSV (${notFound.length} no encontradas: ${notFound.slice(0, 3).join(', ')}${notFound.length > 3 ? '...' : ''}).`);
+      } else {
+        showToast(`Importación CSV completada: ${importedCount} líneas añadidas a Mi Colección.`);
+      }
+    } catch (err) {
+      if (resBox) {
+        resBox.innerHTML = `<div style="color:var(--neg)">${escapeHtml(err.message || 'Error al importar el CSV.')}</div>`;
+        resBox.classList.remove('hidden');
+      }
+      showToast(err.message || 'No se pudo importar el CSV.');
+    }
+  });
 }
 
 // --- Gráfico SVG 1:1 controlado por ResizeObserver ---
@@ -3026,6 +3307,10 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   // Delegación global de clics (sin interpolación JS inline)
   document.addEventListener('click', (e) => {
+    if (e.target && e.target.id === 'import-csv-modal') {
+      closeImportCsvModal();
+      return;
+    }
     if (!e.target.closest('#portfolio-chart-wrap')) hideChartTooltip();
     if (!e.target.closest('.live-search-wrap')) closeAllLiveSearchDropdowns();
 
@@ -3078,6 +3363,14 @@ document.addEventListener('DOMContentLoaded', async () => {
       reshuffleCatalog();
     } else if (action === 'set-inv-view') {
       setInventoryViewMode(actionEl.dataset.iview || 'grid');
+    } else if (action === 'export-inv-csv') {
+      exportInventoryCsv(actionEl);
+    } else if (action === 'open-import-csv') {
+      openImportCsvModal();
+    } else if (action === 'close-import-csv') {
+      closeImportCsvModal();
+    } else if (action === 'submit-import-csv') {
+      submitImportCsv();
     } else if (action === 'toggle-wishlist') {
       toggleWishlist(Number(actionEl.dataset.cardId), actionEl.dataset.from || 'modal');
     } else if (action === 'open-scryfall-market') {
@@ -3118,6 +3411,8 @@ document.addEventListener('DOMContentLoaded', async () => {
       toggleTradeCard(el.dataset.side || 'my', Number(el.dataset.cardId));
     } else if (action === 'inv-set') {
       setInventoryQty(Number(el.dataset.itemId), el.value, el.dataset.cardName || '');
+    } else if (action === 'import-csv-file') {
+      handleImportCsvFileChange(el);
     }
   });
 
@@ -3179,6 +3474,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       const authModal = document.getElementById('auth-modal');
       const deckModal = document.getElementById('new-deck-modal');
       const importModal = document.getElementById('import-deck-modal');
+      const importCsvModal = document.getElementById('import-csv-modal');
       const detailModal = document.getElementById('card-detail-modal');
       const scryfallModal = document.getElementById('scryfall-modal');
       const drawer = document.getElementById('cart-drawer');
@@ -3186,6 +3482,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       if (!authModal.classList.contains('hidden')) closeAuthModal();
       else if (!deckModal.classList.contains('hidden')) closeNewDeckModal();
       else if (importModal && !importModal.classList.contains('hidden')) closeImportDeckModal();
+      else if (importCsvModal && !importCsvModal.classList.contains('hidden')) closeImportCsvModal();
       else if (!detailModal.classList.contains('hidden')) closeCardDetailModal();
       else if (!scryfallModal.classList.contains('hidden')) closeScryfallModal();
       else if (!drawer.classList.contains('hidden')) openCartDrawer(false);

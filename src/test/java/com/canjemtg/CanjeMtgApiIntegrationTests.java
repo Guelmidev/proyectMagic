@@ -18,6 +18,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -457,6 +458,152 @@ class CanjeMtgApiIntegrationTests {
                 .andExpect(jsonPath("$.kpis.totalCards", greaterThan(0)))
                 .andExpect(jsonPath("$.kpis.totalValue", greaterThan(0.0)))
                 .andExpect(jsonPath("$.history", hasSize(greaterThanOrEqualTo(1))));
+    }
+
+    @Test
+    void inventoryReturnsRealProfitLossAndPortfolioAnalytics() throws Exception {
+        String token = registerFreshUser("inv_pnl");
+        Card ring = findSeededCard("ring");
+        Card fow = findSeededCard("fow");
+
+        mockMvc.perform(post("/api/inventory")
+                        .header("X-Auth-Token", token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "cardId": %d,
+                                  "quantity": 1,
+                                  "conditionGrade": "NM",
+                                  "unitPrice": 70.00
+                                }
+                                """.formatted(ring.getId())))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(post("/api/inventory")
+                        .header("X-Auth-Token", token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "cardId": %d,
+                                  "quantity": 2,
+                                  "conditionGrade": "EX",
+                                  "unitPrice": 75.00
+                                }
+                                """.formatted(fow.getId())))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items", hasSize(2)))
+                .andExpect(jsonPath("$.items[0].unitPrice", is(70.0)))
+                .andExpect(jsonPath("$.items[0].marketPrice", is(89.5)))
+                .andExpect(jsonPath("$.items[0].profitLoss", is(19.5)))
+                .andExpect(jsonPath("$.items[0].profitLossPct", is(27.9)))
+                .andExpect(jsonPath("$.items[0].colors", hasItem("C")))
+                .andExpect(jsonPath("$.items[1].unitPrice", is(75.0)))
+                .andExpect(jsonPath("$.items[1].marketPrice", is(68.0)))
+                .andExpect(jsonPath("$.items[1].profitLoss", is(-14.0)))
+                .andExpect(jsonPath("$.items[1].profitLossPct", is(-9.3)))
+                .andExpect(jsonPath("$.items[1].colors", hasItem("U")))
+                .andExpect(jsonPath("$.kpis.totalValue", is(225.5)))
+                .andExpect(jsonPath("$.kpis.totalCost", is(220.0)))
+                .andExpect(jsonPath("$.kpis.totalProfitLoss", is(5.5)))
+                .andExpect(jsonPath("$.kpis.totalProfitLossPct", is(2.5)))
+                .andExpect(jsonPath("$.analytics.byColor", hasSize(2)))
+                .andExpect(jsonPath("$.analytics.byColor[0].label", is("U")))
+                .andExpect(jsonPath("$.analytics.byColor[1].label", is("C")))
+                .andExpect(jsonPath("$.analytics.byRarity", hasSize(1)))
+                .andExpect(jsonPath("$.analytics.byRarity[0].label", is("Mítica")))
+                .andExpect(jsonPath("$.analytics.bySet", hasSize(2)))
+                .andExpect(jsonPath("$.analytics.bySet[0].label", is("DMR")));
+    }
+
+    @Test
+    void exportInventoryCsvReturnsValidCsvWithHeaderAndRows() throws Exception {
+        String token = registerFreshUser("inv_csv_exp");
+        Card sheoldred = findSeededCard("sheoldred");
+        Card ring = findSeededCard("ring");
+
+        mockMvc.perform(post("/api/inventory")
+                        .header("X-Auth-Token", token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "cardId": %d,
+                                  "quantity": 1,
+                                  "conditionGrade": "NM",
+                                  "unitPrice": 55.00
+                                }
+                                """.formatted(sheoldred.getId())))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(post("/api/inventory")
+                        .header("X-Auth-Token", token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "cardId": %d,
+                                  "quantity": 2,
+                                  "conditionGrade": "EX",
+                                  "unitPrice": 78.50
+                                }
+                                """.formatted(ring.getId())))
+                .andExpect(status().isOk());
+
+        MvcResult result = mockMvc.perform(get("/api/inventory/export.csv")
+                        .header("X-Auth-Token", token))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Content-Type", containsString("text/csv")))
+                .andExpect(header().string("Content-Disposition", containsString("canje-mtg-coleccion.csv")))
+                .andReturn();
+
+        String csv = result.getResponse().getContentAsString(StandardCharsets.UTF_8);
+        assertTrue(csv.startsWith("name,set_code,quantity,condition,unit_price\n"));
+        assertTrue(csv.contains("\"Sheoldred, the Apocalypse\",DMU,1,NM,55.00\n"));
+        assertTrue(csv.contains("The One Ring,LTR,2,EX,78.50\n"));
+    }
+
+    @Test
+    void importInventoryCsvParsesQuotedNamesMergesQuantitiesAndUpdatesPnl() throws Exception {
+        String token = registerFreshUser("inv_csv_imp");
+
+        String firstCsv = "name,set_code,quantity,condition,unit_price\n"
+                + "\"Sheoldred, the Apocalypse\",DMU,1,NM,50.00\n"
+                + "The One Ring,LTR,1,NM,80.00\n";
+
+        mockMvc.perform(post("/api/inventory/import-csv")
+                        .header("X-Auth-Token", token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "csv": "%s"
+                                }
+                                """.formatted(firstCsv.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n"))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.importedRows", is(2)))
+                .andExpect(jsonPath("$.skippedRows", is(0)))
+                .andExpect(jsonPath("$.notFound", empty()))
+                .andExpect(jsonPath("$.inventory.items", hasSize(2)));
+
+        String secondCsv = "\"Sheoldred, the Apocalypse\",DMU,1,NM,60.00\n";
+
+        mockMvc.perform(post("/api/inventory/import-csv")
+                        .header("X-Auth-Token", token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "csv": "%s"
+                                }
+                                """.formatted(secondCsv.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n"))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.importedRows", is(1)))
+                .andExpect(jsonPath("$.skippedRows", is(0)))
+                .andExpect(jsonPath("$.inventory.items", hasSize(2)))
+                .andExpect(jsonPath("$.inventory.items[0].name", is("Sheoldred, the Apocalypse")))
+                .andExpect(jsonPath("$.inventory.items[0].quantity", is(2)))
+                .andExpect(jsonPath("$.inventory.items[0].unitPrice", is(55.0)))
+                .andExpect(jsonPath("$.inventory.items[0].marketPrice", is(64.5)))
+                .andExpect(jsonPath("$.inventory.items[0].profitLoss", is(19.0)))
+                .andExpect(jsonPath("$.inventory.kpis.totalCost", is(190.0)))
+                .andExpect(jsonPath("$.inventory.kpis.totalValue", is(218.5)))
+                .andExpect(jsonPath("$.inventory.kpis.totalProfitLoss", is(28.5)));
     }
 
     @Test

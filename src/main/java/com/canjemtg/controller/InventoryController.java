@@ -2,13 +2,18 @@ package com.canjemtg.controller;
 
 import com.canjemtg.dto.CardDtos.CardDto;
 import com.canjemtg.dto.InventoryDtos.AddInventoryRequest;
+import com.canjemtg.dto.InventoryDtos.CsvImportRequest;
+import com.canjemtg.dto.InventoryDtos.CsvImportResultDto;
 import com.canjemtg.dto.InventoryDtos.InventoryResponse;
 import com.canjemtg.dto.InventoryDtos.UpdateInventoryQtyRequest;
 import com.canjemtg.dto.InventoryDtos.WishlistToggleResponse;
 import com.canjemtg.service.InventoryService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
@@ -49,6 +54,25 @@ public class InventoryController {
             @PathVariable Long itemId,
             @RequestHeader(value = "X-Auth-Token", required = false) String token) {
         return inventoryService.deleteInventoryItem(itemId, token);
+    }
+
+    @GetMapping(value = "/api/inventory/export.csv", produces = "text/csv; charset=UTF-8")
+    @Operation(summary = "Exportar colección en formato CSV")
+    public ResponseEntity<String> exportInventoryCsv(
+            @RequestHeader(value = "X-Auth-Token", required = false) String token) {
+        String csv = inventoryService.exportInventoryCsv(token);
+        return ResponseEntity.ok()
+                .header(HttpHeaders.CONTENT_TYPE, "text/csv; charset=UTF-8")
+                .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"canje-mtg-coleccion.csv\"")
+                .body(csv);
+    }
+
+    @PostMapping("/api/inventory/import-csv")
+    @Operation(summary = "Importar cartas al inventario desde CSV")
+    public CsvImportResultDto importInventoryCsv(
+            @Valid @RequestBody CsvImportRequest request,
+            @RequestHeader(value = "X-Auth-Token", required = false) String token) {
+        return inventoryService.importInventoryCsv(request, token);
     }
 
     @GetMapping("/api/wishlist")

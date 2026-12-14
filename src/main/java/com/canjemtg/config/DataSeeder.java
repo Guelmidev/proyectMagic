@@ -262,18 +262,21 @@ public class DataSeeder implements CommandLineRunner {
 
     private BigDecimal seedInventory(AppUser owner, Map<String, Card> cards) {
         List<InventoryItem> items = List.of(
-                new InventoryItem(owner, cards.get("ring"), 1, "NM", new BigDecimal("89.50")),
-                new InventoryItem(owner, cards.get("fow"), 2, "EX", new BigDecimal("68.00")),
-                new InventoryItem(owner, cards.get("sheoldred"), 1, "NM", new BigDecimal("64.50")),
-                new InventoryItem(owner, cards.get("bow"), 2, "NM", new BigDecimal("38.40")),
-                new InventoryItem(owner, cards.get("sentinel"), 3, "NM", new BigDecimal("27.50")),
-                new InventoryItem(owner, cards.get("solring"), 4, "NM", new BigDecimal("1.90"))
+                new InventoryItem(owner, cards.get("ring"), 1, "NM", new BigDecimal("78.00")),
+                new InventoryItem(owner, cards.get("fow"), 2, "EX", new BigDecimal("71.00")),
+                new InventoryItem(owner, cards.get("sheoldred"), 1, "NM", new BigDecimal("55.00")),
+                new InventoryItem(owner, cards.get("bow"), 2, "NM", new BigDecimal("32.00")),
+                new InventoryItem(owner, cards.get("sentinel"), 3, "NM", new BigDecimal("24.00")),
+                new InventoryItem(owner, cards.get("solring"), 4, "NM", new BigDecimal("1.50"))
         );
         inventoryItemRepository.saveAll(items);
 
         BigDecimal total = BigDecimal.ZERO;
         for (InventoryItem item : items) {
-            total = total.add(item.getUnitPrice().multiply(BigDecimal.valueOf(item.getQuantity())));
+            BigDecimal market = item.getCard().getPriceEur() != null
+                    ? item.getCard().getPriceEur()
+                    : item.getUnitPrice();
+            total = total.add(market.multiply(BigDecimal.valueOf(item.getQuantity())));
         }
         return total.setScale(2, RoundingMode.HALF_UP);
     }

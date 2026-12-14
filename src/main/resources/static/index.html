@@ -480,7 +480,7 @@
           <div class="bg-surf border border-ui rounded-[6px] p-3.5">
             <div class="mono-num text-[10px] uppercase text-mut">Valor Total Cartera</div>
             <div id="kpi-total-val" class="mono-num text-lg font-bold text-main mt-1">€0,00</div>
-            <div class="mono-num text-[11px] mt-0.5" style="color: var(--pos);">Sincronizado en H2</div>
+            <div id="kpi-pnl-summary" class="mono-num text-[11px] mt-0.5 truncate" style="color: var(--pos);">Coste €0,00 · +€0,00 (+0.0%)</div>
           </div>
           <div class="bg-surf border border-ui rounded-[6px] p-3.5">
             <div class="mono-num text-[10px] uppercase text-mut">Cartas Totales</div>
@@ -514,6 +514,33 @@
           </div>
         </div>
 
+        <!-- Analítica de Cartera (Color WUBRG, Rareza, Top Ediciones) -->
+        <div id="portfolio-analytics-panel" class="analytics-grid">
+          <div class="bg-surf border border-ui rounded-[6px] p-3.5 space-y-2.5">
+            <div class="flex items-center justify-between border-b border-ui pb-2">
+              <h2 class="mono-num text-xs font-bold uppercase tracking-wider text-main">Por Color (WUBRG)</h2>
+              <span class="mono-num text-[10px] text-mut">Valor EUR</span>
+            </div>
+            <div id="analytics-by-color" class="space-y-2"></div>
+          </div>
+
+          <div class="bg-surf border border-ui rounded-[6px] p-3.5 space-y-2.5">
+            <div class="flex items-center justify-between border-b border-ui pb-2">
+              <h2 class="mono-num text-xs font-bold uppercase tracking-wider text-main">Por Rareza</h2>
+              <span class="mono-num text-[10px] text-mut">Distribución</span>
+            </div>
+            <div id="analytics-by-rarity" class="space-y-2"></div>
+          </div>
+
+          <div class="bg-surf border border-ui rounded-[6px] p-3.5 space-y-2.5">
+            <div class="flex items-center justify-between border-b border-ui pb-2">
+              <h2 class="mono-num text-xs font-bold uppercase tracking-wider text-main">Top Ediciones</h2>
+              <span class="mono-num text-[10px] text-mut">Por valor</span>
+            </div>
+            <div id="analytics-by-set" class="space-y-2"></div>
+          </div>
+        </div>
+
         <!-- Pestañas Inventario | Lista de Deseados -->
         <div class="bg-surf border border-ui rounded-[6px] overflow-visible">
           <div class="px-3 py-2 bg-main border-b border-ui flex flex-wrap items-center justify-between gap-2">
@@ -533,6 +560,12 @@
                     <button data-action="set-inv-view" data-iview="grid" class="iview-btn px-2.5 py-0.5 rounded-[3px] mono-num text-[11px] font-medium cursor-pointer">Cuadrícula 63:88</button>
                     <button data-action="set-inv-view" data-iview="table" class="iview-btn px-2.5 py-0.5 rounded-[3px] mono-num text-[11px] font-medium cursor-pointer">Tabla</button>
                   </div>
+                  <button type="button" data-action="export-inv-csv" class="h-7 px-2.5 rounded-[4px] bg-surf border border-ui hover:border-[var(--accent)] mono-num text-[11px] font-medium text-main cursor-pointer">
+                    Exportar CSV
+                  </button>
+                  <button type="button" data-action="open-import-csv" class="h-7 px-2.5 rounded-[4px] bg-surf border border-ui hover:border-[var(--accent)] mono-num text-[11px] font-medium text-main cursor-pointer">
+                    Importar CSV
+                  </button>
                   <select id="inv-rarity-filter" onchange="renderInventoryTable()" class="h-7 px-2 rounded-[4px] bg-surf border border-ui mono-num text-[11px] text-main">
                     <option value="ALL">Rareza: Todas</option>
                     <option value="Mítica">Mítica</option>
@@ -567,6 +600,10 @@
                   <option value="EX">EX</option>
                   <option value="GD">GD</option>
                 </select>
+                <div class="flex items-center gap-1">
+                  <label for="inv-add-price" class="mono-num text-[10px] text-mut">Coste €</label>
+                  <input id="inv-add-price" type="number" step="0.01" min="0" placeholder="Mercado" class="w-20 h-7 px-2 rounded-[4px] bg-surf border border-ui mono-num text-xs text-main focus:outline-none focus:border-[var(--accent)]" />
+                </div>
                 <button onclick="addCardToInventory()" class="h-7 px-3 rounded-[4px] btn-acc mono-num text-[11px] font-semibold cursor-pointer">
                   + Añadir
                 </button>
@@ -816,6 +853,49 @@
           </button>
           <button id="import-deck-submit-btn" onclick="submitImportDeckList()" class="px-4 py-1.5 rounded-[4px] btn-acc mono-num text-xs font-semibold cursor-pointer">
             Importar al mazo activo
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ========================================================================
+       MODAL PARA IMPORTAR COLECCIÓN CSV (CARTERA / P&L)
+       ======================================================================== -->
+  <div id="import-csv-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/50 p-3">
+    <div class="bg-surf border border-ui rounded-[6px] w-full max-w-lg overflow-hidden">
+      <div class="px-4 py-3 border-b border-ui bg-alt flex items-center justify-between">
+        <span class="mono-num text-xs font-bold uppercase text-main">Importar Colección (CSV)</span>
+        <button type="button" data-action="close-import-csv" class="px-2 py-0.5 rounded-[4px] bg-surf border border-ui mono-num text-[11px] text-mut hover:text-main cursor-pointer">Cerrar</button>
+      </div>
+
+      <div class="p-4 space-y-3">
+        <div class="space-y-1">
+          <label for="import-csv-file" class="mono-num text-[10px] font-bold uppercase text-mut block">Cargar archivo .csv</label>
+          <input
+            id="import-csv-file"
+            type="file"
+            accept=".csv,text/csv,text/plain"
+            data-change-action="import-csv-file"
+            class="w-full p-1.5 rounded-[4px] bg-main border border-ui mono-num text-xs text-main cursor-pointer"
+          />
+        </div>
+        <div class="space-y-1">
+          <label for="import-csv-textarea" class="mono-num text-[10px] font-bold uppercase text-mut block">Contenido CSV (editable)</label>
+          <textarea
+            id="import-csv-textarea"
+            rows="8"
+            placeholder="name,set_code,quantity,condition,unit_price&#10;&quot;The One Ring&quot;,LTR,1,NM,78.00&#10;Sol Ring,CMM,4,NM,1.50"
+            class="w-full p-2.5 rounded-[4px] bg-main border border-ui focus:border-[var(--accent)] focus:outline-none mono-num text-xs text-main resize-y"
+          ></textarea>
+        </div>
+        <div id="import-csv-result" class="hidden p-2.5 rounded-[4px] bg-main border border-ui mono-num text-[11px] space-y-1"></div>
+        <div class="flex items-center justify-end gap-2">
+          <button type="button" data-action="close-import-csv" class="px-3 py-1.5 rounded-[4px] bg-main border border-ui mono-num text-xs text-mut hover:text-main cursor-pointer">
+            Cancelar
+          </button>
+          <button id="import-csv-submit-btn" type="button" data-action="submit-import-csv" class="px-4 py-1.5 rounded-[4px] btn-acc mono-num text-xs font-semibold cursor-pointer">
+            Importar CSV
           </button>
         </div>
       </div>

@@ -2,8 +2,12 @@ package com.canjemtg.service;
 
 import com.canjemtg.dto.CardDtos.CardDto;
 import com.canjemtg.dto.InventoryDtos.AddInventoryRequest;
+import com.canjemtg.dto.InventoryDtos.AnalyticsBucketDto;
+import com.canjemtg.dto.InventoryDtos.CsvImportRequest;
+import com.canjemtg.dto.InventoryDtos.CsvImportResultDto;
 import com.canjemtg.dto.InventoryDtos.InventoryItemDto;
 import com.canjemtg.dto.InventoryDtos.InventoryResponse;
+import com.canjemtg.dto.InventoryDtos.PortfolioAnalyticsDto;
 import com.canjemtg.dto.InventoryDtos.PortfolioKpisDto;
 import com.canjemtg.dto.InventoryDtos.PortfolioPointDto;
 import com.canjemtg.dto.InventoryDtos.UpdateInventoryQtyRequest;
@@ -20,9 +24,13 @@ import com.canjemtg.repository.WishlistItemRepository;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import lombok.RequiredArgsConstructor;
@@ -35,12 +43,16 @@ import org.springframework.web.server.ResponseStatusException;
 @RequiredArgsConstructor
 public class InventoryService {
 
+    private static final BigDecimal HUNDRED = BigDecimal.valueOf(100);
+    private static final BigDecimal DEFAULT_PRICE = new BigDecimal("1.00");
+
     private final InventoryItemRepository inventoryItemRepository;
     private final WishlistItemRepository wishlistItemRepository;
     private final PortfolioSnapshotRepository portfolioSnapshotRepository;
     private final CardRepository cardRepository;
     private final AuthService authService;
     private final CardMapper cardMapper;
+    private final ScryfallService scryfallService;
 
     @Transactional(readOnly = true)
     public InventoryResponse getInventory(String token) {
@@ -63,17 +75,8 @@ public class InventoryService {
                 ? "NM"
                 : req.conditionGrade().trim().toUpperCase(Locale.ROOT);
 
-        Optional<InventoryItem> existingOpt = inventoryItemRepository
-                .findByOwnerAndCardAndConditionGrade(user, card, condition);
-
-        if (existingOpt.isPresent()) {
-            InventoryItem existing = existingOpt.get();
-            existing.setQuantity(existing.getQuantity() + qty);
-            inventoryItemRepository.save(existing);
-        } else {
-            BigDecimal price = card.getPriceEur() != null ? card.getPriceEur() : new BigDecimal("1.00");
-            inventoryItemRepository.save(new InventoryItem(user, card, qty, condition, price));
-        }
+        BigDecimal acquisitionPrice = resolveAcquisitionPrice(req.unitPrice(), card);
+        upsertInventoryItem(user, card, qty, condition, acquisitionPrice);
 
         return buildInventoryResponse(user);
     }
@@ -102,6 +105,108 @@ public class InventoryService {
 
         inventoryItemRepository.delete(item);
         return buildInventoryResponse(user);
+    }
+
+    @Transactional(readOnly = true)
+    public String exportInventoryCsv(String token) {
+        AppUser user = authService.resolveUser(token);
+        List<InventoryItem> items = inventoryItemRepository.findByOwnerOrderByIdAsc(user);
+
+        StringBuilder sb = new StringBuilder();
+        sb.append("name,set_code,quantity,condition,unit_price\n");
+        for (InventoryItem item : items) {
+            Card card = item.getCard();
+            String name = card.getName() != null ? card.getName() : "";
+            String setCode = card.getSetCode() != null ? card.getSetCode() : "";
+            int qty = item.getQuantity() != null ? item.getQuantity() : 0;
+            String condition = item.getConditionGrade() != null ? item.getConditionGrade() : "NM";
+            BigDecimal unitPrice = item.getUnitPrice() != null
+                    ? item.getUnitPrice().setScale(2, RoundingMode.HALF_UP)
+                    : BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
+
+            sb.append(escapeCsv(name)).append(',')
+                    .append(escapeCsv(setCode)).append(',')
+                    .append(qty).append(',')
+                    .append(escapeCsv(condition)).append(',')
+                    .append(unitPrice.toPlainString())
+                    .append('\n');
+        }
+        return sb.toString();
+    }
+
+    @Transactional
+    public CsvImportResultDto importInventoryCsv(CsvImportRequest req, String token) {
+        if (req == null || req.csv() == null || req.csv().isBlank()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "El contenido CSV no puede estar vacío");
+        }
+
+        AppUser user = authService.resolveUser(token);
+        String rawCsv = req.csv();
+        if (rawCsv.startsWith("\uFEFF")) {
+            rawCsv = rawCsv.substring(1);
+        }
+
+        int importedRows = 0;
+        int skippedRows = 0;
+        List<String> notFound = new ArrayList<>();
+
+        String[] lines = rawCsv.split("\\r?\\n");
+        boolean checkedHeader = false;
+
+        for (String rawLine : lines) {
+            if (rawLine == null || rawLine.trim().isEmpty()) {
+                continue;
+            }
+
+            List<String> fields = parseCsvLine(rawLine);
+            if (fields.isEmpty()) {
+                continue;
+            }
+
+            String name = fields.get(0).trim();
+            if (!checkedHeader) {
+                checkedHeader = true;
+                if (name.equalsIgnoreCase("name")) {
+                    continue;
+                }
+            }
+
+            if (name.isEmpty()) {
+                skippedRows++;
+                continue;
+            }
+
+            String setCode = fields.size() > 1 && !fields.get(1).trim().isEmpty()
+                    ? fields.get(1).trim().toUpperCase(Locale.ROOT)
+                    : null;
+
+            int qty = 1;
+            if (fields.size() > 2 && !fields.get(2).trim().isEmpty()) {
+                try {
+                    int parsed = Integer.parseInt(fields.get(2).trim());
+                    qty = Math.max(1, Math.min(999, parsed));
+                } catch (NumberFormatException ignored) {
+                    qty = 1;
+                }
+            }
+
+            String condition = normalizeCondition(fields.size() > 3 ? fields.get(3) : null);
+            BigDecimal parsedPrice = parseOptionalPrice(fields.size() > 4 ? fields.get(4) : null);
+
+            Optional<Card> cardOpt = resolveOrImportCard(name, setCode);
+            if (cardOpt.isEmpty()) {
+                notFound.add(name);
+                skippedRows++;
+                continue;
+            }
+
+            Card card = cardOpt.get();
+            BigDecimal effectivePrice = resolveAcquisitionPrice(parsedPrice, card);
+            upsertInventoryItem(user, card, qty, condition, effectivePrice);
+            importedRows++;
+        }
+
+        return new CsvImportResultDto(buildInventoryResponse(user), importedRows, skippedRows, notFound);
     }
 
     @Transactional
@@ -140,11 +245,45 @@ public class InventoryService {
                 .toList();
     }
 
+    private void upsertInventoryItem(AppUser user, Card card, int addQty, String condition, BigDecimal newUnitPrice) {
+        BigDecimal normalizedNewPrice = newUnitPrice.setScale(2, RoundingMode.HALF_UP);
+        Optional<InventoryItem> existingOpt = inventoryItemRepository
+                .findByOwnerAndCardAndConditionGrade(user, card, condition);
+
+        if (existingOpt.isPresent()) {
+            InventoryItem existing = existingOpt.get();
+            int oldQty = existing.getQuantity() != null ? existing.getQuantity() : 0;
+            BigDecimal oldUnitPrice = existing.getUnitPrice() != null ? existing.getUnitPrice() : normalizedNewPrice;
+            int totalQty = oldQty + addQty;
+
+            BigDecimal weightedAvg = oldUnitPrice.multiply(BigDecimal.valueOf(oldQty))
+                    .add(normalizedNewPrice.multiply(BigDecimal.valueOf(addQty)))
+                    .divide(BigDecimal.valueOf(totalQty), 2, RoundingMode.HALF_UP);
+
+            existing.setQuantity(totalQty);
+            existing.setUnitPrice(weightedAvg);
+            inventoryItemRepository.save(existing);
+        } else {
+            inventoryItemRepository.save(new InventoryItem(user, card, addQty, condition, normalizedNewPrice));
+        }
+    }
+
+    private BigDecimal resolveAcquisitionPrice(BigDecimal requestedPrice, Card card) {
+        if (requestedPrice != null && requestedPrice.compareTo(BigDecimal.ZERO) > 0) {
+            return requestedPrice.setScale(2, RoundingMode.HALF_UP);
+        }
+        if (card.getPriceEur() != null && card.getPriceEur().compareTo(BigDecimal.ZERO) > 0) {
+            return card.getPriceEur().setScale(2, RoundingMode.HALF_UP);
+        }
+        return DEFAULT_PRICE;
+    }
+
     private InventoryResponse buildInventoryResponse(AppUser user) {
         List<InventoryItem> entities = inventoryItemRepository.findByOwnerOrderByIdAsc(user);
         List<InventoryItemDto> itemDtos = new ArrayList<>();
 
         BigDecimal totalValue = BigDecimal.ZERO;
+        BigDecimal totalCost = BigDecimal.ZERO;
         int totalCards = 0;
         Set<Long> uniqueCardIds = new HashSet<>();
         String topCardName = "—";
@@ -152,17 +291,32 @@ public class InventoryService {
 
         for (InventoryItem item : entities) {
             Card c = item.getCard();
-            BigDecimal unitPrice = item.getUnitPrice() != null ? item.getUnitPrice() : BigDecimal.ZERO;
             int qty = item.getQuantity() != null ? item.getQuantity() : 0;
+            BigDecimal qtyBd = BigDecimal.valueOf(qty);
 
-            totalValue = totalValue.add(unitPrice.multiply(BigDecimal.valueOf(qty)));
+            BigDecimal costPrice = item.getUnitPrice() != null
+                    ? item.getUnitPrice()
+                    : (c.getPriceEur() != null ? c.getPriceEur() : BigDecimal.ZERO);
+            BigDecimal marketPrice = c.getPriceEur() != null ? c.getPriceEur() : costPrice;
+
+            BigDecimal itemMarketTotal = marketPrice.multiply(qtyBd);
+            BigDecimal itemCostTotal = costPrice.multiply(qtyBd);
+            BigDecimal profitLoss = marketPrice.subtract(costPrice)
+                    .multiply(qtyBd)
+                    .setScale(2, RoundingMode.HALF_UP);
+            double profitLossPct = computePct(marketPrice.subtract(costPrice), costPrice);
+
+            totalValue = totalValue.add(itemMarketTotal);
+            totalCost = totalCost.add(itemCostTotal);
             totalCards += qty;
             uniqueCardIds.add(c.getId());
 
-            if (unitPrice.compareTo(topCardValue) > 0) {
-                topCardValue = unitPrice;
+            if (marketPrice.compareTo(topCardValue) > 0) {
+                topCardValue = marketPrice;
                 topCardName = c.getName();
             }
+
+            List<String> colors = extractColors(c);
 
             itemDtos.add(new InventoryItemDto(
                     item.getId(),
@@ -171,25 +325,37 @@ public class InventoryService {
                     c.getSetCode(),
                     c.getRarity(),
                     item.getConditionGrade(),
-                    unitPrice.setScale(2, RoundingMode.HALF_UP),
+                    costPrice.setScale(2, RoundingMode.HALF_UP),
+                    marketPrice.setScale(2, RoundingMode.HALF_UP),
+                    profitLoss,
+                    profitLossPct,
                     qty,
+                    colors,
                     c.getImageNormalUrl(),
                     c.getImageSmallUrl()
             ));
         }
 
         totalValue = totalValue.setScale(2, RoundingMode.HALF_UP);
+        totalCost = totalCost.setScale(2, RoundingMode.HALF_UP);
+        BigDecimal totalProfitLoss = totalValue.subtract(totalCost).setScale(2, RoundingMode.HALF_UP);
+        double totalProfitLossPct = computePct(totalProfitLoss, totalCost);
         topCardValue = topCardValue.setScale(2, RoundingMode.HALF_UP);
         int wishlistCount = wishlistItemRepository.findByOwner(user).size();
 
         PortfolioKpisDto kpis = new PortfolioKpisDto(
                 totalValue,
+                totalCost,
+                totalProfitLoss,
+                totalProfitLossPct,
                 totalCards,
                 uniqueCardIds.size(),
                 topCardName,
                 topCardValue,
                 wishlistCount
         );
+
+        PortfolioAnalyticsDto analytics = buildAnalytics(entities, totalValue);
 
         List<PortfolioSnapshot> snapshots = portfolioSnapshotRepository.findByOwnerOrderByRecordedAtAsc(user);
         List<PortfolioPointDto> history = new ArrayList<>();
@@ -210,6 +376,201 @@ public class InventoryService {
             }
         }
 
-        return new InventoryResponse(itemDtos, kpis, history);
+        return new InventoryResponse(itemDtos, kpis, analytics, history);
+    }
+
+    private PortfolioAnalyticsDto buildAnalytics(List<InventoryItem> entities, BigDecimal totalPortfolioValue) {
+        Map<String, BucketAccumulator> colorMap = new HashMap<>();
+        Map<String, BucketAccumulator> rarityMap = new HashMap<>();
+        Map<String, BucketAccumulator> setMap = new HashMap<>();
+
+        for (InventoryItem item : entities) {
+            Card c = item.getCard();
+            int qty = item.getQuantity() != null ? item.getQuantity() : 0;
+            if (qty <= 0) {
+                continue;
+            }
+            BigDecimal fallbackCost = item.getUnitPrice() != null ? item.getUnitPrice() : BigDecimal.ZERO;
+            BigDecimal marketPrice = c.getPriceEur() != null ? c.getPriceEur() : fallbackCost;
+            BigDecimal lineValue = marketPrice.multiply(BigDecimal.valueOf(qty));
+
+            List<String> colors = extractColors(c);
+            BigDecimal colorValueShare = lineValue.divide(BigDecimal.valueOf(colors.size()), 4, RoundingMode.HALF_UP);
+            for (String color : colors) {
+                colorMap.computeIfAbsent(color, k -> new BucketAccumulator()).add(qty, colorValueShare);
+            }
+
+            String rarity = (c.getRarity() != null && !c.getRarity().isBlank()) ? c.getRarity().trim() : "Rara";
+            rarityMap.computeIfAbsent(rarity, k -> new BucketAccumulator()).add(qty, lineValue);
+
+            String setCode = (c.getSetCode() != null && !c.getSetCode().isBlank())
+                    ? c.getSetCode().trim().toUpperCase(Locale.ROOT)
+                    : "MTG";
+            setMap.computeIfAbsent(setCode, k -> new BucketAccumulator()).add(qty, lineValue);
+        }
+
+        List<AnalyticsBucketDto> byColor = toSortedBuckets(colorMap, totalPortfolioValue, Integer.MAX_VALUE);
+        List<AnalyticsBucketDto> byRarity = toSortedBuckets(rarityMap, totalPortfolioValue, Integer.MAX_VALUE);
+        List<AnalyticsBucketDto> bySet = toSortedBuckets(setMap, totalPortfolioValue, 5);
+
+        return new PortfolioAnalyticsDto(byColor, byRarity, bySet);
+    }
+
+    private List<AnalyticsBucketDto> toSortedBuckets(
+            Map<String, BucketAccumulator> map,
+            BigDecimal totalPortfolioValue,
+            int maxSize) {
+        return map.entrySet().stream()
+                .map(entry -> {
+                    BigDecimal val = entry.getValue().value.setScale(2, RoundingMode.HALF_UP);
+                    double pct = computePct(val, totalPortfolioValue);
+                    return new AnalyticsBucketDto(entry.getKey(), entry.getValue().count, val, pct);
+                })
+                .sorted(Comparator.comparing(AnalyticsBucketDto::totalValue, Comparator.reverseOrder())
+                        .thenComparing(AnalyticsBucketDto::label))
+                .limit(maxSize)
+                .toList();
+    }
+
+    private List<String> extractColors(Card card) {
+        List<String> symbols = CardMapper.splitCsv(card.getManaCost());
+        Set<String> found = new LinkedHashSet<>();
+        for (String sym : symbols) {
+            String upper = sym.toUpperCase(Locale.ROOT);
+            for (int i = 0; i < upper.length(); i++) {
+                char ch = upper.charAt(i);
+                if (ch == 'W' || ch == 'U' || ch == 'B' || ch == 'R' || ch == 'G') {
+                    found.add(String.valueOf(ch));
+                }
+            }
+        }
+        if (found.isEmpty()) {
+            return List.of("C");
+        }
+        return List.copyOf(found);
+    }
+
+    private double computePct(BigDecimal numerator, BigDecimal denominator) {
+        if (denominator == null || denominator.compareTo(BigDecimal.ZERO) <= 0) {
+            return 0.0;
+        }
+        return numerator.multiply(HUNDRED)
+                .divide(denominator, 1, RoundingMode.HALF_UP)
+                .doubleValue();
+    }
+
+    private Optional<Card> resolveOrImportCard(String cardName, String optSet) {
+        Optional<Card> local = (optSet != null)
+                ? cardRepository.findByNameIgnoreCaseAndSetCodeIgnoreCase(cardName, optSet)
+                        .or(() -> cardRepository.findByNameIgnoreCase(cardName))
+                : cardRepository.findByNameIgnoreCase(cardName);
+        if (local.isPresent()) {
+            return local;
+        }
+
+        try {
+            String exactQuery = "!\"" + cardName + "\"" + (optSet != null ? " e:" + optSet : "");
+            List<CardDto> matches = scryfallService.searchLive(exactQuery);
+            if (matches.isEmpty()) {
+                matches = scryfallService.searchLive(cardName);
+            }
+            if (!matches.isEmpty()) {
+                CardDto imported = scryfallService.importCard(matches.get(0));
+                if (imported != null && imported.id() != null) {
+                    return cardRepository.findById(imported.id());
+                }
+            }
+        } catch (ResponseStatusException ignored) {
+            // Scryfall unavailable or rejected: treat card as not found
+        }
+        return Optional.empty();
+    }
+
+    private String normalizeCondition(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return "NM";
+        }
+        String normalized = raw.trim().toUpperCase(Locale.ROOT);
+        return switch (normalized) {
+            case "NM", "M", "MINT", "NEAR MINT" -> "NM";
+            case "EX", "EXCELLENT", "LP", "LIGHTLY PLAYED", "SP" -> "EX";
+            case "GD", "GOOD", "MP", "PL", "PLAYED", "HP", "POOR" -> "GD";
+            default -> "NM";
+        };
+    }
+
+    private BigDecimal parseOptionalPrice(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return null;
+        }
+        String cleaned = raw.trim()
+                .replace("€", "")
+                .replace("$", "")
+                .replace(" ", "")
+                .replace(',', '.');
+        try {
+            BigDecimal parsed = new BigDecimal(cleaned);
+            return parsed.compareTo(BigDecimal.ZERO) > 0 ? parsed : null;
+        } catch (NumberFormatException ignored) {
+            return null;
+        }
+    }
+
+    private String escapeCsv(String value) {
+        if (value == null) {
+            return "";
+        }
+        boolean needsQuotes = value.indexOf(',') >= 0
+                || value.indexOf('"') >= 0
+                || value.indexOf('\n') >= 0
+                || value.indexOf('\r') >= 0;
+        if (!needsQuotes) {
+            return value;
+        }
+        return "\"" + value.replace("\"", "\"\"") + "\"";
+    }
+
+    private List<String> parseCsvLine(String line) {
+        List<String> fields = new ArrayList<>();
+        StringBuilder current = new StringBuilder();
+        boolean inQuotes = false;
+        int len = line.length();
+
+        for (int i = 0; i < len; i++) {
+            char ch = line.charAt(i);
+            if (inQuotes) {
+                if (ch == '"') {
+                    if (i + 1 < len && line.charAt(i + 1) == '"') {
+                        current.append('"');
+                        i++;
+                    } else {
+                        inQuotes = false;
+                    }
+                } else {
+                    current.append(ch);
+                }
+            } else {
+                if (ch == '"') {
+                    inQuotes = true;
+                } else if (ch == ',') {
+                    fields.add(current.toString());
+                    current.setLength(0);
+                } else {
+                    current.append(ch);
+                }
+            }
+        }
+        fields.add(current.toString());
+        return fields;
+    }
+
+    private static final class BucketAccumulator {
+        int count = 0;
+        BigDecimal value = BigDecimal.ZERO;
+
+        void add(int qty, BigDecimal amount) {
+            this.count += qty;
+            this.value = this.value.add(amount);
+        }
     }
 }

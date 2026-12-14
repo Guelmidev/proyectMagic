@@ -160,11 +160,16 @@ const Api = (() => {
     // --- Inventory & Wishlist ---
     inventory: {
       get: () => request('/api/inventory'),
-      add: (cardId, quantity, conditionGrade) =>
-        request('/api/inventory', {
+      add: (cardId, quantity, conditionGrade, unitPrice = null) => {
+        const parsedPrice =
+          unitPrice !== null && unitPrice !== undefined && String(unitPrice).trim() !== '' && !Number.isNaN(Number(unitPrice))
+            ? Number(unitPrice)
+            : null;
+        return request('/api/inventory', {
           method: 'POST',
-          body: { cardId, quantity, conditionGrade }
-        }),
+          body: { cardId, quantity, conditionGrade, unitPrice: parsedPrice }
+        });
+      },
       updateQty: (itemId, quantity) =>
         request(`/api/inventory/${encodeURIComponent(itemId)}`, {
           method: 'PATCH',
@@ -173,6 +178,27 @@ const Api = (() => {
       remove: (itemId) =>
         request(`/api/inventory/${encodeURIComponent(itemId)}`, {
           method: 'DELETE'
+        }),
+      exportCsv: async () => {
+        const headers = { Accept: 'text/csv, text/plain, */*' };
+        const token = getToken();
+        if (token) {
+          headers['X-Auth-Token'] = token;
+        }
+        const res = await fetch('/api/inventory/export.csv', {
+          method: 'GET',
+          headers
+        });
+        const text = await res.text().catch(() => '');
+        if (!res.ok) {
+          throw new Error(text.trim() || `Error HTTP ${res.status}`);
+        }
+        return text;
+      },
+      importCsv: (csv) =>
+        request('/api/inventory/import-csv', {
+          method: 'POST',
+          body: { csv }
         })
     },
 
