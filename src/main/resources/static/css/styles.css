@@ -12,6 +12,8 @@
   --accent-ink: #FFFFFF;
   --pos: #15803D;
   --neg: #B91C1C;
+  --neg-ink: #FFFFFF;
+  --btn-badge-bg: rgba(0, 0, 0, 0.20);
 }
 
 [data-theme="carbon"] {
@@ -21,16 +23,23 @@
   --border: #2F3438;
   --ink: #EAECEF;
   --muted: #939CA3;
-  --accent: #4E9F87;
-  --accent-hover: #3F8671;
+  --accent: #58B096;
+  --accent-hover: #479B82;
   --accent-soft: #1B2E29;
   --accent-ink: #0E1312;
   --pos: #34D399;
   --neg: #F87171;
+  --neg-ink: #121415;
+  --btn-badge-bg: rgba(255, 255, 255, 0.24);
 }
 
 *, *::before, *::after {
   box-sizing: border-box;
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 
 html, body {
@@ -74,6 +83,69 @@ html, body {
 .btn-acc:disabled {
   opacity: 0.55;
   cursor: not-allowed;
+}
+.btn-acc-badge {
+  background-color: var(--btn-badge-bg);
+}
+.trade-bar-their {
+  background-color: rgba(92, 99, 102, 0.35);
+}
+[data-theme="carbon"] .trade-bar-their {
+  background-color: rgba(147, 156, 163, 0.38);
+}
+
+/* Estados activos gobernados por CSS (.is-active) */
+.theme-btn {
+  background-color: var(--bg);
+  color: var(--ink);
+  border-color: var(--border);
+}
+.theme-btn.is-active {
+  background-color: var(--accent);
+  color: var(--accent-ink);
+  border-color: var(--accent);
+}
+.ctab-btn {
+  background-color: transparent;
+  color: var(--muted);
+  font-weight: 400;
+}
+.ctab-btn.is-active {
+  background-color: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 600;
+}
+.dview-btn,
+.iview-btn,
+.authtab-btn {
+  background-color: transparent;
+  color: var(--muted);
+  border: 1px solid transparent;
+}
+.dview-btn.is-active,
+.iview-btn.is-active,
+.authtab-btn.is-active {
+  background-color: var(--surface);
+  color: var(--ink);
+  border-color: var(--border);
+}
+.coltab-btn {
+  background-color: transparent;
+  color: var(--muted);
+}
+.coltab-btn.is-active {
+  background-color: var(--accent);
+  color: var(--accent-ink);
+}
+.syntax-chip-btn {
+  background-color: var(--bg);
+  color: var(--ink);
+  border-color: var(--border);
+}
+.syntax-chip-btn.is-active {
+  background-color: var(--accent);
+  color: var(--accent-ink);
+  border-color: var(--accent);
 }
 
 .solid-badge {
@@ -140,7 +212,8 @@ html, body {
   will-change: transform;
   animation: ticker-marquee 58s linear infinite;
 }
-.market-ticker-bar:hover .market-ticker-track {
+.market-ticker-bar:hover .market-ticker-track,
+.market-ticker-bar:focus-within .market-ticker-track {
   animation-play-state: paused;
 }
 @keyframes ticker-marquee {
@@ -174,6 +247,9 @@ html, body {
 }
 .market-ticker-item:hover {
   background-color: var(--accent-soft);
+}
+.market-ticker-item:focus-visible {
+  outline-offset: -2px;
 }
 .market-ticker-name {
   font-weight: 600;
@@ -264,6 +340,9 @@ html, body {
   line-height: 1;
   flex-shrink: 0;
 }
+[data-theme="carbon"] .mana-pip {
+  border-color: rgba(255, 255, 255, 0.22);
+}
 .mana-W { background: #F8F4DE; color: #3D351E; }
 .mana-U { background: #CDE4F5; color: #123D5C; }
 .mana-B { background: #D1C8D6; color: #24192B; }
@@ -314,7 +393,7 @@ html, body {
   padding: 2px 6px;
   border-radius: 3px;
   background-color: var(--neg);
-  color: #FFFFFF;
+  color: var(--neg-ink);
   font-family: 'IBM Plex Mono', monospace;
   font-size: 10px;
   font-weight: 700;
@@ -490,11 +569,29 @@ html, body {
   min-width: 640px;
 }
 .sortable-th {
-  cursor: pointer;
   user-select: none;
   white-space: nowrap;
 }
-.sortable-th:hover {
+.sortable-th-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+  background: transparent;
+  border: none;
+  padding: 0;
+  margin: 0;
+  font: inherit;
+  color: inherit;
+  text-transform: inherit;
+  letter-spacing: inherit;
+  cursor: pointer;
+  text-align: inherit;
+}
+.sortable-th-btn.text-right {
+  justify-content: flex-end;
+}
+.sortable-th-btn:hover {
   color: var(--ink);
 }
 
@@ -604,6 +701,127 @@ html, body {
   50% { opacity: 0.35; }
 }
 
+/* Skeletons de carga (Tiza y Carbón) */
+.skeleton {
+  background-color: var(--surface-2);
+  border-radius: 4px;
+  position: relative;
+  overflow: hidden;
+}
+.skeleton-shimmer::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  transform: translateX(-100%);
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.45), transparent);
+  animation: skeleton-wave 1.4s ease-in-out infinite;
+}
+[data-theme="carbon"] .skeleton-shimmer::after {
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.09), transparent);
+}
+@keyframes skeleton-wave {
+  100% { transform: translateX(100%); }
+}
+
+/* Botones de cantidad con objetivo táctil adecuado */
+.qty-btn {
+  min-width: 28px;
+  min-height: 28px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 4px;
+  line-height: 1;
+}
+
+/* Drawer animado de cesta */
+#cart-drawer {
+  display: flex;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: opacity 0.2s ease, visibility 0.2s ease;
+}
+#cart-drawer.is-open {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+}
+.cart-drawer-panel {
+  transform: translateX(100%);
+  transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+}
+#cart-drawer.is-open .cart-drawer-panel {
+  transform: translateX(0);
+}
+
+/* Toast con variantes semánticas y entrada suave */
+#toast-box {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: min(420px, calc(100vw - 32px));
+  border-left-width: 3px;
+  animation: toast-in 0.18s ease-out;
+}
+#toast-box.hidden {
+  display: none;
+}
+#toast-box.toast-info {
+  border-left-color: var(--accent);
+}
+#toast-box.toast-success {
+  border-left-color: var(--pos);
+}
+#toast-box.toast-error {
+  border-left-color: var(--neg);
+}
+@keyframes toast-in {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+/* Animación pop del contador de cesta */
+.badge-pop {
+  animation: badge-pop 0.28s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+@keyframes badge-pop {
+  0% { transform: scale(1); }
+  50% { transform: scale(1.28); }
+  100% { transform: scale(1); }
+}
+
+/* Fallback elegante de imágenes de cartas */
+.mtg-card-frame.img-fallback-active,
+.mtg-thumb-frame.img-fallback-active,
+.live-search-thumb.img-fallback-active {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background-color: var(--surface-2);
+  border-style: dashed;
+}
+.mtg-card-frame.img-fallback-active::after {
+  content: attr(data-card-fallback-name);
+  padding: 10px;
+  text-align: center;
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--muted);
+  line-height: 1.35;
+  word-break: break-word;
+}
+.mtg-thumb-frame.img-fallback-active::after,
+.live-search-thumb.img-fallback-active::after {
+  content: 'MTG';
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 8px;
+  font-weight: 700;
+  color: var(--muted);
+  letter-spacing: 0.04em;
+}
+
 /* Media queries explícitas */
 @media (max-width: 1024px) {
   .app-shell {
@@ -633,6 +851,10 @@ html, body {
   }
   .sticky-inspector {
     position: static;
+  }
+  #view-mercado .sticky-inspector,
+  #view-mazos .sticky-inspector {
+    display: none;
   }
   .kpi-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -664,10 +886,45 @@ html, body {
   .carousel-item {
     flex: 0 0 186px;
   }
+  .qty-btn {
+    min-width: 36px;
+    min-height: 36px;
+    font-size: 13px;
+  }
+  .inv-card-footer {
+    flex-wrap: wrap;
+    row-gap: 6px;
+  }
 }
 
 @media (max-width: 480px) {
   .kpi-grid {
     grid-template-columns: 1fr;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .market-ticker-track {
+    animation: none !important;
+  }
+  .market-ticker-bar {
+    overflow-x: auto;
+  }
+  .market-ticker-viewport {
+    overflow-x: auto;
+    scrollbar-width: thin;
+  }
+  .market-ticker-group[aria-hidden="true"] {
+    display: none;
+  }
+  .sync-dot-syncing,
+  .skeleton-shimmer::after,
+  .badge-pop,
+  #toast-box {
+    animation: none !important;
+  }
+  #cart-drawer,
+  .cart-drawer-panel {
+    transition: none !important;
   }
 }

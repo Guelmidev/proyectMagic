@@ -23,11 +23,11 @@
       </div>
 
       <div class="flex items-center gap-1" role="group" aria-label="Selector de tema">
-        <button onclick="setTheme('tiza')" data-theme-btn="tiza" class="theme-btn px-2 py-0.5 rounded-[4px] mono-num text-[11px] font-medium border border-ui cursor-pointer">
-          Tiza y Jade
+        <button onclick="setTheme('tiza')" data-theme-btn="tiza" aria-label="Tema Tiza y Jade" aria-pressed="true" class="theme-btn px-2 py-0.5 rounded-[4px] mono-num text-[11px] font-medium border border-ui cursor-pointer">
+          Tiza<span class="hidden sm:inline"> y Jade</span>
         </button>
-        <button onclick="setTheme('carbon')" data-theme-btn="carbon" class="theme-btn px-2 py-0.5 rounded-[4px] mono-num text-[11px] font-medium border border-ui cursor-pointer">
-          Carbón y Salvia
+        <button onclick="setTheme('carbon')" data-theme-btn="carbon" aria-label="Tema Carbón y Salvia" aria-pressed="false" class="theme-btn px-2 py-0.5 rounded-[4px] mono-num text-[11px] font-medium border border-ui cursor-pointer">
+          Carbón<span class="hidden sm:inline"> y Salvia</span>
         </button>
       </div>
     </div>
@@ -43,13 +43,13 @@
         </svg>
         <span id="auth-header-label">Iniciar sesión</span>
       </button>
-      <button onclick="openCartDrawer(true)" class="px-2.5 py-0.5 rounded-[4px] btn-acc mono-num text-[11px] font-semibold flex items-center gap-1.5 cursor-pointer">
+      <button id="header-cart-btn" onclick="openCartDrawer(true)" aria-expanded="false" aria-controls="cart-drawer" class="px-2.5 py-0.5 rounded-[4px] btn-acc mono-num text-[11px] font-semibold flex items-center gap-1.5 cursor-pointer">
         <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
           <circle cx="9" cy="21" r="1"/><circle cx="20" cy="21" r="1"/>
           <path d="M1 1h4l2.68 13.39a2 2 0 0 0 2 1.61h9.72a2 2 0 0 0 2-1.61L23 6H6"/>
         </svg>
         <span>Cesta</span>
-        <span id="header-cart-count" class="px-1 rounded-[3px] bg-black/20">0</span>
+        <span id="header-cart-count" class="px-1 rounded-[3px] btn-acc-badge">0</span>
       </button>
     </div>
   </header>
@@ -81,7 +81,7 @@
         </div>
 
         <nav class="sidebar-nav-list space-y-1" aria-label="Navegación principal">
-          <button onclick="switchModule('mercado')" data-nav="mercado" class="nav-btn active">
+          <button onclick="switchModule('mercado')" data-nav="mercado" aria-current="page" class="nav-btn active">
             <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
               <path d="M3 3v18h18"/><path d="m19 9-5 5-4-4-3 3"/>
             </svg>
@@ -106,6 +106,20 @@
             <span>4. Mi Colección</span>
           </button>
         </nav>
+      </div>
+
+      <!-- Indicador compacto H2 visible en tablet/móvil (<=1024px) -->
+      <div class="lg:hidden flex items-center gap-1.5 ml-auto shrink-0 pl-2 border-l border-ui">
+        <span data-sync-dot class="sync-dot"></span>
+        <span data-sync-text data-sync-compact="true" class="mono-num text-[10px] text-mut whitespace-nowrap" title="Estado del catálogo local H2">H2: —</span>
+        <button
+          type="button"
+          data-action="trigger-bulk-sync"
+          data-sync-compact="true"
+          class="px-2 py-0.5 rounded-[4px] bg-main border border-ui hover:border-[var(--accent)] mono-num text-[10px] font-medium text-main cursor-pointer whitespace-nowrap transition-colors"
+        >
+          ↻ Sinc.
+        </button>
       </div>
 
       <!-- Tarjeta de sesión, resumen de cartera y enlaces de desarrollo -->
@@ -134,11 +148,12 @@
         <!-- Estado de sincronización Scryfall Bulk → H2 -->
         <div id="sync-status-card" class="p-2 rounded-[5px] bg-main border border-ui space-y-1.5">
           <div class="flex items-center gap-1.5 min-w-0">
-            <span id="sync-status-dot" class="sync-dot"></span>
-            <span id="sync-status-text" class="mono-num text-[10px] text-mut truncate" title="Estado del catálogo local H2">Catálogo H2: —</span>
+            <span id="sync-status-dot" data-sync-dot class="sync-dot"></span>
+            <span id="sync-status-text" data-sync-text class="mono-num text-[10px] text-mut truncate" title="Estado del catálogo local H2">Catálogo H2: —</span>
           </div>
           <button
             id="sync-trigger-btn"
+            type="button"
             data-action="trigger-bulk-sync"
             class="w-full py-1 px-2 rounded-[4px] bg-surf border border-ui hover:border-[var(--accent)] mono-num text-[10px] font-medium text-main cursor-pointer transition-colors"
           >
@@ -193,9 +208,9 @@
                 type="text"
                 oninput="handleMarketSearch(this.value)"
                 placeholder="Buscar carta o sintaxis MTG: t:creature cmc<=2 f:commander e:mh3 is:foil"
-                class="w-full h-8 pl-3 pr-16 rounded-[4px] bg-main border border-ui focus:border-[var(--accent)] focus:outline-none mono-num text-xs text-main"
+                class="w-full h-8 pl-3 pr-16 rounded-[4px] bg-main border border-ui focus:border-[var(--accent)] mono-num text-xs text-main"
               />
-              <button onclick="clearSearchInput()" class="absolute right-1.5 top-1 h-6 px-2 rounded-[3px] bg-alt border border-ui mono-num text-[10px] text-mut hover:text-main cursor-pointer">
+              <button id="market-search-clear-btn" type="button" onclick="clearSearchInput()" class="hidden absolute right-1.5 top-1 h-6 px-2 rounded-[3px] bg-alt border border-ui mono-num text-[10px] text-mut hover:text-main cursor-pointer">
                 Limpiar
               </button>
             </div>
@@ -225,12 +240,12 @@
               <table class="data-table text-left">
                 <thead>
                   <tr class="border-b border-ui bg-main mono-num text-[11px] uppercase text-mut">
-                    <th onclick="sortMarketBy('name')" class="sortable-th py-2 px-3.5 font-semibold">Carta <span data-msort="name"></span></th>
-                    <th onclick="sortMarketBy('set')" class="sortable-th py-2 px-3 font-semibold">Edición <span data-msort="set"></span></th>
+                    <th data-msort-th="name" aria-sort="none" class="sortable-th py-2 px-3.5 font-semibold"><button type="button" onclick="sortMarketBy('name')" class="sortable-th-btn">Carta <span data-msort="name"></span></button></th>
+                    <th data-msort-th="set" aria-sort="none" class="sortable-th py-2 px-3 font-semibold"><button type="button" onclick="sortMarketBy('set')" class="sortable-th-btn">Edición <span data-msort="set"></span></button></th>
                     <th class="py-2 px-3 font-semibold">Coste</th>
-                    <th onclick="sortMarketBy('cond')" class="sortable-th py-2 px-3 font-semibold">Estado <span data-msort="cond"></span></th>
-                    <th onclick="sortMarketBy('trend')" class="sortable-th py-2 px-3 font-semibold text-right">7D <span data-msort="trend"></span></th>
-                    <th onclick="sortMarketBy('price')" class="sortable-th py-2 px-3 font-semibold text-right">Precio <span data-msort="price"></span></th>
+                    <th data-msort-th="cond" aria-sort="none" class="sortable-th py-2 px-3 font-semibold"><button type="button" onclick="sortMarketBy('cond')" class="sortable-th-btn">Estado <span data-msort="cond"></span></button></th>
+                    <th data-msort-th="trend" aria-sort="none" class="sortable-th py-2 px-3 font-semibold text-right"><button type="button" onclick="sortMarketBy('trend')" class="sortable-th-btn text-right">7D <span data-msort="trend"></span></button></th>
+                    <th data-msort-th="price" aria-sort="none" class="sortable-th py-2 px-3 font-semibold text-right"><button type="button" onclick="sortMarketBy('price')" class="sortable-th-btn text-right">Precio <span data-msort="price"></span></button></th>
                     <th class="py-2 px-3.5 font-semibold text-right">Acción</th>
                   </tr>
                 </thead>
@@ -276,10 +291,10 @@
           <div class="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-ui">
             <div class="flex flex-wrap items-center gap-2">
               <label for="deck-selector" class="mono-num text-[10px] font-bold uppercase text-mut">Mazo:</label>
-              <select id="deck-selector" onchange="selectDeck(this.value)" class="h-8 px-2.5 rounded-[4px] bg-main border border-ui mono-num text-xs font-semibold text-main focus:outline-none focus:border-[var(--accent)]"></select>
+              <select id="deck-selector" onchange="selectDeck(this.value)" class="h-8 px-2.5 rounded-[4px] bg-main border border-ui mono-num text-xs font-semibold text-main focus:border-[var(--accent)]"></select>
 
               <label for="deck-format-select" class="mono-num text-[10px] font-bold uppercase text-mut ml-1">Formato:</label>
-              <select id="deck-format-select" onchange="changeActiveDeckFormat(this.value)" class="h-8 px-2 rounded-[4px] bg-main border border-ui mono-num text-xs text-main focus:outline-none focus:border-[var(--accent)]">
+              <select id="deck-format-select" onchange="changeActiveDeckFormat(this.value)" class="h-8 px-2 rounded-[4px] bg-main border border-ui mono-num text-xs text-main focus:border-[var(--accent)]">
                 <option value="Commander">Commander (100)</option>
                 <option value="Modern">Modern (60)</option>
                 <option value="Standard">Standard (60)</option>
@@ -303,11 +318,11 @@
                   type="text"
                   autocomplete="off"
                   placeholder="Buscar carta para añadir al mazo..."
-                  class="w-full h-8 px-2.5 rounded-[4px] bg-main border border-ui focus:border-[var(--accent)] focus:outline-none text-xs text-main"
+                  class="w-full h-8 px-2.5 rounded-[4px] bg-main border border-ui focus:border-[var(--accent)] text-xs text-main"
                 />
                 <div id="deck-card-search-results" class="live-search-dropdown hidden"></div>
               </div>
-              <button onclick="openScryfallModal('deck')" class="h-8 px-2.5 rounded-[4px] btn-acc mono-num text-[11px] font-semibold shrink-0 cursor-pointer">
+              <button onclick="openScryfallModal('deck')" class="h-8 px-2.5 rounded-[4px] bg-alt border border-ui hover:border-[var(--accent)] mono-num text-[11px] font-semibold text-main shrink-0 cursor-pointer">
                 + Scryfall
               </button>
             </div>
@@ -321,7 +336,10 @@
                 <div id="deck-color-pips" class="flex items-center gap-1"></div>
                 <span id="deck-owned-summary" class="mono-num text-[11px] px-2 py-0.5 rounded-[4px] solid-badge"></span>
               </div>
-              <h1 id="deck-title-line" class="text-base font-bold text-main">Cargando mazo...</h1>
+              <div class="flex flex-wrap items-center gap-2">
+                <h1 id="deck-title-line" class="text-base font-bold text-main">Cargando mazo...</h1>
+                <span id="deck-value-badge" class="mono-num text-[11px] font-bold px-2 py-0.5 rounded-[4px] solid-badge text-acc">€0,00</span>
+              </div>
               <div id="deck-validation-strip" class="flex flex-wrap items-center gap-1.5"></div>
             </div>
 
@@ -336,7 +354,7 @@
               <button onclick="openImportDeckModal()" class="px-2.5 py-1.5 rounded-[4px] bg-main border border-ui hover:border-[var(--accent)] mono-num text-[11px] font-medium text-main cursor-pointer">
                 Importar lista
               </button>
-              <button onclick="toggleHandSimulator()" class="px-3 py-1.5 rounded-[4px] bg-alt border border-ui hover:border-[var(--accent)] text-xs font-medium text-main cursor-pointer">
+              <button id="hand-sim-toggle-btn" onclick="toggleHandSimulator()" aria-expanded="false" aria-controls="hand-sim-panel" class="px-3 py-1.5 rounded-[4px] bg-alt border border-ui hover:border-[var(--accent)] text-xs font-medium text-main cursor-pointer">
                 Simular mano (7)
               </button>
               <button id="deck-missing-btn" onclick="addMissingDeckCardsToCart()" class="px-3 py-1.5 rounded-[4px] btn-acc text-xs font-medium cursor-pointer">
@@ -430,7 +448,7 @@
             </div>
             <div class="h-2.5 w-full bg-alt rounded-[3px] overflow-hidden border border-ui flex">
               <div id="trade-bar-my" class="h-full btn-acc transition-all" style="width: 50%"></div>
-              <div id="trade-bar-their" class="h-full bg-mut/30 transition-all" style="width: 50%"></div>
+              <div id="trade-bar-their" class="h-full trade-bar-their transition-all" style="width: 50%"></div>
             </div>
           </div>
         </div>
@@ -442,7 +460,7 @@
                 <span class="mono-num text-xs font-bold uppercase text-main">Tus cartas seleccionadas</span>
                 <span id="trade-my-count" class="mono-num text-[11px] text-mut">0 activas</span>
               </div>
-              <input id="trade-my-filter" type="text" oninput="renderTradeWorkbench()" placeholder="Filtrar tus cartas..." class="w-full h-7 px-2.5 rounded-[4px] bg-surf border border-ui focus:border-[var(--accent)] focus:outline-none mono-num text-xs text-main" />
+              <input id="trade-my-filter" type="text" oninput="renderTradeWorkbench()" placeholder="Filtrar tus cartas..." class="w-full h-7 px-2.5 rounded-[4px] bg-surf border border-ui focus:border-[var(--accent)] mono-num text-xs text-main" />
             </div>
             <div id="trade-my-list" class="divide-y divide-[var(--border)]"></div>
           </div>
@@ -456,7 +474,7 @@
                   <span id="trade-their-count" class="mono-num text-[11px] text-mut">0 activas</span>
                 </div>
               </div>
-              <input id="trade-their-filter" type="text" oninput="renderTradeWorkbench()" placeholder="Filtrar carpeta de @iker_mtg..." class="w-full h-7 px-2.5 rounded-[4px] bg-surf border border-ui focus:border-[var(--accent)] focus:outline-none mono-num text-xs text-main" />
+              <input id="trade-their-filter" type="text" oninput="renderTradeWorkbench()" placeholder="Filtrar carpeta de @iker_mtg..." class="w-full h-7 px-2.5 rounded-[4px] bg-surf border border-ui focus:border-[var(--accent)] mono-num text-xs text-main" />
             </div>
             <div id="trade-their-list" class="divide-y divide-[var(--border)]"></div>
           </div>
@@ -552,9 +570,10 @@
           </div>
 
           <div id="collection-inventory-pane">
-            <div class="p-3 bg-alt border-b border-ui space-y-2.5">
+            <!-- Sección 1: Filtrar y gestionar vista de inventario -->
+            <div class="p-3 bg-alt border-b border-ui">
               <div class="flex flex-wrap items-center justify-between gap-2">
-                <h2 class="text-xs font-bold uppercase tracking-wider text-main">Inventario de Cartas</h2>
+                <h2 class="text-xs font-bold uppercase tracking-wider text-main">Filtrar inventario</h2>
                 <div class="flex flex-wrap items-center gap-2 w-full sm:w-auto">
                   <div class="flex items-center gap-1 bg-main p-0.5 rounded-[4px] border border-ui" role="group" aria-label="Vista de inventario">
                     <button data-action="set-inv-view" data-iview="grid" class="iview-btn px-2.5 py-0.5 rounded-[3px] mono-num text-[11px] font-medium cursor-pointer">Cuadrícula 63:88</button>
@@ -576,41 +595,41 @@
                   <input id="inv-text-filter" type="text" oninput="renderInventoryTable()" placeholder="Filtrar carta..." class="h-7 px-2.5 rounded-[4px] bg-surf border border-ui mono-num text-xs text-main flex-1 sm:w-44" />
                 </div>
               </div>
+            </div>
 
-              <!-- Barra rápida para añadir cartas del catálogo o desde Scryfall -->
-              <div class="pt-2 border-t border-ui flex flex-wrap items-center gap-2">
-                <span class="mono-num text-[10px] font-bold uppercase text-mut">Añadir a colección:</span>
-                <div class="live-search-wrap relative flex-1 min-w-[200px]">
-                  <input
-                    id="inv-card-search-input"
-                    type="text"
-                    autocomplete="off"
-                    placeholder="Buscar carta para añadir a colección..."
-                    class="w-full h-7 px-2.5 rounded-[4px] bg-surf border border-ui focus:border-[var(--accent)] focus:outline-none text-xs text-main"
-                  />
-                  <input id="inv-selected-card-key" type="hidden" value="" />
-                  <div id="inv-card-search-results" class="live-search-dropdown hidden"></div>
-                </div>
-                <div class="flex items-center gap-1">
-                  <label for="inv-add-qty" class="mono-num text-[10px] text-mut">Cant.</label>
-                  <input id="inv-add-qty" type="number" min="1" max="99" value="1" class="w-14 h-7 px-2 rounded-[4px] bg-surf border border-ui mono-num text-xs text-main text-center focus:outline-none focus:border-[var(--accent)]" />
-                </div>
-                <select id="inv-add-cond" class="h-7 px-2 rounded-[4px] bg-surf border border-ui mono-num text-[11px] text-main">
-                  <option value="NM">NM</option>
-                  <option value="EX">EX</option>
-                  <option value="GD">GD</option>
-                </select>
-                <div class="flex items-center gap-1">
-                  <label for="inv-add-price" class="mono-num text-[10px] text-mut">Coste €</label>
-                  <input id="inv-add-price" type="number" step="0.01" min="0" placeholder="Mercado" class="w-20 h-7 px-2 rounded-[4px] bg-surf border border-ui mono-num text-xs text-main focus:outline-none focus:border-[var(--accent)]" />
-                </div>
-                <button onclick="addCardToInventory()" class="h-7 px-3 rounded-[4px] btn-acc mono-num text-[11px] font-semibold cursor-pointer">
-                  + Añadir
-                </button>
-                <button onclick="openScryfallModal('inventory')" class="h-7 px-2.5 rounded-[4px] bg-surf border border-ui hover:border-[var(--accent)] mono-num text-[11px] font-semibold text-main cursor-pointer">
-                  + Scryfall
-                </button>
+            <!-- Sección 2: Añadir cartas a la colección -->
+            <div class="p-3 bg-surf border-b border-ui flex flex-wrap items-center gap-2">
+              <span class="mono-num text-[10px] font-bold uppercase text-acc">Añadir a colección:</span>
+              <div class="live-search-wrap relative flex-1 min-w-[200px]">
+                <input
+                  id="inv-card-search-input"
+                  type="text"
+                  autocomplete="off"
+                  placeholder="Buscar carta para añadir a colección..."
+                  class="w-full h-7 px-2.5 rounded-[4px] bg-main border border-ui focus:border-[var(--accent)] text-xs text-main"
+                />
+                <input id="inv-selected-card-key" type="hidden" value="" />
+                <div id="inv-card-search-results" class="live-search-dropdown hidden"></div>
               </div>
+              <div class="flex items-center gap-1">
+                <label for="inv-add-qty" class="mono-num text-[10px] text-mut">Cant.</label>
+                <input id="inv-add-qty" type="number" min="1" max="99" value="1" class="w-14 h-7 px-2 rounded-[4px] bg-main border border-ui mono-num text-xs text-main text-center focus:border-[var(--accent)]" />
+              </div>
+              <select id="inv-add-cond" class="h-7 px-2 rounded-[4px] bg-main border border-ui mono-num text-[11px] text-main">
+                <option value="NM">NM</option>
+                <option value="EX">EX</option>
+                <option value="GD">GD</option>
+              </select>
+              <div class="flex items-center gap-1">
+                <label for="inv-add-price" class="mono-num text-[10px] text-mut">Coste €</label>
+                <input id="inv-add-price" type="number" step="0.01" min="0" placeholder="Mercado" class="w-20 h-7 px-2 rounded-[4px] bg-main border border-ui mono-num text-xs text-main focus:border-[var(--accent)]" />
+              </div>
+              <button onclick="addCardToInventory()" class="h-7 px-3 rounded-[4px] btn-acc mono-num text-[11px] font-semibold cursor-pointer">
+                + Añadir
+              </button>
+              <button onclick="openScryfallModal('inventory')" class="h-7 px-2.5 rounded-[4px] bg-alt border border-ui hover:border-[var(--accent)] mono-num text-[11px] font-semibold text-main cursor-pointer">
+                + Scryfall
+              </button>
             </div>
 
             <div id="inventory-grid-wrap" class="p-3.5 bg-main">
@@ -621,13 +640,13 @@
               <table class="data-table text-left">
                 <thead>
                   <tr class="border-b border-ui bg-main mono-num text-[11px] uppercase text-mut">
-                    <th onclick="sortInventoryBy('quantity')" class="sortable-th py-2 px-3.5 font-semibold">Cant. <span data-isort="quantity"></span></th>
-                    <th onclick="sortInventoryBy('name')" class="sortable-th py-2 px-3 font-semibold">Carta <span data-isort="name"></span></th>
-                    <th onclick="sortInventoryBy('setCode')" class="sortable-th py-2 px-3 font-semibold">Edición <span data-isort="setCode"></span></th>
-                    <th onclick="sortInventoryBy('rarity')" class="sortable-th py-2 px-3 font-semibold">Rareza <span data-isort="rarity"></span></th>
-                    <th onclick="sortInventoryBy('conditionGrade')" class="sortable-th py-2 px-3 font-semibold">Estado <span data-isort="conditionGrade"></span></th>
-                    <th onclick="sortInventoryBy('unitPrice')" class="sortable-th py-2 px-3 font-semibold text-right">Valor Unit. <span data-isort="unitPrice"></span></th>
-                    <th onclick="sortInventoryBy('total')" class="sortable-th py-2 px-3.5 font-semibold text-right">Total <span data-isort="total"></span></th>
+                    <th data-isort-th="quantity" aria-sort="none" class="sortable-th py-2 px-3.5 font-semibold"><button type="button" onclick="sortInventoryBy('quantity')" class="sortable-th-btn">Cant. <span data-isort="quantity"></span></button></th>
+                    <th data-isort-th="name" aria-sort="none" class="sortable-th py-2 px-3 font-semibold"><button type="button" onclick="sortInventoryBy('name')" class="sortable-th-btn">Carta <span data-isort="name"></span></button></th>
+                    <th data-isort-th="setCode" aria-sort="none" class="sortable-th py-2 px-3 font-semibold"><button type="button" onclick="sortInventoryBy('setCode')" class="sortable-th-btn">Edición <span data-isort="setCode"></span></button></th>
+                    <th data-isort-th="rarity" aria-sort="none" class="sortable-th py-2 px-3 font-semibold"><button type="button" onclick="sortInventoryBy('rarity')" class="sortable-th-btn">Rareza <span data-isort="rarity"></span></button></th>
+                    <th data-isort-th="conditionGrade" aria-sort="none" class="sortable-th py-2 px-3 font-semibold"><button type="button" onclick="sortInventoryBy('conditionGrade')" class="sortable-th-btn">Estado <span data-isort="conditionGrade"></span></button></th>
+                    <th data-isort-th="unitPrice" aria-sort="none" class="sortable-th py-2 px-3 font-semibold text-right"><button type="button" onclick="sortInventoryBy('unitPrice')" class="sortable-th-btn text-right">Valor Unit. <span data-isort="unitPrice"></span></button></th>
+                    <th data-isort-th="total" aria-sort="none" class="sortable-th py-2 px-3.5 font-semibold text-right"><button type="button" onclick="sortInventoryBy('total')" class="sortable-th-btn text-right">Total <span data-isort="total"></span></button></th>
                     <th class="py-2 px-3 font-semibold text-right">Acción</th>
                   </tr>
                 </thead>
@@ -643,7 +662,7 @@
 
         <!-- Historial de Pedidos (colapsable) -->
         <div class="bg-surf border border-ui rounded-[6px] overflow-hidden">
-          <button onclick="toggleOrdersHistory()" class="w-full px-3.5 py-2.5 bg-alt border-b border-ui flex items-center justify-between text-left cursor-pointer">
+          <button id="orders-history-toggle-btn" type="button" onclick="toggleOrdersHistory()" aria-expanded="false" aria-controls="orders-history-panel" class="w-full px-3.5 py-2.5 bg-alt border-b border-ui flex items-center justify-between text-left cursor-pointer">
             <div class="flex items-center gap-2">
               <span class="mono-num text-xs font-bold uppercase text-main">Historial de Pedidos</span>
               <span id="orders-count-badge" class="mono-num text-[10px] px-1.5 py-0.5 rounded-[3px] solid-badge">0 pedidos</span>
@@ -660,7 +679,7 @@
       <section id="view-carta" class="module-section hidden space-y-4">
         <div class="bg-surf border border-ui rounded-[6px] px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2">
           <div class="flex flex-wrap items-center gap-2.5 min-w-0">
-            <button type="button" data-action="close-card-page" class="px-2.5 py-1 rounded-[4px] bg-main border border-ui hover:border-[var(--accent)] mono-num text-[11px] font-semibold text-main cursor-pointer transition-colors shrink-0">
+            <button id="card-page-back-btn" type="button" data-action="close-card-page" class="px-2.5 py-1 rounded-[4px] bg-main border border-ui hover:border-[var(--accent)] mono-num text-[11px] font-semibold text-main cursor-pointer transition-colors shrink-0">
               ← Volver a Mercado
             </button>
             <nav aria-label="Ruta de carta" class="mono-num text-[11px] text-mut truncate">
@@ -678,11 +697,11 @@
   <!-- ========================================================================
        MODAL DE FICHA DETALLADA DE CARTA
        ======================================================================== -->
-  <div id="card-detail-modal" onclick="if (event.target === this) closeCardDetailModal()" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/50 p-3">
+  <div id="card-detail-modal" role="dialog" aria-modal="true" aria-labelledby="detail-modal-title" onclick="if (event.target === this) closeCardDetailModal()" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/50 p-3">
     <div class="bg-surf border border-ui rounded-[6px] w-full max-w-2xl max-h-[90vh] overflow-y-auto">
       <div class="px-4 py-3 border-b border-ui bg-alt flex items-center justify-between">
         <span id="detail-modal-title" class="mono-num text-xs font-bold uppercase text-main">Ficha de Carta</span>
-        <button onclick="closeCardDetailModal()" class="px-2 py-0.5 rounded-[4px] bg-surf border border-ui mono-num text-[11px] text-mut hover:text-main cursor-pointer">Cerrar</button>
+        <button type="button" onclick="closeCardDetailModal()" class="px-2 py-0.5 rounded-[4px] bg-surf border border-ui mono-num text-[11px] text-mut hover:text-main cursor-pointer">Cerrar</button>
       </div>
       <div id="detail-modal-body" class="p-4"></div>
     </div>
@@ -691,14 +710,14 @@
   <!-- ========================================================================
        MODAL BUSCADOR EN VIVO SCRYFALL (IMPORTACIÓN DIRECTA A H2)
        ======================================================================== -->
-  <div id="scryfall-modal" onclick="if (event.target === this) closeScryfallModal()" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/50 p-3">
+  <div id="scryfall-modal" role="dialog" aria-modal="true" aria-labelledby="scryfall-modal-title" onclick="if (event.target === this) closeScryfallModal()" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/50 p-3">
     <div class="bg-surf border border-ui rounded-[6px] w-full max-w-4xl max-h-[90vh] flex flex-col overflow-hidden">
       <div class="px-4 py-3 border-b border-ui bg-alt flex items-center justify-between gap-2">
         <div>
-          <span class="mono-num text-xs font-bold uppercase text-main">Buscador en vivo · Scryfall API</span>
+          <span id="scryfall-modal-title" class="mono-num text-xs font-bold uppercase text-main">Buscador en vivo · Scryfall API</span>
           <span id="scryfall-context-badge" class="ml-2 mono-num text-[10px] px-1.5 py-0.5 rounded-[3px] bg-acc-soft uppercase">Catálogo</span>
         </div>
-        <button onclick="closeScryfallModal()" class="px-2 py-0.5 rounded-[4px] bg-surf border border-ui mono-num text-[11px] text-mut hover:text-main cursor-pointer">Cerrar</button>
+        <button type="button" onclick="closeScryfallModal()" class="px-2 py-0.5 rounded-[4px] bg-surf border border-ui mono-num text-[11px] text-mut hover:text-main cursor-pointer">Cerrar</button>
       </div>
 
       <div class="p-3.5 border-b border-ui bg-main flex flex-col sm:flex-row gap-2">
@@ -707,7 +726,7 @@
           type="text"
           onkeydown="if (event.key === 'Enter') runScryfallSearch()"
           placeholder="Ej: Lightning Bolt, Black Lotus, Atraxa, t:dragon cmc<=4..."
-          class="flex-1 h-8 px-3 rounded-[4px] bg-surf border border-ui focus:border-[var(--accent)] focus:outline-none mono-num text-xs text-main"
+          class="flex-1 h-8 px-3 rounded-[4px] bg-surf border border-ui focus:border-[var(--accent)] mono-num text-xs text-main"
         />
         <button id="scryfall-search-btn" onclick="runScryfallSearch()" class="h-8 px-4 rounded-[4px] btn-acc mono-num text-xs font-semibold shrink-0 cursor-pointer">
           Buscar
@@ -725,11 +744,11 @@
   <!-- ========================================================================
        MODAL DE INICIO DE SESIÓN / CREAR CUENTA
        ======================================================================== -->
-  <div id="auth-modal" onclick="if (event.target === this) closeAuthModal()" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/50 p-3">
+  <div id="auth-modal" role="dialog" aria-modal="true" aria-labelledby="auth-modal-title" onclick="if (event.target === this) closeAuthModal()" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/50 p-3">
     <div class="bg-surf border border-ui rounded-[6px] w-full max-w-sm overflow-hidden">
       <div class="px-4 py-3 border-b border-ui bg-alt flex items-center justify-between">
         <span class="mono-num text-xs font-bold uppercase text-main" id="auth-modal-title">Cuenta · CANJE · MTG</span>
-        <button onclick="closeAuthModal()" class="px-2 py-0.5 rounded-[4px] bg-surf border border-ui mono-num text-[11px] text-mut hover:text-main cursor-pointer">Cerrar</button>
+        <button type="button" onclick="closeAuthModal()" class="px-2 py-0.5 rounded-[4px] bg-surf border border-ui mono-num text-[11px] text-mut hover:text-main cursor-pointer">Cerrar</button>
       </div>
 
       <!-- Vista Login / Registro con pestañas -->
@@ -745,11 +764,11 @@
         <form id="auth-login-form" onsubmit="event.preventDefault(); submitLogin();" class="space-y-3">
           <div class="space-y-1">
             <label for="login-identity-input" class="mono-num text-[10px] font-bold uppercase text-mut block">Correo o usuario</label>
-            <input id="login-identity-input" type="text" value="coleccionista@canje.gg" placeholder="coleccionista@canje.gg o @usuario" class="w-full h-8 px-2.5 rounded-[4px] bg-main border border-ui focus:border-[var(--accent)] focus:outline-none mono-num text-xs text-main" required />
+            <input id="login-identity-input" type="text" value="coleccionista@canje.gg" placeholder="coleccionista@canje.gg o @usuario" class="w-full h-8 px-2.5 rounded-[4px] bg-main border border-ui focus:border-[var(--accent)] mono-num text-xs text-main" required />
           </div>
           <div class="space-y-1">
             <label for="login-pass-input" class="mono-num text-[10px] font-bold uppercase text-mut block">Contraseña</label>
-            <input id="login-pass-input" type="password" value="canje123" placeholder="Tu contraseña" class="w-full h-8 px-2.5 rounded-[4px] bg-main border border-ui focus:border-[var(--accent)] focus:outline-none mono-num text-xs text-main" required />
+            <input id="login-pass-input" type="password" value="canje123" placeholder="Tu contraseña" class="w-full h-8 px-2.5 rounded-[4px] bg-main border border-ui focus:border-[var(--accent)] mono-num text-xs text-main" required />
           </div>
           <div class="p-2 rounded-[4px] bg-main border border-ui mono-num text-[10px] text-mut">
             Demo: <strong class="text-main">coleccionista@canje.gg</strong> / <strong class="text-main">canje123</strong>
@@ -763,15 +782,15 @@
         <form id="auth-register-form" onsubmit="event.preventDefault(); submitRegister();" class="hidden space-y-3">
           <div class="space-y-1">
             <label for="reg-handle-input" class="mono-num text-[10px] font-bold uppercase text-mut block">Usuario (@handle)</label>
-            <input id="reg-handle-input" type="text" placeholder="@tu_usuario" class="w-full h-8 px-2.5 rounded-[4px] bg-main border border-ui focus:border-[var(--accent)] focus:outline-none mono-num text-xs text-main" required />
+            <input id="reg-handle-input" type="text" placeholder="@tu_usuario" class="w-full h-8 px-2.5 rounded-[4px] bg-main border border-ui focus:border-[var(--accent)] mono-num text-xs text-main" required />
           </div>
           <div class="space-y-1">
             <label for="reg-email-input" class="mono-num text-[10px] font-bold uppercase text-mut block">Correo electrónico</label>
-            <input id="reg-email-input" type="email" placeholder="nombre@correo.com" class="w-full h-8 px-2.5 rounded-[4px] bg-main border border-ui focus:border-[var(--accent)] focus:outline-none mono-num text-xs text-main" required />
+            <input id="reg-email-input" type="email" placeholder="nombre@correo.com" class="w-full h-8 px-2.5 rounded-[4px] bg-main border border-ui focus:border-[var(--accent)] mono-num text-xs text-main" required />
           </div>
           <div class="space-y-1">
             <label for="reg-pass-input" class="mono-num text-[10px] font-bold uppercase text-mut block">Contraseña</label>
-            <input id="reg-pass-input" type="password" minlength="4" placeholder="Mínimo 4 caracteres" class="w-full h-8 px-2.5 rounded-[4px] bg-main border border-ui focus:border-[var(--accent)] focus:outline-none mono-num text-xs text-main" required />
+            <input id="reg-pass-input" type="password" minlength="4" placeholder="Mínimo 4 caracteres" class="w-full h-8 px-2.5 rounded-[4px] bg-main border border-ui focus:border-[var(--accent)] mono-num text-xs text-main" required />
           </div>
           <button id="register-submit-btn" type="submit" class="w-full py-2 rounded-[4px] btn-acc mono-num text-xs font-semibold cursor-pointer">
             Crear cuenta
@@ -796,21 +815,21 @@
   <!-- ========================================================================
        MODAL PARA CREAR NUEVO MAZO
        ======================================================================== -->
-  <div id="new-deck-modal" onclick="if (event.target === this) closeNewDeckModal()" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/50 p-3">
+  <div id="new-deck-modal" role="dialog" aria-modal="true" aria-labelledby="new-deck-modal-title" onclick="if (event.target === this) closeNewDeckModal()" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/50 p-3">
     <div class="bg-surf border border-ui rounded-[6px] w-full max-w-sm overflow-hidden">
       <div class="px-4 py-3 border-b border-ui bg-alt flex items-center justify-between">
-        <span class="mono-num text-xs font-bold uppercase text-main">Crear nuevo mazo</span>
-        <button onclick="closeNewDeckModal()" class="px-2 py-0.5 rounded-[4px] bg-surf border border-ui mono-num text-[11px] text-mut hover:text-main cursor-pointer">Cerrar</button>
+        <span id="new-deck-modal-title" class="mono-num text-xs font-bold uppercase text-main">Crear nuevo mazo</span>
+        <button type="button" onclick="closeNewDeckModal()" class="px-2 py-0.5 rounded-[4px] bg-surf border border-ui mono-num text-[11px] text-mut hover:text-main cursor-pointer">Cerrar</button>
       </div>
 
       <div class="p-4 space-y-3">
         <div class="space-y-1">
           <label for="new-deck-name" class="mono-num text-[10px] font-bold uppercase text-mut block">Nombre del mazo</label>
-          <input id="new-deck-name" type="text" onkeydown="if (event.key === 'Enter') createNewDeck()" placeholder="Ej. Dimir Frog Tempo" class="w-full h-8 px-2.5 rounded-[4px] bg-main border border-ui focus:border-[var(--accent)] focus:outline-none text-xs text-main" />
+          <input id="new-deck-name" type="text" onkeydown="if (event.key === 'Enter') createNewDeck()" placeholder="Ej. Dimir Frog Tempo" class="w-full h-8 px-2.5 rounded-[4px] bg-main border border-ui focus:border-[var(--accent)] text-xs text-main" />
         </div>
         <div class="space-y-1">
           <label for="new-deck-format" class="mono-num text-[10px] font-bold uppercase text-mut block">Formato</label>
-          <select id="new-deck-format" class="w-full h-8 px-2 rounded-[4px] bg-main border border-ui mono-num text-xs text-main focus:outline-none focus:border-[var(--accent)]">
+          <select id="new-deck-format" class="w-full h-8 px-2 rounded-[4px] bg-main border border-ui mono-num text-xs text-main focus:border-[var(--accent)]">
             <option value="Commander">Commander (100 cartas · singleton)</option>
             <option value="Modern">Modern (60 cartas · máx. 4 copias)</option>
             <option value="Standard">Standard (60 cartas · máx. 4 copias)</option>
@@ -829,11 +848,11 @@
   <!-- ========================================================================
        MODAL PARA IMPORTAR LISTA DE MAZO (MTGO / ARENA)
        ======================================================================== -->
-  <div id="import-deck-modal" onclick="if (event.target === this) closeImportDeckModal()" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/50 p-3">
+  <div id="import-deck-modal" role="dialog" aria-modal="true" aria-labelledby="import-deck-modal-title" onclick="if (event.target === this) closeImportDeckModal()" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/50 p-3">
     <div class="bg-surf border border-ui rounded-[6px] w-full max-w-md overflow-hidden">
       <div class="px-4 py-3 border-b border-ui bg-alt flex items-center justify-between">
-        <span class="mono-num text-xs font-bold uppercase text-main">Importar lista (MTGO / Arena)</span>
-        <button onclick="closeImportDeckModal()" class="px-2 py-0.5 rounded-[4px] bg-surf border border-ui mono-num text-[11px] text-mut hover:text-main cursor-pointer">Cerrar</button>
+        <span id="import-deck-modal-title" class="mono-num text-xs font-bold uppercase text-main">Importar lista (MTGO / Arena)</span>
+        <button type="button" onclick="closeImportDeckModal()" class="px-2 py-0.5 rounded-[4px] bg-surf border border-ui mono-num text-[11px] text-mut hover:text-main cursor-pointer">Cerrar</button>
       </div>
 
       <div class="p-4 space-y-3">
@@ -843,7 +862,7 @@
             id="import-deck-textarea"
             rows="8"
             placeholder="4 Lightning Bolt [2X2]&#10;1 Sol Ring [CMM]"
-            class="w-full p-2.5 rounded-[4px] bg-main border border-ui focus:border-[var(--accent)] focus:outline-none mono-num text-xs text-main resize-y"
+            class="w-full p-2.5 rounded-[4px] bg-main border border-ui focus:border-[var(--accent)] mono-num text-xs text-main resize-y"
           ></textarea>
         </div>
         <div id="import-deck-result" class="hidden p-2.5 rounded-[4px] bg-main border border-ui mono-num text-[11px] space-y-1"></div>
@@ -862,10 +881,10 @@
   <!-- ========================================================================
        MODAL PARA IMPORTAR COLECCIÓN CSV (CARTERA / P&L)
        ======================================================================== -->
-  <div id="import-csv-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/50 p-3">
+  <div id="import-csv-modal" role="dialog" aria-modal="true" aria-labelledby="import-csv-modal-title" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/50 p-3">
     <div class="bg-surf border border-ui rounded-[6px] w-full max-w-lg overflow-hidden">
       <div class="px-4 py-3 border-b border-ui bg-alt flex items-center justify-between">
-        <span class="mono-num text-xs font-bold uppercase text-main">Importar Colección (CSV)</span>
+        <span id="import-csv-modal-title" class="mono-num text-xs font-bold uppercase text-main">Importar Colección (CSV)</span>
         <button type="button" data-action="close-import-csv" class="px-2 py-0.5 rounded-[4px] bg-surf border border-ui mono-num text-[11px] text-mut hover:text-main cursor-pointer">Cerrar</button>
       </div>
 
@@ -886,7 +905,7 @@
             id="import-csv-textarea"
             rows="8"
             placeholder="name,set_code,quantity,condition,unit_price&#10;&quot;The One Ring&quot;,LTR,1,NM,78.00&#10;Sol Ring,CMM,4,NM,1.50"
-            class="w-full p-2.5 rounded-[4px] bg-main border border-ui focus:border-[var(--accent)] focus:outline-none mono-num text-xs text-main resize-y"
+            class="w-full p-2.5 rounded-[4px] bg-main border border-ui focus:border-[var(--accent)] mono-num text-xs text-main resize-y"
           ></textarea>
         </div>
         <div id="import-csv-result" class="hidden p-2.5 rounded-[4px] bg-main border border-ui mono-num text-[11px] space-y-1"></div>
@@ -905,16 +924,16 @@
   <!-- ========================================================================
        CAJÓN LATERAL DESLIZABLE DE CESTA DE COMPRA (AGRUPADA POR VENDEDOR)
        ======================================================================== -->
-  <div id="cart-drawer" onclick="if (event.target === this) openCartDrawer(false)" class="fixed inset-0 z-50 hidden justify-end bg-black/45">
-    <div class="w-full max-w-[380px] h-full bg-surf border-l border-ui flex flex-col">
+  <div id="cart-drawer" role="dialog" aria-modal="true" aria-labelledby="cart-drawer-title" aria-hidden="true" onclick="if (event.target === this) openCartDrawer(false)" class="fixed inset-0 z-50 justify-end bg-black/45">
+    <div class="cart-drawer-panel w-full max-w-[380px] h-full bg-surf border-l border-ui flex flex-col">
       <div class="px-4 py-3 bg-alt border-b border-ui flex items-center justify-between">
         <div>
-          <h2 class="mono-num text-xs font-bold uppercase text-main">Cesta de Compra</h2>
+          <h2 id="cart-drawer-title" class="mono-num text-xs font-bold uppercase text-main">Cesta de Compra</h2>
           <div id="cart-sellers-summary" class="mono-num text-[10px] text-mut">0 vendedores</div>
         </div>
         <div class="flex items-center gap-1.5">
-          <button onclick="optimizeCartSellers()" class="px-2 py-0.5 rounded-[4px] bg-surf border border-ui hover:border-[var(--accent)] mono-num text-[10px] font-medium text-main cursor-pointer">Optimizar</button>
-          <button onclick="openCartDrawer(false)" class="px-2 py-0.5 rounded-[4px] bg-surf border border-ui mono-num text-[11px] text-mut hover:text-main cursor-pointer">Cerrar</button>
+          <button type="button" onclick="optimizeCartSellers()" class="px-2 py-0.5 rounded-[4px] bg-surf border border-ui hover:border-[var(--accent)] mono-num text-[10px] font-medium text-main cursor-pointer">Optimizar</button>
+          <button type="button" onclick="openCartDrawer(false)" class="px-2 py-0.5 rounded-[4px] bg-surf border border-ui mono-num text-[11px] text-mut hover:text-main cursor-pointer">Cerrar</button>
         </div>
       </div>
 
@@ -940,8 +959,30 @@
     </div>
   </div>
 
+  <!-- ========================================================================
+       MODAL DE CONFIRMACIÓN ACCESIBLE (REEMPLAZA window.confirm)
+       ======================================================================== -->
+  <div id="confirm-modal" role="alertdialog" aria-modal="true" aria-labelledby="confirm-modal-title" aria-describedby="confirm-modal-message" class="fixed inset-0 z-[60] hidden items-center justify-center bg-black/55 p-3">
+    <div class="bg-surf border border-ui rounded-[6px] w-full max-w-sm overflow-hidden shadow-lg">
+      <div class="px-4 py-3 border-b border-ui bg-alt flex items-center justify-between">
+        <span id="confirm-modal-title" class="mono-num text-xs font-bold uppercase text-main">Confirmar acción</span>
+        <button id="confirm-modal-close-btn" type="button" class="px-2 py-0.5 rounded-[4px] bg-surf border border-ui mono-num text-[11px] text-mut hover:text-main cursor-pointer">Cerrar</button>
+      </div>
+      <div class="p-4 space-y-4">
+        <p id="confirm-modal-message" class="text-xs text-main leading-relaxed"></p>
+        <div class="flex items-center justify-end gap-2">
+          <button id="confirm-modal-cancel-btn" type="button" class="px-3 py-1.5 rounded-[4px] bg-main border border-ui mono-num text-xs text-mut hover:text-main cursor-pointer">Cancelar</button>
+          <button id="confirm-modal-ok-btn" type="button" class="px-3.5 py-1.5 rounded-[4px] btn-acc mono-num text-xs font-semibold cursor-pointer">Confirmar</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- Toast de notificaciones -->
-  <div id="toast-box" class="fixed bottom-4 right-4 z-50 hidden px-3.5 py-2 rounded-[5px] solid-badge mono-num text-xs font-medium shadow-md"></div>
+  <div id="toast-box" role="status" aria-live="polite" aria-atomic="true" class="fixed bottom-4 right-4 z-50 hidden px-3.5 py-2 rounded-[5px] solid-badge toast-info mono-num text-xs font-medium shadow-md">
+    <span id="toast-msg" class="flex-1"></span>
+    <button id="toast-close-btn" type="button" onclick="hideToast()" aria-label="Cerrar notificación" class="px-1 rounded-[3px] text-mut hover:text-main cursor-pointer leading-none">×</button>
+  </div>
 
   <script src="js/api.js"></script>
   <script src="js/app.js"></script>

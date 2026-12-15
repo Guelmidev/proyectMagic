@@ -20,6 +20,13 @@ const FORMAT_RULES = {
 
 const SYNTAX_CHIPS = ['c:w', 'c:u', 'c:b', 'c:r', 'c:g', 't:creature', 'cmc<=2', 'f:commander', 'e:mh3', 'is:foil'];
 
+const MODULE_LABELS = {
+  mercado: 'Mercado',
+  mazos: 'Mazos',
+  intercambios: 'Intercambios',
+  coleccion: 'Mi Colección'
+};
+
 // --- Estado global ---
 let activeModule = 'mercado';
 let activeTheme = 'tiza';
@@ -32,9 +39,15 @@ let invSort = { key: 'total', dir: 'desc' };
 let toastTimer = null;
 let activeInspectedCardId = null;
 let lastHoverKey = '';
-let savedMarketScrollY = 0;
+let cardPageOriginModule = 'mercado';
+let cardPageOriginScrollY = 0;
 let activeCardPageId = null;
+let lastCardPageKey = null;
 let cardPageSeq = 0;
+let inventoryLoadError = false;
+let cartInitialLoaded = false;
+let lastCartCount = 0;
+let confirmModalResolver = null;
 
 let currentUser = {
   loggedIn: false,
@@ -185,13 +198,258 @@ function formatDateShort(iso) {
   }
 }
 
-function showToast(msg) {
+function showToast(msg, type = 'info') {
   const box = document.getElementById('toast-box');
   if (!box) return;
-  box.textContent = msg;
-  box.classList.remove('hidden');
+  const msgEl = document.getElementById('toast-msg');
+  if (msgEl) msgEl.textContent = msg;
+  else box.textContent = msg;
+
+  const validType = (type === 'success' || type === 'error') ? type : 'info';
+  box.classList.remove('toast-info', 'toast-success', 'toast-error', 'hidden');
+  box.classList.add(`toast-${validType}`);
+
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => box.classList.add('hidden'), 2800);
+  toastTimer = setTimeout(() => hideToast(), 3200);
+}
+
+function hideToast() {
+  const box = document.getElementById('toast-box');
+  if (box) box.classList.add('hidden');
+  clearTimeout(toastTimer);
+}
+
+// --- Gestión accesible de foco y overlays (modales + drawer) ---
+const OVERLAY_IDS_PRIORITY = [
+  'confirm-modal',
+  'auth-modal',
+  'new-deck-modal',
+  'import-deck-modal',
+  'import-csv-modal',
+  'card-detail-modal',
+  'scryfall-modal',
+  'cart-drawer'
+];
+
+function isOverlayOpen(el) {
+  if (!el) return false;
+  if (el.id === 'cart-drawer') return el.classList.contains('is-open');
+  return !el.classList.contains('hidden');
+}
+
+function getActiveOverlayElement() {
+  for (const id of OVERLAY_IDS_PRIORITY) {
+    const el = document.getElementById(id);
+    if (isOverlayOpen(el)) return el;
+  }
+  return null;
+}
+
+function isAnyOverlayOpen() {
+  return Boolean(getActiveOverlayElement());
+}
+
+function getFocusableElements(container) {
+  if (!container) return [];
+  const selector = 'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+  return Array.from(container.querySelectorAll(selector)).filter(el => {
+    return el.offsetParent !== null && getComputedStyle(el).visibility !== 'hidden';
+  });
+}
+
+function openOverlayFocus(el, wasOpen, preferredEl = null) {
+  if (!el) return;
+  if (!wasOpen) {
+    const active = document.activeElement;
+    if (active && active !== document.body && !el.contains(active)) {
+      el._prevFocus = active;
+    }
+  }
+  requestAnimationFrame(() => {
+    if (!isOverlayOpen(el)) return;
+    if (preferredEl && typeof preferredEl.focus === 'function' && preferredEl.offsetParent !== null) {
+      preferredEl.focus();
+      return;
+    }
+    const focusables = getFocusableElements(el);
+    if (focusables.length) {
+      focusables[0].focus();
+    } else {
+      el.setAttribute('tabindex', '-1');
+      el.focus();
+    }
+  });
+}
+
+function closeOverlayFocus(el) {
+  if (!el) return;
+  const prev = el._prevFocus;
+  el._prevFocus = null;
+  if (prev && typeof prev.focus === 'function' && document.contains(prev)) {
+    requestAnimationFrame(() => {
+      try { prev.focus(); } catch (e) {}
+    });
+  }
+}
+
+// --- Modal de confirmación accesible (reemplaza window.confirm) ---
+function openConfirmModal({ title = 'Confirmar acción', message = '', confirmLabel = 'Confirmar', danger = false } = {}) {
+  const modal = document.getElementById('confirm-modal');
+  if (!modal) return Promise.resolve(false);
+
+  if (confirmModalResolver) {
+    const prev = confirmModalResolver;
+    confirmModalResolver = null;
+    prev(false);
+  }
+
+  const wasOpen = isOverlayOpen(modal);
+  const titleEl = document.getElementById('confirm-modal-title');
+  const msgEl = document.getElementById('confirm-modal-message');
+  const okBtn = document.getElementById('confirm-modal-ok-btn');
+  const cancelBtn = document.getElementById('confirm-modal-cancel-btn');
+
+  if (titleEl) titleEl.textContent = title;
+  if (msgEl) msgEl.textContent = message;
+  if (okBtn) {
+    okBtn.textContent = confirmLabel;
+    if (danger) {
+      okBtn.style.backgroundColor = 'var(--neg)';
+      okBtn.style.borderColor = 'var(--neg)';
+      okBtn.style.color = 'var(--neg-ink)';
+    } else {
+      okBtn.style.backgroundColor = '';
+      okBtn.style.borderColor = '';
+      okBtn.style.color = '';
+    }
+  }
+
+  modal.classList.remove('hidden');
+  modal.classList.add('flex');
+  openOverlayFocus(modal, wasOpen, cancelBtn || okBtn);
+
+  return new Promise(resolve => {
+    confirmModalResolver = resolve;
+  });
+}
+
+function resolveConfirmModal(result) {
+  const modal = document.getElementById('confirm-modal');
+  if (modal) {
+    modal.classList.add('hidden');
+    modal.classList.remove('flex');
+    closeOverlayFocus(modal);
+  }
+  if (confirmModalResolver) {
+    const fn = confirmModalResolver;
+    confirmModalResolver = null;
+    fn(Boolean(result));
+  }
+}
+
+// --- Helpers de Skeleton y Error recuperable (UI-03) ---
+function renderErrorState(message, retryAction) {
+  return `
+    <div class="py-8 px-4 text-center space-y-2.5">
+      <div class="mono-num text-xs font-semibold" style="color:var(--neg);">${escapeHtml(message)}</div>
+      ${retryAction ? `<button type="button" data-action="${escapeHtml(retryAction)}" class="px-3 py-1.5 rounded-[4px] bg-surf border border-ui hover:border-[var(--accent)] mono-num text-[11px] font-semibold text-main cursor-pointer">↻ Reintentar</button>` : ''}
+    </div>
+  `;
+}
+
+function renderCarouselSkeleton(count = 6) {
+  return Array.from({ length: count }).map(() => `
+    <div class="carousel-item bg-main border border-ui rounded-[6px] overflow-hidden flex flex-col">
+      <div class="px-2.5 py-2 bg-surf border-b border-ui flex items-center justify-between gap-2">
+        <div class="skeleton skeleton-shimmer h-3 w-20"></div>
+        <div class="skeleton skeleton-shimmer h-3 w-12"></div>
+      </div>
+      <div class="p-2 bg-main">
+        <div class="mtg-card-frame skeleton skeleton-shimmer"></div>
+      </div>
+      <div class="p-2.5 bg-surf border-t border-ui space-y-2">
+        <div class="skeleton skeleton-shimmer h-3.5 w-3/4"></div>
+        <div class="skeleton skeleton-shimmer h-2.5 w-1/2"></div>
+        <div class="flex items-center justify-between pt-1.5 border-t border-ui">
+          <div class="skeleton skeleton-shimmer h-4 w-14"></div>
+          <div class="skeleton skeleton-shimmer h-6 w-16"></div>
+        </div>
+      </div>
+    </div>
+  `).join('');
+}
+
+function renderMarketTableSkeleton(rows = 8) {
+  return Array.from({ length: rows }).map(() => `
+    <tr>
+      <td class="py-2 px-3.5">
+        <div class="flex items-center gap-2.5">
+          <div class="mtg-thumb-frame skeleton skeleton-shimmer"></div>
+          <div class="space-y-1.5 flex-1">
+            <div class="skeleton skeleton-shimmer h-3 w-36"></div>
+            <div class="skeleton skeleton-shimmer h-2.5 w-24"></div>
+          </div>
+        </div>
+      </td>
+      <td class="py-2 px-3"><div class="skeleton skeleton-shimmer h-3 w-10"></div></td>
+      <td class="py-2 px-3"><div class="skeleton skeleton-shimmer h-4 w-12"></div></td>
+      <td class="py-2 px-3"><div class="skeleton skeleton-shimmer h-3 w-8"></div></td>
+      <td class="py-2 px-3"><div class="skeleton skeleton-shimmer h-3 w-12 ml-auto"></div></td>
+      <td class="py-2 px-3"><div class="skeleton skeleton-shimmer h-3.5 w-14 ml-auto"></div></td>
+      <td class="py-2 px-3.5"><div class="skeleton skeleton-shimmer h-6 w-16 ml-auto"></div></td>
+    </tr>
+  `).join('');
+}
+
+function renderCardPageSkeleton() {
+  return `
+    <div class="card-page-grid">
+      <div class="space-y-3">
+        <div class="mtg-card-frame skeleton skeleton-shimmer"></div>
+        <div class="flex gap-1.5">
+          <div class="skeleton skeleton-shimmer h-5 w-14"></div>
+          <div class="skeleton skeleton-shimmer h-5 w-16"></div>
+          <div class="skeleton skeleton-shimmer h-5 w-10"></div>
+        </div>
+      </div>
+      <div class="space-y-4">
+        <div class="space-y-2 pb-4 border-b border-ui">
+          <div class="skeleton skeleton-shimmer h-6 w-2/3"></div>
+          <div class="skeleton skeleton-shimmer h-3.5 w-1/3"></div>
+          <div class="skeleton skeleton-shimmer h-7 w-40 mt-2"></div>
+        </div>
+        <div class="skeleton skeleton-shimmer h-24 w-full"></div>
+        <div class="flex flex-wrap gap-2">
+          <div class="skeleton skeleton-shimmer h-9 w-32"></div>
+          <div class="skeleton skeleton-shimmer h-9 w-32"></div>
+          <div class="skeleton skeleton-shimmer h-9 w-36"></div>
+        </div>
+        <div class="skeleton skeleton-shimmer h-32 w-full"></div>
+      </div>
+    </div>
+  `;
+}
+
+function renderScryfallSkeleton(count = 8) {
+  return `
+    <div class="scryfall-results-grid">
+      ${Array.from({ length: count }).map(() => `
+        <div class="bg-main border border-ui rounded-[6px] overflow-hidden flex flex-col">
+          <div class="px-2 py-1.5 bg-surf border-b border-ui flex items-center justify-between">
+            <div class="skeleton skeleton-shimmer h-3 w-10"></div>
+            <div class="skeleton skeleton-shimmer h-3 w-12"></div>
+          </div>
+          <div class="p-2 bg-main">
+            <div class="mtg-card-frame skeleton skeleton-shimmer"></div>
+          </div>
+          <div class="p-2 bg-surf border-t border-ui space-y-2">
+            <div class="skeleton skeleton-shimmer h-3 w-3/4"></div>
+            <div class="skeleton skeleton-shimmer h-6 w-full"></div>
+          </div>
+        </div>
+      `).join('')}
+    </div>
+  `;
 }
 
 function scryfallFallbackUrl(cardName, version = 'normal', setCode = '') {
@@ -272,9 +530,8 @@ function setTheme(themeKey, silent = false) {
 
   document.querySelectorAll('.theme-btn').forEach(btn => {
     const act = btn.getAttribute('data-theme-btn') === themeKey;
-    btn.style.backgroundColor = act ? 'var(--accent)' : 'var(--bg)';
-    btn.style.color = act ? 'var(--accent-ink)' : 'var(--ink)';
-    btn.style.borderColor = act ? 'var(--accent)' : 'var(--border)';
+    btn.classList.toggle('is-active', act);
+    btn.setAttribute('aria-pressed', act ? 'true' : 'false');
   });
 
   try {
@@ -282,7 +539,7 @@ function setTheme(themeKey, silent = false) {
   } catch (e) {}
 
   if (activeModule === 'coleccion') renderPortfolioChart();
-  if (!silent) showToast(`Tema aplicado: ${THEMES[themeKey]}`);
+  if (!silent) showToast(`Tema aplicado: ${THEMES[themeKey]}`, 'info');
 }
 
 // ============================================================================
@@ -343,9 +600,8 @@ function setAuthTab(tab) {
 
   document.querySelectorAll('.authtab-btn').forEach(btn => {
     const act = btn.getAttribute('data-authtab') === tab;
-    btn.style.backgroundColor = act ? 'var(--surface)' : 'transparent';
-    btn.style.color = act ? 'var(--ink)' : 'var(--muted)';
-    btn.style.border = act ? '1px solid var(--border)' : '1px solid transparent';
+    btn.classList.toggle('is-active', act);
+    btn.setAttribute('aria-pressed', act ? 'true' : 'false');
   });
 }
 
@@ -361,6 +617,7 @@ function openAuthModal(defaultTab = 'login') {
   const formView = document.getElementById('auth-form-view');
   const profileView = document.getElementById('auth-profile-view');
   const title = document.getElementById('auth-modal-title');
+  const wasOpen = isOverlayOpen(modal);
 
   if (currentUser.loggedIn) {
     title.textContent = 'Mi cuenta · CANJE · MTG';
@@ -380,12 +637,17 @@ function openAuthModal(defaultTab = 'login') {
 
   modal.classList.remove('hidden');
   modal.classList.add('flex');
+  const preferred = currentUser.loggedIn
+    ? null
+    : document.getElementById(defaultTab === 'register' ? 'reg-handle-input' : 'login-identity-input');
+  openOverlayFocus(modal, wasOpen, preferred);
 }
 
 function closeAuthModal() {
   const modal = document.getElementById('auth-modal');
   modal.classList.add('hidden');
   modal.classList.remove('flex');
+  closeOverlayFocus(modal);
 }
 
 async function submitLogin() {
@@ -409,7 +671,7 @@ async function submitLogin() {
       };
       renderAuthUI();
       closeAuthModal();
-      showToast(`Sesión iniciada como ${currentUser.handle}`);
+      showToast(`Sesión iniciada como ${currentUser.handle}`, 'success');
       await refreshUserScopedData();
     } catch (err) {
       showAuthError(err.message || 'Credenciales incorrectas.');
@@ -441,7 +703,7 @@ async function submitRegister() {
       };
       renderAuthUI();
       closeAuthModal();
-      showToast(`Cuenta creada: ${currentUser.handle}`);
+      showToast(`Cuenta creada: ${currentUser.handle}`, 'success');
       await refreshUserScopedData();
     } catch (err) {
       showAuthError(err.message || 'No se pudo crear la cuenta.');
@@ -484,7 +746,10 @@ async function switchModule(mod) {
   if (view) view.classList.remove('hidden');
 
   document.querySelectorAll('.nav-btn').forEach(btn => {
-    btn.classList.toggle('active', btn.getAttribute('data-nav') === mod);
+    const isAct = btn.getAttribute('data-nav') === mod;
+    btn.classList.toggle('active', isAct);
+    if (isAct) btn.setAttribute('aria-current', 'page');
+    else btn.removeAttribute('aria-current');
   });
 
   if (mod === 'mercado') {
@@ -533,7 +798,7 @@ function renderMarketTicker() {
     return;
   }
 
-  const itemsHtml = tickerCards.map(c => {
+  const buildItems = (isDuplicate) => tickerCards.map(c => {
     const cardKey = registerTransientCard(c);
     const trend = Number(c.trend7d || 0);
     const isUp = trend > 0;
@@ -541,7 +806,7 @@ function renderMarketTicker() {
     const arrow = isUp ? '▲' : '▼';
     const deltaStr = `${isUp ? '+' : ''}${trend.toFixed(1)}%`;
     return `
-      <button type="button" data-action="open-card-page" data-card-id="${escapeHtml(cardKey)}" class="market-ticker-item">
+      <button type="button"${isDuplicate ? ' tabindex="-1"' : ''} data-action="open-card-page" data-card-id="${escapeHtml(cardKey)}" class="market-ticker-item">
         <span class="market-ticker-name">${escapeHtml(c.name)}</span>
         <span class="market-ticker-set">[${escapeHtml(c.setCode || 'MTG')}]</span>
         <span class="market-ticker-price ${cls}">${formatEur(c.priceEur)}</span>
@@ -550,8 +815,16 @@ function renderMarketTicker() {
     `;
   }).join('');
 
-  // Duplicar los ítems para bucle infinito continuo sin saltos
-  track.innerHTML = `<div class="market-ticker-group">${itemsHtml}</div><div class="market-ticker-group" aria-hidden="true">${itemsHtml}</div>`;
+  // Duplicar los ítems para bucle infinito continuo sin saltos (grupo duplicado fuera del orden Tab)
+  track.innerHTML = `<div class="market-ticker-group">${buildItems(false)}</div><div class="market-ticker-group" aria-hidden="true">${buildItems(true)}</div>`;
+}
+
+function updateMarketSearchClearBtn() {
+  const btn = document.getElementById('market-search-clear-btn');
+  const input = document.getElementById('market-search-input');
+  if (!btn) return;
+  const hasText = Boolean((input ? input.value : searchQuery).trim());
+  btn.classList.toggle('hidden', !hasText);
 }
 
 async function reshuffleMarket() {
@@ -565,6 +838,7 @@ async function reshuffleCatalog() {
     searchQuery = '';
     const input = document.getElementById('market-search-input');
     if (input) input.value = '';
+    updateMarketSearchClearBtn();
     renderSyntaxChips();
   }
   await loadMarketTable(true);
@@ -582,7 +856,7 @@ function renderSyntaxChips() {
   const label = '<span class="mono-num text-[10px] uppercase text-mut mr-1">Filtros rápidos (combinables):</span>';
   row.innerHTML = label + SYNTAX_CHIPS.map(tok => {
     const isAct = activeTokens.includes(tok.toLowerCase());
-    return `<button data-action="toggle-syntax" data-token="${escapeHtml(tok)}" class="px-2 py-0.5 rounded-[4px] mono-num text-[11px] border cursor-pointer" style="background-color:${isAct ? 'var(--accent)' : 'var(--bg)'}; color:${isAct ? 'var(--accent-ink)' : 'var(--ink)'}; border-color:${isAct ? 'var(--accent)' : 'var(--border)'};">${escapeHtml(tok)}</button>`;
+    return `<button type="button" data-action="toggle-syntax" data-token="${escapeHtml(tok)}" aria-pressed="${isAct ? 'true' : 'false'}" class="syntax-chip-btn${isAct ? ' is-active' : ''} px-2 py-0.5 rounded-[4px] mono-num text-[11px] border cursor-pointer">${escapeHtml(tok)}</button>`;
   }).join('');
 }
 
@@ -592,13 +866,16 @@ function toggleSyntaxFilter(token) {
   if (idx >= 0) parts.splice(idx, 1);
   else parts.push(token);
   searchQuery = parts.join(' ');
-  document.getElementById('market-search-input').value = searchQuery;
+  const input = document.getElementById('market-search-input');
+  if (input) input.value = searchQuery;
+  updateMarketSearchClearBtn();
   renderSyntaxChips();
   loadMarketTable();
 }
 
 function handleMarketSearch(val) {
   searchQuery = val;
+  updateMarketSearchClearBtn();
   renderSyntaxChips();
   clearTimeout(searchDebounceTimer);
   searchDebounceTimer = setTimeout(() => {
@@ -608,7 +885,9 @@ function handleMarketSearch(val) {
 
 function clearSearchInput() {
   searchQuery = '';
-  document.getElementById('market-search-input').value = '';
+  const input = document.getElementById('market-search-input');
+  if (input) input.value = '';
+  updateMarketSearchClearBtn();
   renderSyntaxChips();
   loadMarketTable();
 }
@@ -621,10 +900,14 @@ function setCarouselTab(tab) {
 async function loadCarousel() {
   document.querySelectorAll('.ctab-btn').forEach(btn => {
     const act = btn.getAttribute('data-ctab') === carouselTab;
-    btn.style.backgroundColor = act ? 'var(--accent-soft)' : 'transparent';
-    btn.style.color = act ? 'var(--accent)' : 'var(--muted)';
-    btn.style.fontWeight = act ? '600' : '400';
+    btn.classList.toggle('is-active', act);
+    btn.setAttribute('aria-pressed', act ? 'true' : 'false');
   });
+
+  const strip = document.getElementById('carousel-strip');
+  if (strip) {
+    strip.innerHTML = renderCarouselSkeleton(6);
+  }
 
   try {
     if (carouselTab === 'random') {
@@ -636,6 +919,12 @@ async function loadCarousel() {
     }
   } catch (e) {
     carouselCards = [];
+    if (strip) {
+      strip.innerHTML = `<div class="w-full">${renderErrorState('No se pudieron cargar los destacados del mercado.', 'retry-carousel')}</div>`;
+    }
+    const counter = document.getElementById('carousel-counter');
+    if (counter) counter.textContent = '00 / 00';
+    return;
   }
   renderCarousel();
 }
@@ -734,11 +1023,27 @@ async function loadMarketTable(forceFreshRandom = true) {
     const k = el.getAttribute('data-msort');
     el.textContent = showSortIndicators && marketSort.key === k ? (marketSort.dir === 'asc' ? '↑' : '↓') : '';
   });
+  document.querySelectorAll('[data-msort-th]').forEach(th => {
+    const k = th.getAttribute('data-msort-th');
+    if (showSortIndicators && marketSort.key === k) {
+      th.setAttribute('aria-sort', marketSort.dir === 'asc' ? 'ascending' : 'descending');
+    } else {
+      th.setAttribute('aria-sort', 'none');
+    }
+  });
 
   const seq = ++marketSearchSeq;
   const reshuffleBtn = document.getElementById('market-reshuffle-btn');
   if (reshuffleBtn) {
     reshuffleBtn.classList.toggle('hidden', Boolean(trimmed));
+  }
+
+  const willFetch = Boolean(trimmed) || forceFreshRandom || !marketRandomSample.length;
+  const tbody = document.getElementById('market-table-body');
+  const countLabel = document.getElementById('market-count-label');
+  if (willFetch) {
+    if (countLabel) countLabel.textContent = 'Buscando...';
+    if (tbody) tbody.innerHTML = renderMarketTableSkeleton(8);
   }
 
   try {
@@ -763,7 +1068,12 @@ async function loadMarketTable(forceFreshRandom = true) {
   } catch (e) {
     if (seq !== marketSearchSeq) return;
     marketCards = [];
-    showToast('Error al cargar el catálogo del mercado.');
+    if (countLabel) countLabel.textContent = 'Error';
+    if (tbody) {
+      tbody.innerHTML = `<tr><td colspan="7">${renderErrorState('Error al cargar el catálogo del mercado.', 'retry-market')}</td></tr>`;
+    }
+    showToast('Error al cargar el catálogo del mercado.', 'error');
+    return;
   }
 
   renderMarketTable();
@@ -774,11 +1084,19 @@ function renderMarketTable() {
   const tbody = document.getElementById('market-table-body');
 
   if (!marketCards.length) {
+    const trimmed = searchQuery.trim();
     tbody.innerHTML = `
       <tr>
-        <td colspan="7" class="py-8 text-center text-xs text-mut space-y-2">
-          <div>No hay resultados locales para "${escapeHtml(searchQuery)}".</div>
-          ${searchQuery.trim() ? `<button data-action="open-scryfall-market" data-query="${escapeHtml(searchQuery.trim())}" class="mt-2 px-3 py-1 rounded-[4px] btn-acc mono-num text-[11px] font-semibold cursor-pointer">Buscar "${escapeHtml(searchQuery.trim())}" en Scryfall</button>` : ''}
+        <td colspan="7" class="py-8 px-4 text-center text-xs text-mut space-y-3">
+          <div>${trimmed ? `No hay resultados locales para "${escapeHtml(trimmed)}".` : 'No hay cartas disponibles en la muestra actual del catálogo.'}</div>
+          <div class="flex flex-wrap items-center justify-center gap-2">
+            ${trimmed ? `
+              <button type="button" data-action="clear-market-search" class="px-3 py-1.5 rounded-[4px] bg-main border border-ui hover:border-[var(--accent)] mono-num text-[11px] font-semibold text-main cursor-pointer">Limpiar filtros</button>
+              <button type="button" data-action="open-scryfall-market" data-query="${escapeHtml(trimmed)}" class="px-3 py-1.5 rounded-[4px] btn-acc mono-num text-[11px] font-semibold cursor-pointer">Buscar "${escapeHtml(trimmed)}" en Scryfall</button>
+            ` : `
+              <button type="button" data-action="reshuffle-catalog" class="px-3 py-1.5 rounded-[4px] btn-acc mono-num text-[11px] font-semibold cursor-pointer">↻ Cargar muestra</button>
+            `}
+          </div>
         </td>
       </tr>
     `;
@@ -897,12 +1215,18 @@ function inspectMarketCard(cardKey) {
   if (!c) return;
   activeInspectedCardId = getCardKey(c);
 
+  const imgWrap = document.getElementById('market-insp-img');
+  if (imgWrap) {
+    imgWrap.classList.remove('img-fallback-active');
+    delete imgWrap.dataset.cardFallbackName;
+  }
+
   document.querySelectorAll('#market-table-body tr[data-market-card-id]').forEach(row => {
     row.classList.toggle('row-active', row.getAttribute('data-market-card-id') === activeInspectedCardId);
   });
 
   document.getElementById('market-insp-set').textContent = `[${c.setCode || '---'}]`;
-  document.getElementById('market-insp-img').innerHTML = buildCardImageHtml(c, 'normal');
+  if (imgWrap) imgWrap.innerHTML = buildCardImageHtml(c, 'normal');
   document.getElementById('market-insp-name').textContent = c.name || '—';
   document.getElementById('market-insp-mana').innerHTML = renderManaBadges(c.mana);
   document.getElementById('market-insp-type').textContent = c.typeLine || '—';
@@ -922,11 +1246,13 @@ async function openCardDetailModal(cardKey) {
   const modal = document.getElementById('card-detail-modal');
   const title = document.getElementById('detail-modal-title');
   const body = document.getElementById('detail-modal-body');
+  const wasOpen = isOverlayOpen(modal);
 
   title.textContent = 'Cargando ficha...';
   body.innerHTML = `<div class="py-10 text-center text-xs text-mut">Cargando datos de carta...</div>`;
   modal.classList.remove('hidden');
   modal.classList.add('flex');
+  openOverlayFocus(modal, wasOpen);
 
   try {
     const { id: cardId } = await ensurePersistedCard(cardKey);
@@ -935,7 +1261,7 @@ async function openCardDetailModal(cardKey) {
     const inWish = Boolean(detail.inWishlist);
     const offers = Array.isArray(detail.offers) ? detail.offers : [];
     const cardFormats = Array.isArray(c.formats) ? c.formats.map(f => String(f).toLowerCase()) : [];
-    const formatsAll = ['standard', 'pioneer', 'modern', 'commander', 'legacy'];
+    const formatsAll = ['standard', 'pioneer', 'modern', 'commander', 'legacy', 'pauper'];
 
     title.textContent = `${c.name} [${c.setCode}]`;
     body.innerHTML = `
@@ -984,8 +1310,9 @@ async function openCardDetailModal(cardKey) {
           </div>
 
           <div class="flex flex-wrap gap-2 pt-1">
-            <button data-action="add-deck" data-card-id="${Number(c.id)}" class="px-3 py-1.5 rounded-[4px] bg-alt border border-ui hover:border-[var(--accent)] mono-num text-xs font-medium text-main cursor-pointer">+ Añadir al mazo activo</button>
-            <button data-action="toggle-wishlist" data-card-id="${Number(c.id)}" data-from="modal" class="px-3 py-1.5 rounded-[4px] bg-main border border-ui hover:border-[var(--accent)] mono-num text-xs font-medium text-main cursor-pointer">${inWish ? '★ En Deseados' : '☆ Añadir a Deseados'}</button>
+            <button type="button" data-action="add-deck" data-card-id="${Number(c.id)}" class="px-3 py-1.5 rounded-[4px] bg-alt border border-ui hover:border-[var(--accent)] mono-num text-xs font-medium text-main cursor-pointer">+ Añadir al mazo activo</button>
+            <button type="button" data-action="add-inv-quick" data-card-id="${Number(c.id)}" data-cond="${escapeHtml(c.conditionGrade || 'NM')}" class="px-3 py-1.5 rounded-[4px] bg-main border border-ui hover:border-[var(--accent)] mono-num text-xs font-medium text-main cursor-pointer">+ Añadir a colección</button>
+            <button type="button" data-action="toggle-wishlist" data-card-id="${Number(c.id)}" data-from="modal" class="px-3 py-1.5 rounded-[4px] bg-main border border-ui hover:border-[var(--accent)] mono-num text-xs font-medium text-main cursor-pointer">${inWish ? '★ En Deseados' : '☆ Añadir a Deseados'}</button>
           </div>
         </div>
       </div>
@@ -999,16 +1326,25 @@ function closeCardDetailModal() {
   const modal = document.getElementById('card-detail-modal');
   modal.classList.add('hidden');
   modal.classList.remove('flex');
+  closeOverlayFocus(modal);
 }
 
 async function openCardPage(cardIdOrKey, opts = {}) {
   const view = document.getElementById('view-carta');
   const body = document.getElementById('card-page-body');
   const breadcrumb = document.getElementById('card-page-breadcrumb');
+  const backBtn = document.getElementById('card-page-back-btn');
   if (!view || !body) return;
 
-  if (activeModule === 'mercado') {
-    savedMarketScrollY = window.scrollY || 0;
+  if (activeModule !== 'carta') {
+    cardPageOriginModule = MODULE_LABELS[activeModule] ? activeModule : 'mercado';
+    cardPageOriginScrollY = window.scrollY || 0;
+  }
+  const originLabel = MODULE_LABELS[cardPageOriginModule] || 'Mercado';
+  lastCardPageKey = cardIdOrKey;
+
+  if (backBtn) {
+    backBtn.textContent = `← Volver a ${originLabel}`;
   }
 
   document.querySelectorAll('.module-section').forEach(s => s.classList.add('hidden'));
@@ -1016,13 +1352,16 @@ async function openCardPage(cardIdOrKey, opts = {}) {
   activeModule = 'carta';
 
   document.querySelectorAll('.nav-btn').forEach(btn => {
-    btn.classList.toggle('active', btn.getAttribute('data-nav') === 'mercado');
+    const isAct = btn.getAttribute('data-nav') === cardPageOriginModule;
+    btn.classList.toggle('active', isAct);
+    if (isAct) btn.setAttribute('aria-current', 'page');
+    else btn.removeAttribute('aria-current');
   });
 
   if (!opts.preserveScroll) {
     window.scrollTo({ top: 0, behavior: 'smooth' });
-    if (breadcrumb) breadcrumb.textContent = 'Mercado / Cargando...';
-    body.innerHTML = `<div class="py-16 text-center mono-num text-xs text-mut">Cargando ficha completa de carta...</div>`;
+    if (breadcrumb) breadcrumb.textContent = `${originLabel} / Cargando...`;
+    body.innerHTML = renderCardPageSkeleton();
   }
 
   const seq = ++cardPageSeq;
@@ -1040,7 +1379,7 @@ async function openCardPage(cardIdOrKey, opts = {}) {
 
     activeCardPageId = Number(c.id);
     if (breadcrumb) {
-      breadcrumb.textContent = `Mercado / ${c.name || 'Carta'}`;
+      breadcrumb.textContent = `${originLabel} / ${c.name || 'Carta'}`;
     }
 
     const trend = Number(c.trend7d || 0);
@@ -1154,24 +1493,31 @@ async function openCardPage(cardIdOrKey, opts = {}) {
     `;
   } catch (err) {
     if (seq !== cardPageSeq) return;
-    if (breadcrumb) breadcrumb.textContent = 'Mercado / Error';
-    body.innerHTML = `<div class="py-12 text-center text-xs" style="color:var(--neg);">Error al cargar la ficha de carta: ${escapeHtml(err.message || 'Error desconocido')}</div>`;
+    if (breadcrumb) breadcrumb.textContent = `${originLabel} / Error`;
+    body.innerHTML = renderErrorState(`Error al cargar la ficha de carta: ${err.message || 'Error desconocido'}`, 'retry-card-page');
   }
 }
 
 function closeCardPage() {
+  const targetMod = MODULE_LABELS[cardPageOriginModule] ? cardPageOriginModule : 'mercado';
   const cardView = document.getElementById('view-carta');
-  const marketView = document.getElementById('view-mercado');
+  const targetView = document.getElementById(`view-${targetMod}`);
   if (cardView) cardView.classList.add('hidden');
-  if (marketView) marketView.classList.remove('hidden');
-  activeModule = 'mercado';
+  if (targetView) targetView.classList.remove('hidden');
+  activeModule = targetMod;
   activeCardPageId = null;
 
   document.querySelectorAll('.nav-btn').forEach(btn => {
-    btn.classList.toggle('active', btn.getAttribute('data-nav') === 'mercado');
+    const isAct = btn.getAttribute('data-nav') === targetMod;
+    btn.classList.toggle('active', isAct);
+    if (isAct) btn.setAttribute('aria-current', 'page');
+    else btn.removeAttribute('aria-current');
   });
 
-  window.scrollTo(0, savedMarketScrollY);
+  if (targetMod === 'coleccion') {
+    renderPortfolioChart();
+  }
+  window.scrollTo(0, cardPageOriginScrollY);
 }
 
 async function quickAddCardToInventory(cardIdOrKey, conditionGrade = 'NM') {
@@ -1181,16 +1527,16 @@ async function quickAddCardToInventory(cardIdOrKey, conditionGrade = 'NM') {
     inventoryData = normalizeInventoryResponse(await Api.inventory.add(cardId, 1, cond));
     renderInventoryModule();
     if (decks.length) await loadDecks();
-    showToast(`Añadida 1x ${card?.name || 'carta'} (${cond}) a Mi Colección.`);
+    showToast(`Añadida 1x ${card?.name || 'carta'} (${cond}) a Mi Colección.`, 'success');
   } catch (err) {
-    showToast(err.message || 'No se pudo añadir a Mi Colección.');
+    showToast(err.message || 'No se pudo añadir a Mi Colección.', 'error');
   }
 }
 
 async function toggleWishlist(cardId, from = 'modal') {
   try {
     const res = await Api.wishlist.toggle(cardId);
-    showToast(res.inWishlist ? 'Añadida a tu lista de deseados.' : 'Quitada de tu lista de deseados.');
+    showToast(res.inWishlist ? 'Añadida a tu lista de deseados.' : 'Quitada de tu lista de deseados.', 'success');
     if (res.wishlistCount !== undefined) {
       inventoryData.kpis.wishlistCount = res.wishlistCount;
       const wishEl = document.getElementById('kpi-wish-count');
@@ -1227,9 +1573,10 @@ function openScryfallModal(context = 'market', initialQuery = '') {
   input.value = (initialQuery || '').trim();
 
   const modal = document.getElementById('scryfall-modal');
+  const wasOpen = isOverlayOpen(modal);
   modal.classList.remove('hidden');
   modal.classList.add('flex');
-  input.focus();
+  openOverlayFocus(modal, wasOpen, input);
 
   if (input.value) {
     runScryfallSearch();
@@ -1240,6 +1587,7 @@ function closeScryfallModal() {
   const modal = document.getElementById('scryfall-modal');
   modal.classList.add('hidden');
   modal.classList.remove('flex');
+  closeOverlayFocus(modal);
 }
 
 async function runScryfallSearch() {
@@ -1254,7 +1602,7 @@ async function runScryfallSearch() {
 
   btn.disabled = true;
   btn.textContent = 'Buscando...';
-  container.innerHTML = `<div class="py-10 text-center mono-num text-xs text-mut">Consultando Scryfall API en vivo...</div>`;
+  container.innerHTML = renderScryfallSkeleton(8);
 
   try {
     const results = await Api.scryfall.search(q);
@@ -1300,7 +1648,7 @@ async function runScryfallSearch() {
       </div>
     `;
   } catch (err) {
-    container.innerHTML = `<div class="py-10 text-center text-xs" style="color:var(--neg);">Error al consultar Scryfall: ${escapeHtml(err.message)}</div>`;
+    container.innerHTML = renderErrorState(`Error al consultar Scryfall: ${err.message || 'Error de red'}`, 'retry-scryfall');
   } finally {
     btn.disabled = false;
     btn.textContent = 'Buscar';
@@ -1326,7 +1674,7 @@ async function importScryfallCard(idx, targetAction = 'catalog') {
       const unitPrice = rawPrice !== '' && !Number.isNaN(Number(rawPrice)) && Number(rawPrice) >= 0 ? Number(rawPrice) : null;
       inventoryData = normalizeInventoryResponse(await Api.inventory.add(saved.id, qty, cond, unitPrice));
       renderInventoryModule();
-      showToast(`Importada y añadida a Mi Colección: ${saved.name}`);
+      showToast(`Importada y añadida a Mi Colección: ${saved.name}`, 'success');
       closeScryfallModal();
     } else if (targetAction === 'cart') {
       await addToCart(saved.id, {
@@ -1335,10 +1683,10 @@ async function importScryfallCard(idx, targetAction = 'catalog') {
         unitPrice: saved.priceEur
       });
     } else {
-      showToast(`Importada al catálogo local: ${saved.name} [${saved.setCode}]`);
+      showToast(`Importada al catálogo local: ${saved.name} [${saved.setCode}]`, 'success');
     }
   } catch (err) {
-    showToast(err.message || 'No se pudo importar la carta.');
+    showToast(err.message || 'No se pudo importar la carta.', 'error');
   }
 }
 
@@ -1402,18 +1750,21 @@ function replaceDeckInState(updatedDeck) {
 }
 
 function openNewDeckModal() {
-  document.getElementById('new-deck-name').value = '';
+  const nameInput = document.getElementById('new-deck-name');
+  nameInput.value = '';
   document.getElementById('new-deck-format').value = 'Commander';
   const modal = document.getElementById('new-deck-modal');
+  const wasOpen = isOverlayOpen(modal);
   modal.classList.remove('hidden');
   modal.classList.add('flex');
-  document.getElementById('new-deck-name').focus();
+  openOverlayFocus(modal, wasOpen, nameInput);
 }
 
 function closeNewDeckModal() {
   const modal = document.getElementById('new-deck-modal');
   modal.classList.add('hidden');
   modal.classList.remove('flex');
+  closeOverlayFocus(modal);
 }
 
 async function createNewDeck() {
@@ -1432,9 +1783,9 @@ async function createNewDeck() {
       activeDeckId = created.id;
       closeNewDeckModal();
       renderDeckModule();
-      showToast(`Mazo "${created.name}" (${created.format}) creado.`);
+      showToast(`Mazo "${created.name}" (${created.format}) creado.`, 'success');
     } catch (err) {
-      showToast(err.message || 'No se pudo crear el mazo.');
+      showToast(err.message || 'No se pudo crear el mazo.', 'error');
     }
   });
 }
@@ -1447,18 +1798,22 @@ async function deleteActiveDeck() {
   const deck = getActiveDeck();
   if (!deck) return;
 
-  if (!window.confirm(`¿Eliminar el mazo "${deck.name}"? Esta acción no se puede deshacer.`)) {
-    return;
-  }
+  const confirmed = await openConfirmModal({
+    title: 'Eliminar mazo',
+    message: `¿Eliminar el mazo "${deck.name}"? Esta acción no se puede deshacer.`,
+    confirmLabel: 'Eliminar',
+    danger: true
+  });
+  if (!confirmed) return;
 
   try {
     await Api.decks.remove(deck.id);
     decks = decks.filter(d => String(d.id) !== String(deck.id));
     activeDeckId = decks[0]?.id ?? null;
     renderDeckModule();
-    showToast(`Mazo "${deck.name}" eliminado.`);
+    showToast(`Mazo "${deck.name}" eliminado.`, 'success');
   } catch (err) {
-    showToast(err.message || 'No se pudo eliminar el mazo.');
+    showToast(err.message || 'No se pudo eliminar el mazo.', 'error');
   }
 }
 
@@ -1654,9 +2009,8 @@ function renderDeckModule() {
 
   document.querySelectorAll('.dview-btn').forEach(btn => {
     const act = btn.getAttribute('data-dview') === deckViewMode;
-    btn.style.backgroundColor = act ? 'var(--surface)' : 'transparent';
-    btn.style.color = act ? 'var(--ink)' : 'var(--muted)';
-    btn.style.border = act ? '1px solid var(--border)' : '1px solid transparent';
+    btn.classList.toggle('is-active', act);
+    btn.setAttribute('aria-pressed', act ? 'true' : 'false');
   });
 
   const groups = deck.groups || [];
@@ -1726,8 +2080,9 @@ function renderDeckModule() {
       }).join('')
     : '<div class="text-xs text-mut">Añade cartas con símbolos de color para ver la distribución.</div>';
 
-  document.getElementById('deck-title-line').textContent =
-    `${deck.name} · ${deck.format} · ${totalCards}/${targetSize} cartas · ${formatEur(totalValue)}`;
+  document.getElementById('deck-title-line').textContent = deck.name || 'Mazo sin nombre';
+  const deckValBadge = document.getElementById('deck-value-badge');
+  if (deckValBadge) deckValBadge.textContent = formatEur(totalValue);
   document.getElementById('deck-owned-summary').textContent =
     `${ownedCopiesTotal}/${totalCards} en colección · ${missingCopiesTotal} faltan`;
 
@@ -1778,7 +2133,7 @@ function renderDeckModule() {
               const check = evaluateDeckCardRules(c, deck.format);
               const invalid = check.copyViolation || check.illegalFormat;
               return `
-                <div data-hover-action="preview-deck" data-action="preview-deck" data-gidx="${gIdx}" data-cidx="${cIdx}" class="py-1.5 px-1.5 flex items-center justify-between gap-2 hover:bg-[var(--surface-2)] rounded-[3px] cursor-pointer ${invalid ? 'border-l-2 border-[var(--neg)] bg-[var(--surface-2)]/40' : ''}">
+                <div data-hover-action="preview-deck" data-action="preview-deck" data-card-id="${Number(c.cardId)}" data-gidx="${gIdx}" data-cidx="${cIdx}" class="py-1.5 px-1.5 flex items-center justify-between gap-2 hover:bg-[var(--surface-2)] rounded-[3px] cursor-pointer ${invalid ? 'border-l-2 border-[var(--neg)] bg-[var(--surface-2)]/40' : ''}">
                   <div class="min-w-0 flex items-center gap-2">
                     <div class="mtg-thumb-frame">
                       ${buildCardImageHtml(c, 'small')}
@@ -1797,8 +2152,8 @@ function renderDeckModule() {
                   </div>
                   <div class="flex items-center gap-1 shrink-0">
                     ${renderManaBadges(c.mana)}
-                    <button data-action="deck-qty" data-card-id="${Number(c.cardId)}" data-delta="-1" class="w-4 h-4 rounded-[3px] bg-main border border-ui mono-num text-[10px] leading-none cursor-pointer">−</button>
-                    <button data-action="deck-qty" data-card-id="${Number(c.cardId)}" data-delta="1" class="w-4 h-4 rounded-[3px] bg-main border border-ui mono-num text-[10px] leading-none cursor-pointer">+</button>
+                    <button type="button" data-action="deck-qty" data-card-id="${Number(c.cardId)}" data-delta="-1" aria-label="Restar 1 copia de ${escapeHtml(c.name)}" class="qty-btn rounded-[3px] bg-main border border-ui hover:border-[var(--accent)] mono-num text-[11px] cursor-pointer">−</button>
+                    <button type="button" data-action="deck-qty" data-card-id="${Number(c.cardId)}" data-delta="1" aria-label="Sumar 1 copia de ${escapeHtml(c.name)}" class="qty-btn rounded-[3px] bg-main border border-ui hover:border-[var(--accent)] mono-num text-[11px] cursor-pointer">+</button>
                   </div>
                 </div>
               `;
@@ -1814,7 +2169,7 @@ function renderDeckModule() {
       const check = evaluateDeckCardRules(c, deck.format);
       const invalid = check.copyViolation || check.illegalFormat;
       return `
-        <div data-hover-action="preview-deck" data-gidx="${c.gIdx}" data-cidx="${c.cIdx}" class="bg-surf border border-ui rounded-[5px] overflow-hidden flex flex-col ${invalid ? 'deck-card-invalid' : ''}">
+        <div data-hover-action="preview-deck" data-action="preview-deck" data-card-id="${Number(c.cardId)}" data-gidx="${c.gIdx}" data-cidx="${c.cIdx}" class="bg-surf border border-ui rounded-[5px] overflow-hidden flex flex-col cursor-pointer ${invalid ? 'deck-card-invalid' : ''}">
           <div class="px-2 py-1 border-b border-ui flex items-center justify-between bg-surf">
             <span class="mono-num text-[10px] font-bold text-acc">${c.quantity}x [${escapeHtml(c.setCode)}]</span>
             <span class="mono-num text-[9px] font-bold px-1 rounded-[3px] solid-badge" style="color:${missingQty === 0 ? 'var(--pos)' : 'var(--neg)'}">
@@ -1833,8 +2188,8 @@ function renderDeckModule() {
           <div class="px-2 py-1.5 bg-surf border-t border-ui flex items-center justify-between gap-1">
             <span class="text-[11px] font-semibold text-main truncate">${escapeHtml(c.name)}</span>
             <div class="flex items-center gap-1 shrink-0">
-              <button data-action="deck-qty" data-card-id="${Number(c.cardId)}" data-delta="-1" class="w-4 h-4 rounded-[3px] bg-main border border-ui mono-num text-[10px] cursor-pointer">−</button>
-              <button data-action="deck-qty" data-card-id="${Number(c.cardId)}" data-delta="1" class="w-4 h-4 rounded-[3px] bg-main border border-ui mono-num text-[10px] cursor-pointer">+</button>
+              <button type="button" data-action="deck-qty" data-card-id="${Number(c.cardId)}" data-delta="-1" aria-label="Restar 1 copia de ${escapeHtml(c.name)}" class="qty-btn rounded-[3px] bg-main border border-ui hover:border-[var(--accent)] mono-num text-[11px] cursor-pointer">−</button>
+              <button type="button" data-action="deck-qty" data-card-id="${Number(c.cardId)}" data-delta="1" aria-label="Sumar 1 copia de ${escapeHtml(c.name)}" class="qty-btn rounded-[3px] bg-main border border-ui hover:border-[var(--accent)] mono-num text-[11px] cursor-pointer">+</button>
             </div>
           </div>
         </div>
@@ -1847,7 +2202,12 @@ function renderDeckModule() {
 
 function previewDeckCardObject(c) {
   if (!c) return;
-  document.getElementById('deck-inspector-img-wrap').innerHTML = buildCardImageHtml(c, 'normal');
+  const imgWrap = document.getElementById('deck-inspector-img-wrap');
+  if (imgWrap) {
+    imgWrap.classList.remove('img-fallback-active');
+    delete imgWrap.dataset.cardFallbackName;
+    imgWrap.innerHTML = buildCardImageHtml(c, 'normal');
+  }
   document.getElementById('deck-preview-set').textContent = `[${c.setCode || '---'}]`;
   document.getElementById('deck-preview-name').textContent = c.name || '—';
   document.getElementById('deck-preview-mana').innerHTML = renderManaBadges(c.mana);
@@ -1912,15 +2272,17 @@ function openImportDeckModal() {
     resBox.innerHTML = '';
   }
   const modal = document.getElementById('import-deck-modal');
+  const wasOpen = isOverlayOpen(modal);
   modal.classList.remove('hidden');
   modal.classList.add('flex');
-  if (ta) ta.focus();
+  openOverlayFocus(modal, wasOpen, ta);
 }
 
 function closeImportDeckModal() {
   const modal = document.getElementById('import-deck-modal');
   modal.classList.add('hidden');
   modal.classList.remove('flex');
+  closeOverlayFocus(modal);
 }
 
 async function submitImportDeckList() {
@@ -1992,8 +2354,10 @@ async function addMissingDeckCardsToCart() {
 // --- Simulador de Mano Inicial (Mulligan de Londres real + métricas) ---
 function toggleHandSimulator(forceState) {
   const panel = document.getElementById('hand-sim-panel');
+  const btn = document.getElementById('hand-sim-toggle-btn');
   const show = typeof forceState === 'boolean' ? forceState : panel.classList.contains('hidden');
   panel.classList.toggle('hidden', !show);
+  if (btn) btn.setAttribute('aria-expanded', show ? 'true' : 'false');
   if (show) drawOpeningHand(7);
 }
 
@@ -2365,11 +2729,14 @@ function normalizeInventoryResponse(data) {
 }
 
 async function loadInventory() {
+  inventoryLoadError = false;
   try {
     const data = await Api.inventory.get();
     inventoryData = normalizeInventoryResponse(data);
   } catch (e) {
     console.error('Error cargando inventario:', e);
+    inventoryLoadError = true;
+    showToast('Error al cargar tu colección.', 'error');
   }
   renderInventoryModule();
 }
@@ -2515,8 +2882,8 @@ function setCollectionTab(tab, shouldScroll = false) {
 
   document.querySelectorAll('.coltab-btn').forEach(btn => {
     const act = btn.getAttribute('data-coltab') === collectionTab;
-    btn.style.backgroundColor = act ? 'var(--accent)' : 'transparent';
-    btn.style.color = act ? 'var(--accent-ink)' : 'var(--muted)';
+    btn.classList.toggle('is-active', act);
+    btn.setAttribute('aria-pressed', act ? 'true' : 'false');
   });
 
   if (collectionTab === 'wishlist') {
@@ -2553,9 +2920,12 @@ function renderWishlistGrid() {
 
   if (!wishlistCards.length) {
     container.innerHTML = `
-      <div class="py-10 text-center space-y-2">
-        <div class="text-xs text-mut">Tu lista de deseados está vacía.</div>
-        <div class="mono-num text-[11px] text-mut">Abre la ficha de cualquier carta en Mercado y pulsa <strong>☆ Añadir a Deseados</strong>.</div>
+      <div class="py-10 text-center space-y-3">
+        <div class="space-y-1">
+          <div class="text-xs font-semibold text-main">Tu lista de deseados está vacía.</div>
+          <div class="mono-num text-[11px] text-mut">Abre la ficha de cualquier carta en Mercado y pulsa <strong>☆ Añadir a Deseados</strong>.</div>
+        </div>
+        <button type="button" data-action="go-market" class="px-3 py-1.5 rounded-[4px] btn-acc mono-num text-[11px] font-semibold cursor-pointer">Explorar Mercado</button>
       </div>
     `;
     return;
@@ -2575,8 +2945,8 @@ function renderWishlistGrid() {
           <div class="px-2 py-1.5 bg-surf border-t border-ui flex-1 flex flex-col justify-between gap-1.5">
             <button data-action="open-detail" data-card-id="${Number(c.id)}" class="w-full text-left text-[11px] font-semibold text-main hover:text-[var(--accent)] truncate cursor-pointer" title="${escapeHtml(c.name)}">${escapeHtml(c.name)}</button>
             <div class="flex items-center justify-between gap-1 pt-1 border-t border-ui">
-              <button data-action="add-cart" data-card-id="${Number(c.id)}" class="flex-1 py-0.5 rounded-[3px] btn-acc mono-num text-[10px] font-semibold cursor-pointer">+ Cesta</button>
-              <button data-action="toggle-wishlist" data-card-id="${Number(c.id)}" data-from="wishlist" title="Quitar de deseados" class="w-5 h-5 rounded-[3px] bg-main border border-ui hover:border-[var(--neg)] mono-num text-[10px] text-mut hover:text-[var(--neg)] cursor-pointer">×</button>
+              <button data-action="add-cart" data-card-id="${Number(c.id)}" class="flex-1 py-1 rounded-[3px] btn-acc mono-num text-[10px] font-semibold cursor-pointer">+ Cesta</button>
+              <button type="button" data-action="toggle-wishlist" data-card-id="${Number(c.id)}" data-from="wishlist" title="Quitar de deseados" aria-label="Quitar ${escapeHtml(c.name)} de deseados" class="qty-btn rounded-[3px] bg-main border border-ui hover:border-[var(--neg)] mono-num text-[11px] text-mut hover:text-[var(--neg)] cursor-pointer">×</button>
             </div>
           </div>
         </article>
@@ -2634,19 +3004,25 @@ async function stepInventoryQty(itemId, nextQty, cardName = '') {
   try {
     if (nextQty <= 0) {
       const label = cardName ? `"${cardName}"` : 'esta carta';
-      if (!window.confirm(`¿Quitar ${label} de tu colección?`)) {
+      const confirmed = await openConfirmModal({
+        title: 'Quitar de colección',
+        message: `¿Quitar ${label} de tu colección?`,
+        confirmLabel: 'Quitar',
+        danger: true
+      });
+      if (!confirmed) {
         renderInventoryTable();
         return;
       }
       inventoryData = normalizeInventoryResponse(await Api.inventory.remove(itemId));
-      showToast('Carta eliminada de Mi Colección.');
+      showToast('Carta eliminada de Mi Colección.', 'success');
     } else {
       inventoryData = normalizeInventoryResponse(await Api.inventory.updateQty(itemId, Math.min(999, nextQty)));
     }
     renderInventoryModule();
     if (decks.length) await loadDecks();
   } catch (err) {
-    showToast(err.message || 'No se pudo actualizar la cantidad.');
+    showToast(err.message || 'No se pudo actualizar la cantidad.', 'error');
   }
 }
 
@@ -2676,9 +3052,8 @@ function computeInventoryItemMetrics(i) {
 function renderInventoryTable() {
   document.querySelectorAll('.iview-btn').forEach(btn => {
     const act = btn.getAttribute('data-iview') === inventoryViewMode;
-    btn.style.backgroundColor = act ? 'var(--surface)' : 'transparent';
-    btn.style.color = act ? 'var(--ink)' : 'var(--muted)';
-    btn.style.border = act ? '1px solid var(--border)' : '1px solid transparent';
+    btn.classList.toggle('is-active', act);
+    btn.setAttribute('aria-pressed', act ? 'true' : 'false');
   });
 
   const gridWrap = document.getElementById('inventory-grid-wrap');
@@ -2690,9 +3065,27 @@ function renderInventoryTable() {
     const k = el.getAttribute('data-isort');
     el.textContent = invSort.key === k ? (invSort.dir === 'asc' ? '↑' : '↓') : '';
   });
+  document.querySelectorAll('[data-isort-th]').forEach(th => {
+    const k = th.getAttribute('data-isort-th');
+    if (invSort.key === k) {
+      th.setAttribute('aria-sort', invSort.dir === 'asc' ? 'ascending' : 'descending');
+    } else {
+      th.setAttribute('aria-sort', 'none');
+    }
+  });
+
+  const gridBody = document.getElementById('inventory-grid-body');
+  const tbody = document.getElementById('inventory-table-body');
+
+  if (inventoryLoadError) {
+    if (gridBody) gridBody.innerHTML = `<div class="col-span-full">${renderErrorState('No se pudo cargar tu colección.', 'retry-inventory')}</div>`;
+    if (tbody) tbody.innerHTML = `<tr><td colspan="8">${renderErrorState('No se pudo cargar tu colección.', 'retry-inventory')}</td></tr>`;
+    return;
+  }
 
   const rFilter = document.getElementById('inv-rarity-filter')?.value || 'ALL';
   const tFilter = (document.getElementById('inv-text-filter')?.value || '').trim().toLowerCase();
+  const totalItemsInCollection = (inventoryData.items || []).length;
 
   const rows = (inventoryData.items || []).filter(i => {
     if (rFilter !== 'ALL' && i.rarity !== rFilter) return false;
@@ -2710,7 +3103,23 @@ function renderInventoryTable() {
     return String(va ?? '').localeCompare(String(vb ?? '')) * dir;
   });
 
-  const gridBody = document.getElementById('inventory-grid-body');
+  const emptyInvHtml = totalItemsInCollection === 0
+    ? `
+      <div class="py-10 px-4 text-center space-y-3">
+        <div class="text-xs text-mut">Tu colección aún no tiene cartas registradas.</div>
+        <div class="flex flex-wrap items-center justify-center gap-2">
+          <button type="button" data-action="go-market" class="px-3 py-1.5 rounded-[4px] btn-acc mono-num text-[11px] font-semibold cursor-pointer">Explorar Mercado</button>
+          <button type="button" data-action="open-import-csv" class="px-3 py-1.5 rounded-[4px] bg-surf border border-ui hover:border-[var(--accent)] mono-num text-[11px] font-semibold text-main cursor-pointer">Importar CSV</button>
+        </div>
+      </div>
+    `
+    : `
+      <div class="py-8 px-4 text-center space-y-2.5">
+        <div class="text-xs text-mut">No hay cartas en tu colección con ese filtro.</div>
+        <button type="button" data-action="clear-inv-filters" class="px-3 py-1.5 rounded-[4px] bg-surf border border-ui hover:border-[var(--accent)] mono-num text-[11px] font-semibold text-main cursor-pointer">Limpiar filtros</button>
+      </div>
+    `;
+
   if (gridBody) {
     gridBody.innerHTML = rows.length ? rows.map(i => {
       const m = computeInventoryItemMetrics(i);
@@ -2733,21 +3142,20 @@ function renderInventoryTable() {
               <button data-action="open-detail" data-card-id="${Number(i.cardId)}" class="text-left text-[11px] font-semibold text-main hover:text-[var(--accent)] truncate cursor-pointer" title="${escapeHtml(i.name)}">${escapeHtml(i.name)}</button>
               <span class="mono-num text-[11px] font-bold text-main shrink-0">${formatEur(m.marketTotal)}</span>
             </div>
-            <div class="flex items-center justify-between gap-1 pt-1 border-t border-ui">
+            <div class="inv-card-footer flex items-center justify-between gap-1 pt-1 border-t border-ui">
               ${line2Left}
               <div class="inline-flex items-center gap-1 shrink-0">
-                <button data-action="inv-step" data-item-id="${Number(i.id)}" data-next-qty="${m.qty - 1}" data-card-name="${escapeHtml(i.name)}" title="Restar 1" class="w-5 h-5 rounded-[3px] bg-main border border-ui hover:border-[var(--accent)] mono-num text-[11px] leading-none cursor-pointer">−</button>
-                <button data-action="inv-step" data-item-id="${Number(i.id)}" data-next-qty="${m.qty + 1}" data-card-name="${escapeHtml(i.name)}" title="Sumar 1" class="w-5 h-5 rounded-[3px] bg-main border border-ui hover:border-[var(--accent)] mono-num text-[11px] leading-none cursor-pointer">+</button>
-                <button data-action="inv-step" data-item-id="${Number(i.id)}" data-next-qty="0" data-card-name="${escapeHtml(i.name)}" title="Quitar de colección" class="w-5 h-5 rounded-[3px] bg-main border border-ui hover:border-[var(--neg)] mono-num text-[11px] leading-none text-mut hover:text-[var(--neg)] cursor-pointer">×</button>
+                <button type="button" data-action="inv-step" data-item-id="${Number(i.id)}" data-next-qty="${m.qty - 1}" data-card-name="${escapeHtml(i.name)}" title="Restar 1" aria-label="Restar 1 copia de ${escapeHtml(i.name)}" class="qty-btn rounded-[3px] bg-main border border-ui hover:border-[var(--accent)] mono-num text-[11px] cursor-pointer">−</button>
+                <button type="button" data-action="inv-step" data-item-id="${Number(i.id)}" data-next-qty="${m.qty + 1}" data-card-name="${escapeHtml(i.name)}" title="Sumar 1" aria-label="Sumar 1 copia de ${escapeHtml(i.name)}" class="qty-btn rounded-[3px] bg-main border border-ui hover:border-[var(--accent)] mono-num text-[11px] cursor-pointer">+</button>
+                <button type="button" data-action="inv-step" data-item-id="${Number(i.id)}" data-next-qty="0" data-card-name="${escapeHtml(i.name)}" title="Quitar de colección" aria-label="Quitar ${escapeHtml(i.name)} de colección" class="qty-btn rounded-[3px] bg-main border border-ui hover:border-[var(--neg)] mono-num text-[11px] text-mut hover:text-[var(--neg)] cursor-pointer">×</button>
               </div>
             </div>
           </div>
         </article>
       `;
-    }).join('') : `<div class="col-span-full py-8 text-center text-xs text-mut">No hay cartas en tu colección con ese filtro.</div>`;
+    }).join('') : `<div class="col-span-full">${emptyInvHtml}</div>`;
   }
 
-  const tbody = document.getElementById('inventory-table-body');
   if (!tbody) return;
 
   tbody.innerHTML = rows.length ? rows.map(i => {
@@ -2758,9 +3166,9 @@ function renderInventoryTable() {
       <tr class="hover:bg-[var(--surface-2)]/50">
         <td class="py-2 px-3.5">
           <div class="inline-flex items-center gap-1">
-            <button data-action="inv-step" data-item-id="${Number(i.id)}" data-next-qty="${m.qty - 1}" data-card-name="${escapeHtml(i.name)}" class="w-5 h-5 rounded-[3px] bg-main border border-ui hover:border-[var(--accent)] mono-num text-xs leading-none cursor-pointer">−</button>
-            <input type="number" min="0" max="999" value="${m.qty}" data-change-action="inv-set" data-item-id="${Number(i.id)}" data-card-name="${escapeHtml(i.name)}" class="w-11 h-6 px-1 rounded-[3px] bg-surf border border-ui focus:border-[var(--accent)] focus:outline-none mono-num text-xs font-bold text-main text-center" />
-            <button data-action="inv-step" data-item-id="${Number(i.id)}" data-next-qty="${m.qty + 1}" data-card-name="${escapeHtml(i.name)}" class="w-5 h-5 rounded-[3px] bg-main border border-ui hover:border-[var(--accent)] mono-num text-xs leading-none cursor-pointer">+</button>
+            <button type="button" data-action="inv-step" data-item-id="${Number(i.id)}" data-next-qty="${m.qty - 1}" data-card-name="${escapeHtml(i.name)}" aria-label="Restar 1 copia de ${escapeHtml(i.name)}" class="qty-btn rounded-[3px] bg-main border border-ui hover:border-[var(--accent)] mono-num text-xs cursor-pointer">−</button>
+            <input type="number" min="0" max="999" value="${m.qty}" data-change-action="inv-set" data-item-id="${Number(i.id)}" data-card-name="${escapeHtml(i.name)}" class="w-11 h-7 px-1 rounded-[3px] bg-surf border border-ui focus:border-[var(--accent)] mono-num text-xs font-bold text-main text-center" />
+            <button type="button" data-action="inv-step" data-item-id="${Number(i.id)}" data-next-qty="${m.qty + 1}" data-card-name="${escapeHtml(i.name)}" aria-label="Sumar 1 copia de ${escapeHtml(i.name)}" class="qty-btn rounded-[3px] bg-main border border-ui hover:border-[var(--accent)] mono-num text-xs cursor-pointer">+</button>
           </div>
         </td>
         <td class="py-2 px-3">
@@ -2782,7 +3190,7 @@ function renderInventoryTable() {
         </td>
       </tr>
     `;
-  }).join('') : `<tr><td colspan="8" class="py-6 text-center text-xs text-mut">No hay cartas en tu colección con ese filtro.</td></tr>`;
+  }).join('') : `<tr><td colspan="8">${emptyInvHtml}</td></tr>`;
 }
 
 // --- Exportar / Importar Colección CSV ---
@@ -2818,10 +3226,11 @@ function openImportCsvModal() {
   }
   const modal = document.getElementById('import-csv-modal');
   if (modal) {
+    const wasOpen = isOverlayOpen(modal);
     modal.classList.remove('hidden');
     modal.classList.add('flex');
+    openOverlayFocus(modal, wasOpen, ta);
   }
-  if (ta) ta.focus();
 }
 
 function closeImportCsvModal() {
@@ -2829,6 +3238,7 @@ function closeImportCsvModal() {
   if (modal) {
     modal.classList.add('hidden');
     modal.classList.remove('flex');
+    closeOverlayFocus(modal);
   }
 }
 
@@ -2973,8 +3383,10 @@ function toggleOrdersHistory() {
   ordersHistoryOpen = !ordersHistoryOpen;
   const panel = document.getElementById('orders-history-panel');
   const label = document.getElementById('orders-toggle-label');
+  const btn = document.getElementById('orders-history-toggle-btn');
   panel.classList.toggle('hidden', !ordersHistoryOpen);
   label.textContent = ordersHistoryOpen ? 'Ocultar ▴' : 'Mostrar ▾';
+  if (btn) btn.setAttribute('aria-expanded', ordersHistoryOpen ? 'true' : 'false');
 }
 
 function renderOrdersHistory() {
@@ -3017,8 +3429,18 @@ function renderOrdersHistory() {
 // ============================================================================
 function openCartDrawer(show) {
   const d = document.getElementById('cart-drawer');
-  d.classList.toggle('hidden', !show);
-  d.classList.toggle('flex', show);
+  const cartBtn = document.getElementById('header-cart-btn');
+  if (!d) return;
+  const open = Boolean(show);
+  const wasOpen = d.classList.contains('is-open');
+  d.classList.toggle('is-open', open);
+  d.setAttribute('aria-hidden', open ? 'false' : 'true');
+  if (cartBtn) cartBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+  if (open) {
+    openOverlayFocus(d, wasOpen);
+  } else if (wasOpen) {
+    closeOverlayFocus(d);
+  }
 }
 
 async function loadCart() {
@@ -3029,6 +3451,7 @@ async function loadCart() {
     console.error('Error cargando cesta:', e);
   }
   renderCart();
+  cartInitialLoaded = true;
 }
 
 async function addToCart(cardKey, opts = {}) {
@@ -3044,9 +3467,9 @@ async function addToCart(cardKey, opts = {}) {
 
     cartData = await Api.cart.addItem(payload);
     renderCart();
-    showToast(`Añadida: ${card?.name || 'Carta'} (${formatEur(payload.unitPrice)} · ${payload.seller})`);
+    showToast(`Añadida: ${card?.name || 'Carta'} (${formatEur(payload.unitPrice)} · ${payload.seller})`, 'success');
   } catch (err) {
-    showToast(err.message || 'No se pudo añadir a la cesta.');
+    showToast(err.message || 'No se pudo añadir a la cesta.', 'error');
   }
 }
 
@@ -3055,7 +3478,7 @@ async function updateCartQty(itemId, delta) {
     cartData = await Api.cart.updateItem(itemId, delta);
     renderCart();
   } catch (err) {
-    showToast(err.message || 'No se pudo actualizar la cesta.');
+    showToast(err.message || 'No se pudo actualizar la cesta.', 'error');
   }
 }
 
@@ -3064,16 +3487,25 @@ async function optimizeCartSellers() {
   try {
     cartData = await Api.cart.optimize();
     renderCart();
-    showToast('Cesta optimizada: todo agrupado en 1 envío con MadridSingles.');
+    showToast('Cesta optimizada: todo agrupado en 1 envío con MadridSingles.', 'success');
   } catch (err) {
-    showToast(err.message || 'No se pudo optimizar la cesta.');
+    showToast(err.message || 'No se pudo optimizar la cesta.', 'error');
   }
 }
 
 function renderCart() {
   const items = cartData.items || [];
   const totalUnits = cartData.totalUnits ?? items.reduce((a, b) => a + Number(b.quantity || 0), 0);
-  document.getElementById('header-cart-count').textContent = String(totalUnits);
+  const badgeEl = document.getElementById('header-cart-count');
+  if (badgeEl) {
+    badgeEl.textContent = String(totalUnits);
+    if (cartInitialLoaded && totalUnits !== lastCartCount) {
+      badgeEl.classList.remove('badge-pop');
+      void badgeEl.offsetWidth;
+      badgeEl.classList.add('badge-pop');
+    }
+  }
+  lastCartCount = totalUnits;
 
   const grouped = {};
   items.forEach(item => {
@@ -3089,7 +3521,12 @@ function renderCart() {
 
   const container = document.getElementById('cart-items-container');
   if (!items.length) {
-    container.innerHTML = `<div class="py-12 text-center text-xs text-mut">Tu cesta está vacía.</div>`;
+    container.innerHTML = `
+      <div class="py-12 px-4 text-center space-y-3">
+        <div class="text-xs text-mut">Tu cesta está vacía.</div>
+        <button type="button" data-action="go-market-from-cart" class="px-3 py-1.5 rounded-[4px] btn-acc mono-num text-[11px] font-semibold cursor-pointer">Explorar Mercado</button>
+      </div>
+    `;
   } else {
     container.innerHTML = sellerNames.map(seller => `
       <div class="border border-ui rounded-[5px] overflow-hidden bg-main">
@@ -3098,19 +3535,27 @@ function renderCart() {
           <span class="text-mut">Envío €2,50</span>
         </div>
         <div class="divide-y divide-[var(--border)]">
-          ${grouped[seller].map(item => `
+          ${grouped[seller].map(item => {
+            const cardForImg = findCardByKey(item.cardId) || item;
+            const lineSubtotal = Number(item.unitPrice || 0) * Number(item.quantity || 0);
+            return `
             <div class="p-2.5 flex items-center justify-between gap-2">
-              <div class="min-w-0">
-                <div class="text-xs font-semibold text-main truncate">${escapeHtml(item.name)}</div>
-                <div class="mono-num text-[10px] text-mut">[${escapeHtml(item.setCode)}] · ${escapeHtml(item.conditionGrade || 'NM')} · ${formatEur(item.unitPrice)}</div>
+              <div class="flex items-center gap-2 min-w-0">
+                <div class="mtg-thumb-frame">${buildCardImageHtml(cardForImg, 'small')}</div>
+                <div class="min-w-0">
+                  <div class="text-xs font-semibold text-main truncate">${escapeHtml(item.name)}</div>
+                  <div class="mono-num text-[10px] text-mut">[${escapeHtml(item.setCode)}] · ${escapeHtml(item.conditionGrade || 'NM')} · ${formatEur(item.unitPrice)}/u</div>
+                  <div class="mono-num text-[11px] font-bold text-acc">${formatEur(lineSubtotal)}</div>
+                </div>
               </div>
-              <div class="flex items-center gap-1.5 shrink-0">
-                <button data-action="cart-qty" data-item-id="${Number(item.id)}" data-delta="-1" class="w-5 h-5 rounded-[3px] bg-surf border border-ui mono-num text-xs cursor-pointer">−</button>
+              <div class="flex items-center gap-1 shrink-0">
+                <button type="button" data-action="cart-qty" data-item-id="${Number(item.id)}" data-delta="-1" aria-label="Restar 1 copia de ${escapeHtml(item.name)}" class="qty-btn rounded-[3px] bg-surf border border-ui hover:border-[var(--accent)] mono-num text-xs cursor-pointer">−</button>
                 <span class="mono-num text-xs font-bold text-main w-5 text-center">${Number(item.quantity)}</span>
-                <button data-action="cart-qty" data-item-id="${Number(item.id)}" data-delta="1" class="w-5 h-5 rounded-[3px] bg-surf border border-ui mono-num text-xs cursor-pointer">+</button>
+                <button type="button" data-action="cart-qty" data-item-id="${Number(item.id)}" data-delta="1" aria-label="Sumar 1 copia de ${escapeHtml(item.name)}" class="qty-btn rounded-[3px] bg-surf border border-ui hover:border-[var(--accent)] mono-num text-xs cursor-pointer">+</button>
               </div>
             </div>
-          `).join('')}
+          `;
+          }).join('')}
         </div>
       </div>
     `).join('');
@@ -3139,58 +3584,59 @@ async function checkoutOrder() {
       await Promise.all([loadInventory(), loadOrders()]);
       if (decks.length) await loadDecks();
       openCartDrawer(false);
-      showToast(res.message || `Pedido #${res.orderId} completado: cartas añadidas a Mi Colección.`);
+      showToast(res.message || `Pedido #${res.orderId} completado: cartas añadidas a Mi Colección.`, 'success');
     } catch (err) {
-      showToast(err.message || 'Error al tramitar el pedido.');
+      showToast(err.message || 'Error al tramitar el pedido.', 'error');
     }
   });
 }
 
 // ============================================================================
-// 9B. ESTADO DE SINCRONIZACIÓN SCRYFALL BULK → H2 (SIDEBAR)
+// 9B. ESTADO DE SINCRONIZACIÓN SCRYFALL BULK → H2 (SIDEBAR + MÓVIL COMPACTO)
 // ============================================================================
 function renderSyncStatus(data) {
-  const textEl = document.getElementById('sync-status-text');
-  const dotEl = document.getElementById('sync-status-dot');
-  const btnEl = document.getElementById('sync-trigger-btn');
-  if (!textEl) return;
+  const dotEls = document.querySelectorAll('[data-sync-dot]');
+  const textEls = document.querySelectorAll('[data-sync-text]');
+  const btnEls = document.querySelectorAll('[data-action="trigger-bulk-sync"]');
+  if (!textEls.length && !dotEls.length) return;
 
   const status = String(data?.status || 'IDLE').toUpperCase();
   const dbCount = data?.totalInDb ?? data?.totalCardsInDb ?? data?.totalCards ?? data?.cardCount ?? data?.catalogCount ?? allCatalogCards.length ?? 0;
   const progressCount = data?.processedCards ?? data?.importedCount ?? data?.syncedCount ?? data?.processedCount ?? data?.imported ?? data?.synced ?? dbCount;
 
-  if (dotEl) {
+  dotEls.forEach(dotEl => {
     dotEl.classList.remove('sync-dot-syncing', 'sync-dot-ok', 'sync-dot-err');
     if (status === 'SYNCING') dotEl.classList.add('sync-dot-syncing');
     else if (status === 'ERROR' || status === 'FAILED') dotEl.classList.add('sync-dot-err');
     else dotEl.classList.add('sync-dot-ok');
-  }
+  });
 
-  if (status === 'SYNCING') {
-    const label = `Sincronizando Scryfall... (${formatCountEs(progressCount)})`;
-    textEl.textContent = label;
-    textEl.title = label;
-    if (btnEl) {
+  const fullLabel = status === 'SYNCING'
+    ? `Sincronizando Scryfall... (${formatCountEs(progressCount)})`
+    : `Catálogo H2: ${formatCountEs(dbCount)} cartas`;
+  const compactLabel = status === 'SYNCING'
+    ? `Sinc... (${formatCountEs(progressCount)})`
+    : `H2: ${formatCountEs(dbCount)}`;
+  const tooltipTitle = (status === 'ERROR' || status === 'FAILED')
+    ? (data?.lastError || data?.message || data?.error || 'Error en última sincronización')
+    : fullLabel;
+
+  textEls.forEach(el => {
+    const isCompact = el.dataset.syncCompact === 'true';
+    el.textContent = isCompact ? compactLabel : fullLabel;
+    el.title = tooltipTitle;
+  });
+
+  btnEls.forEach(btnEl => {
+    const isCompact = btnEl.dataset.syncCompact === 'true';
+    if (status === 'SYNCING') {
       btnEl.disabled = true;
-      btnEl.textContent = 'Sincronizando...';
-    }
-  } else if (status === 'ERROR' || status === 'FAILED') {
-    const label = `Catálogo H2: ${formatCountEs(dbCount)} cartas`;
-    textEl.textContent = label;
-    textEl.title = data?.lastError || data?.message || data?.error || 'Error en última sincronización';
-    if (btnEl) {
+      btnEl.textContent = isCompact ? 'Sinc...' : 'Sincronizando...';
+    } else {
       btnEl.disabled = false;
-      btnEl.textContent = '↻ Sincronizar';
+      btnEl.textContent = isCompact ? '↻ Sinc.' : '↻ Sincronizar';
     }
-  } else {
-    const label = `Catálogo H2: ${formatCountEs(dbCount)} cartas`;
-    textEl.textContent = label;
-    textEl.title = label;
-    if (btnEl) {
-      btnEl.disabled = false;
-      btnEl.textContent = '↻ Sincronizar';
-    }
-  }
+  });
 }
 
 async function checkSyncStatus() {
@@ -3211,9 +3657,9 @@ async function checkSyncStatus() {
       await Promise.all([refreshMarket(), loadAllCatalogCards()]);
       const dbCount = data?.totalInDb ?? data?.totalCardsInDb ?? data?.totalCards ?? data?.cardCount ?? 0;
       if (status === 'ERROR' || status === 'FAILED') {
-        showToast(data?.message || 'Error al sincronizar catálogo Scryfall.');
+        showToast(data?.message || 'Error al sincronizar catálogo Scryfall.', 'error');
       } else {
-        showToast(`Catálogo H2 sincronizado: ${formatCountEs(dbCount)} cartas.`);
+        showToast(`Catálogo H2 sincronizado: ${formatCountEs(dbCount)} cartas.`, 'success');
       }
     }
   } catch (e) {
@@ -3222,25 +3668,26 @@ async function checkSyncStatus() {
   }
 }
 
-async function triggerBulkSync(btn) {
+async function triggerBulkSync() {
+  const btnEls = document.querySelectorAll('[data-action="trigger-bulk-sync"]');
   try {
-    if (btn) {
-      btn.disabled = true;
-      btn.textContent = 'Iniciando...';
-    }
+    btnEls.forEach(b => {
+      b.disabled = true;
+      b.textContent = b.dataset.syncCompact === 'true' ? 'Sinc...' : 'Iniciando...';
+    });
     const res = await Api.scryfall.triggerSync(true);
     if (res && typeof res === 'object') {
       renderSyncStatus(res);
     }
-    showToast('Sincronización Scryfall → H2 iniciada.');
+    showToast('Sincronización Scryfall → H2 iniciada.', 'info');
     lastSyncStatus = 'SYNCING';
     await checkSyncStatus();
   } catch (err) {
-    if (btn) {
-      btn.disabled = false;
-      btn.textContent = '↻ Sincronizar';
-    }
-    showToast(err.message || 'No se pudo iniciar la sincronización.');
+    btnEls.forEach(b => {
+      b.disabled = false;
+      b.textContent = b.dataset.syncCompact === 'true' ? '↻ Sinc.' : '↻ Sincronizar';
+    });
+    showToast(err.message || 'No se pudo iniciar la sincronización.', 'error');
   }
 }
 
@@ -3255,6 +3702,21 @@ document.addEventListener('DOMContentLoaded', async () => {
   } catch (e) {}
 
   setTheme(savedTheme, true);
+  updateMarketSearchClearBtn();
+
+  // Listeners del modal de confirmación accesible
+  const confirmModalEl = document.getElementById('confirm-modal');
+  const confirmOkBtn = document.getElementById('confirm-modal-ok-btn');
+  const confirmCancelBtn = document.getElementById('confirm-modal-cancel-btn');
+  const confirmCloseBtn = document.getElementById('confirm-modal-close-btn');
+  if (confirmModalEl) {
+    confirmModalEl.addEventListener('click', (e) => {
+      if (e.target === confirmModalEl) resolveConfirmModal(false);
+    });
+  }
+  if (confirmOkBtn) confirmOkBtn.addEventListener('click', () => resolveConfirmModal(true));
+  if (confirmCancelBtn) confirmCancelBtn.addEventListener('click', () => resolveConfirmModal(false));
+  if (confirmCloseBtn) confirmCloseBtn.addEventListener('click', () => resolveConfirmModal(false));
 
   // Cargar datos iniciales desde el backend
   await loadAuthSession();
@@ -3302,6 +3764,11 @@ document.addEventListener('DOMContentLoaded', async () => {
       target.src = target.dataset.fallback;
     } else {
       target.style.display = 'none';
+      const frame = target.closest('.mtg-card-frame, .mtg-thumb-frame, .live-search-thumb');
+      if (frame) {
+        frame.classList.add('img-fallback-active');
+        frame.dataset.cardFallbackName = target.alt || 'Carta MTG';
+      }
     }
   }, true);
 
@@ -3356,11 +3823,34 @@ document.addEventListener('DOMContentLoaded', async () => {
     } else if (action === 'inv-autocomplete-pick') {
       pickInvAutocompleteCard(actionEl.dataset.cardKey || '');
     } else if (action === 'trigger-bulk-sync') {
-      triggerBulkSync(actionEl);
+      triggerBulkSync();
     } else if (action === 'reshuffle-market') {
       reshuffleMarket();
     } else if (action === 'reshuffle-catalog') {
       reshuffleCatalog();
+    } else if (action === 'clear-market-search') {
+      clearSearchInput();
+    } else if (action === 'retry-market') {
+      loadMarketTable(true);
+    } else if (action === 'retry-carousel') {
+      loadCarousel();
+    } else if (action === 'retry-card-page') {
+      if (lastCardPageKey) openCardPage(lastCardPageKey);
+    } else if (action === 'retry-scryfall') {
+      runScryfallSearch();
+    } else if (action === 'retry-inventory') {
+      loadInventory();
+    } else if (action === 'go-market') {
+      switchModule('mercado');
+    } else if (action === 'go-market-from-cart') {
+      openCartDrawer(false);
+      switchModule('mercado');
+    } else if (action === 'clear-inv-filters') {
+      const rSel = document.getElementById('inv-rarity-filter');
+      const tInp = document.getElementById('inv-text-filter');
+      if (rSel) rSel.value = 'ALL';
+      if (tInp) tInp.value = '';
+      renderInventoryTable();
     } else if (action === 'set-inv-view') {
       setInventoryViewMode(actionEl.dataset.iview || 'grid');
     } else if (action === 'export-inv-csv') {
@@ -3381,13 +3871,27 @@ document.addEventListener('DOMContentLoaded', async () => {
       e.stopPropagation();
       changeDeckCardQty(Number(actionEl.dataset.cardId), Number(actionEl.dataset.delta));
     } else if (action === 'preview-deck') {
-      previewDeckCardByIdx(Number(actionEl.dataset.gidx), Number(actionEl.dataset.cidx));
+      const gIdx = Number(actionEl.dataset.gidx);
+      const cIdx = Number(actionEl.dataset.cidx);
+      if (window.innerWidth <= 1024) {
+        const deck = getActiveDeck();
+        const card = deck?.groups?.[gIdx]?.cards?.[cIdx];
+        const cardId = actionEl.dataset.cardId || card?.cardId || card?.id;
+        if (cardId) openCardDetailModal(cardId);
+      } else {
+        previewDeckCardByIdx(gIdx, cIdx);
+      }
     } else if (action === 'hand-card-click') {
       const idx = Number(actionEl.dataset.handIdx);
       if (mulliganSelectingBottom) {
         toggleHandCardBottom(idx);
       } else if (currentHandShown[idx]) {
-        previewDeckCardObject(currentHandShown[idx]);
+        if (window.innerWidth <= 1024) {
+          const cardId = currentHandShown[idx].cardId || currentHandShown[idx].id;
+          if (cardId) openCardDetailModal(cardId);
+        } else {
+          previewDeckCardObject(currentHandShown[idx]);
+        }
       }
     } else if (action === 'trade-status') {
       updateTradeStatus(Number(actionEl.dataset.proposalId), actionEl.dataset.status || 'PENDIENTE');
@@ -3466,11 +3970,36 @@ document.addEventListener('DOMContentLoaded', async () => {
   }
 
   document.addEventListener('keydown', (e) => {
+    // Trampa de foco ligera dentro del overlay activo (modales o drawer)
+    if (e.key === 'Tab') {
+      const activeOverlay = getActiveOverlayElement();
+      if (activeOverlay) {
+        const focusables = getFocusableElements(activeOverlay);
+        if (focusables.length) {
+          const first = focusables[0];
+          const last = focusables[focusables.length - 1];
+          if (e.shiftKey) {
+            if (document.activeElement === first || !activeOverlay.contains(document.activeElement)) {
+              e.preventDefault();
+              last.focus();
+            }
+          } else if (document.activeElement === last || !activeOverlay.contains(document.activeElement)) {
+            e.preventDefault();
+            first.focus();
+          }
+        } else {
+          e.preventDefault();
+        }
+      }
+      return;
+    }
+
     const tag = (e.target.tagName || '').toLowerCase();
     const inField = tag === 'input' || tag === 'textarea' || tag === 'select';
 
     if (e.key === 'Escape') {
       closeAllLiveSearchDropdowns();
+      const confirmModal = document.getElementById('confirm-modal');
       const authModal = document.getElementById('auth-modal');
       const deckModal = document.getElementById('new-deck-modal');
       const importModal = document.getElementById('import-deck-modal');
@@ -3479,19 +4008,20 @@ document.addEventListener('DOMContentLoaded', async () => {
       const scryfallModal = document.getElementById('scryfall-modal');
       const drawer = document.getElementById('cart-drawer');
       const cardPageView = document.getElementById('view-carta');
-      if (!authModal.classList.contains('hidden')) closeAuthModal();
-      else if (!deckModal.classList.contains('hidden')) closeNewDeckModal();
+      if (confirmModal && !confirmModal.classList.contains('hidden')) resolveConfirmModal(false);
+      else if (authModal && !authModal.classList.contains('hidden')) closeAuthModal();
+      else if (deckModal && !deckModal.classList.contains('hidden')) closeNewDeckModal();
       else if (importModal && !importModal.classList.contains('hidden')) closeImportDeckModal();
       else if (importCsvModal && !importCsvModal.classList.contains('hidden')) closeImportCsvModal();
-      else if (!detailModal.classList.contains('hidden')) closeCardDetailModal();
-      else if (!scryfallModal.classList.contains('hidden')) closeScryfallModal();
-      else if (!drawer.classList.contains('hidden')) openCartDrawer(false);
+      else if (detailModal && !detailModal.classList.contains('hidden')) closeCardDetailModal();
+      else if (scryfallModal && !scryfallModal.classList.contains('hidden')) closeScryfallModal();
+      else if (drawer && drawer.classList.contains('is-open')) openCartDrawer(false);
       else if (cardPageView && !cardPageView.classList.contains('hidden')) closeCardPage();
       else if (searchQuery) clearSearchInput();
       return;
     }
 
-    if (inField) return;
+    if (inField || isAnyOverlayOpen()) return;
     if (e.key === '/') {
       e.preventDefault();
       switchModule('mercado');
