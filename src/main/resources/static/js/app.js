@@ -4,6 +4,7 @@
 // ============================================================================
 
 const THEME_STORAGE_KEY = 'canje_mtg_theme';
+const PREFS_STORAGE_KEY = 'canje_mtg_prefs_v1';
 const THEMES = {
   tiza: 'Tiza y Jade',
   carbon: 'Carbón y Salvia'
@@ -35,9 +36,14 @@ let searchQuery = '';
 let searchDebounceTimer = null;
 let marketSort = { key: 'price', dir: 'desc' };
 let marketUserSorted = false;
+let marketViewMode = 'table';
+let recentSearches = [];
+let lastSyncedHash = '';
 let invSort = { key: 'total', dir: 'desc' };
+let invAnalyticsFilter = { color: null, rarity: null, set: null };
 let toastTimer = null;
 let activeInspectedCardId = null;
+let activeDeckPreviewCard = null;
 let lastHoverKey = '';
 let cardPageOriginModule = 'mercado';
 let cardPageOriginScrollY = 0;
@@ -48,6 +54,15 @@ let inventoryLoadError = false;
 let cartInitialLoaded = false;
 let lastCartCount = 0;
 let confirmModalResolver = null;
+let marketSearchAbort = null;
+const liveSearchAborts = { deck: null, inv: null };
+const liveSearchActiveIndex = { deck: -1, inv: -1 };
+let cmdPaletteAbort = null;
+let cmdPaletteDebounceTimer = null;
+let cmdPaletteSeq = 0;
+let cmdPaletteItems = [];
+let cmdPaletteActiveIndex = -1;
+let tradeOnlyMissing = false;
 
 let currentUser = {
   loggedIn: false,
@@ -222,6 +237,7 @@ function hideToast() {
 // --- Gestión accesible de foco y overlays (modales + drawer) ---
 const OVERLAY_IDS_PRIORITY = [
   'confirm-modal',
+  'cmd-palette-modal',
   'auth-modal',
   'new-deck-modal',
   'import-deck-modal',
@@ -401,6 +417,27 @@ function renderMarketTableSkeleton(rows = 8) {
   `).join('');
 }
 
+function renderMarketGridSkeleton(count = 8) {
+  return Array.from({ length: count }).map(() => `
+    <div class="bg-surf border border-ui rounded-[6px] overflow-hidden flex flex-col">
+      <div class="px-2 py-1.5 bg-surf border-b border-ui flex items-center justify-between">
+        <div class="skeleton skeleton-shimmer h-3 w-14"></div>
+        <div class="skeleton skeleton-shimmer h-3 w-10"></div>
+      </div>
+      <div class="p-2 bg-main">
+        <div class="mtg-card-frame skeleton skeleton-shimmer"></div>
+      </div>
+      <div class="p-2 bg-surf border-t border-ui space-y-2">
+        <div class="skeleton skeleton-shimmer h-3 w-3/4"></div>
+        <div class="flex items-center justify-between pt-1 border-t border-ui">
+          <div class="skeleton skeleton-shimmer h-3.5 w-12"></div>
+          <div class="skeleton skeleton-shimmer h-6 w-14"></div>
+        </div>
+      </div>
+    </div>
+  `).join('');
+}
+
 function renderCardPageSkeleton() {
   return `
     <div class="card-page-grid">
@@ -470,6 +507,48 @@ function buildCardImageHtml(card, mode = 'normal') {
   return `<img src="${escapeHtml(primary)}" data-fallback="${escapeHtml(fallback)}" alt="${escapeHtml(name)}" loading="lazy" decoding="async" />`;
 }
 
+const MANA_BG_MAP = {
+  W: '#F8F4DE',
+  U: '#CDE4F5',
+  B: '#D1C8D6',
+  R: '#F5CFC3',
+  G: '#C8E6CE',
+  C: '#E2E5E7',
+  '2': '#E2E5E7'
+};
+
+function renderSingleManaPip(rawToken) {
+  const token = String(rawToken || '').trim().toUpperCase();
+  if (!token) return '';
+
+  if (token === 'T') return '<span class="mana-pip mana-T" title="Girar">↻</span>';
+  if (token === 'Q') return '<span class="mana-pip mana-Q" title="Enderezar">↺</span>';
+  if (token === 'S') return '<span class="mana-pip mana-S" title="Maná nevado">❄</span>';
+  if (token === 'E') return '<span class="mana-pip mana-E" title="Energía">⚡</span>';
+  if (token === 'P') return '<span class="mana-pip mana-C mana-phyrexian" title="Maná pirexiano">Φ</span>';
+
+  if (token.includes('/')) {
+    const parts = token.split('/').map(s => s.trim()).filter(Boolean);
+    if (parts.length === 2) {
+      const [a, b] = parts;
+      if (b === 'P' || a === 'P') {
+        const col = b === 'P' ? a : b;
+        const cls = ['W', 'U', 'B', 'R', 'G'].includes(col) ? `mana-${col}` : 'mana-C';
+        return `<span class="mana-pip ${cls} mana-phyrexian" title="Maná pirexiano ${escapeHtml(token)}">Φ</span>`;
+      }
+      const c1 = MANA_BG_MAP[a] || '#E2E5E7';
+      const c2 = MANA_BG_MAP[b] || '#E2E5E7';
+      return `<span class="mana-pip mana-hybrid" style="--mana-c1:${c1};--mana-c2:${c2};" title="Híbrido ${escapeHtml(token)}">${escapeHtml(a)}/${escapeHtml(b)}</span>`;
+    }
+  }
+
+  if (['W', 'U', 'B', 'R', 'G'].includes(token)) {
+    return `<span class="mana-pip mana-${token}">${token}</span>`;
+  }
+  const wideCls = token.length >= 2 ? ' mana-wide' : '';
+  return `<span class="mana-pip mana-C${wideCls}">${escapeHtml(token)}</span>`;
+}
+
 function formatOracleText(raw) {
   if (!raw || !String(raw).trim()) {
     return escapeHtml('Sin texto de reglas.');
@@ -477,14 +556,7 @@ function formatOracleText(raw) {
   const escaped = escapeHtml(raw);
   return escaped
     .replace(/\r?\n/g, '<br>')
-    .replace(/\{(W|U|B|R|G|C|T|X|1[0-5]|[0-9])\}/gi, (_, sym) => {
-      const up = sym.toUpperCase();
-      if (up === 'T') {
-        return '<span class="mana-pip mana-T" title="Girar">↻</span>';
-      }
-      const cls = ['W', 'U', 'B', 'R', 'G'].includes(up) ? `mana-${up}` : 'mana-C';
-      return `<span class="mana-pip ${cls}">${up}</span>`;
-    });
+    .replace(/\{([A-Z0-9/]+)\}/gi, (_, sym) => renderSingleManaPip(sym));
 }
 
 function isBasicLand(card) {
@@ -514,10 +586,231 @@ async function withButtonLock(btn, loadingText, fn) {
 
 function renderManaBadges(manaArr) {
   if (!Array.isArray(manaArr) || !manaArr.length) return '';
-  return `<div class="inline-flex items-center gap-0.5">${manaArr.map(m => {
-    const cls = ['W', 'U', 'B', 'R', 'G'].includes(m) ? `mana-${m}` : 'mana-C';
-    return `<span class="mana-pip ${cls}">${escapeHtml(m)}</span>`;
-  }).join('')}</div>`;
+  return `<div class="inline-flex items-center gap-0.5">${manaArr.map(m => renderSingleManaPip(m)).join('')}</div>`;
+}
+
+// --- Preferencias en localStorage, portapapeles y utilidades de dominio ---
+function loadUserPrefs() {
+  try {
+    const raw = localStorage.getItem(PREFS_STORAGE_KEY);
+    if (!raw) return;
+    const prefs = JSON.parse(raw);
+    if (!prefs || typeof prefs !== 'object') return;
+    if (prefs.deckViewMode === 'list' || prefs.deckViewMode === 'spoiler') deckViewMode = prefs.deckViewMode;
+    if (prefs.inventoryViewMode === 'grid' || prefs.inventoryViewMode === 'table') inventoryViewMode = prefs.inventoryViewMode;
+    if (prefs.marketViewMode === 'table' || prefs.marketViewMode === 'grid') marketViewMode = prefs.marketViewMode;
+    if (prefs.activeDeckId !== undefined && prefs.activeDeckId !== null) activeDeckId = prefs.activeDeckId;
+    if (prefs.invSort && typeof prefs.invSort === 'object' && prefs.invSort.key) {
+      invSort = {
+        key: String(prefs.invSort.key),
+        dir: prefs.invSort.dir === 'asc' ? 'asc' : 'desc'
+      };
+    }
+    if (Array.isArray(prefs.recentSearches)) {
+      recentSearches = prefs.recentSearches
+        .map(s => String(s || '').trim())
+        .filter(Boolean)
+        .slice(0, 6);
+    }
+  } catch (e) {}
+}
+
+function saveUserPrefs() {
+  try {
+    const payload = {
+      deckViewMode,
+      inventoryViewMode,
+      marketViewMode,
+      activeDeckId,
+      invSort,
+      recentSearches: recentSearches.slice(0, 6)
+    };
+    localStorage.setItem(PREFS_STORAGE_KEY, JSON.stringify(payload));
+  } catch (e) {}
+}
+
+function recordRecentSearch(query) {
+  const q = String(query || '').trim();
+  if (q.length < 2) return;
+  const lower = q.toLowerCase();
+  recentSearches = [q, ...recentSearches.filter(item => item.toLowerCase() !== lower)].slice(0, 6);
+  saveUserPrefs();
+}
+
+function clearRecentSearches() {
+  recentSearches = [];
+  saveUserPrefs();
+  renderRecentSearchChips(false);
+}
+
+async function copyTextToClipboard(text) {
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    await navigator.clipboard.writeText(text);
+    return;
+  }
+  const ta = document.createElement('textarea');
+  ta.value = text;
+  ta.style.position = 'fixed';
+  ta.style.opacity = '0';
+  document.body.appendChild(ta);
+  ta.select();
+  document.execCommand('copy');
+  document.body.removeChild(ta);
+}
+
+function getOwnedQtyForCard(card) {
+  if (!card) return 0;
+  const items = inventoryData.items || [];
+  if (!items.length) return 0;
+  const idStr = card.id != null ? String(card.id) : (card.cardId != null ? String(card.cardId) : '');
+  const nameLower = String(card.name || '').trim().toLowerCase();
+  let sum = 0;
+  items.forEach(it => {
+    const sameId = idStr && it.cardId != null && String(it.cardId) === idStr;
+    const sameName = !sameId && nameLower && String(it.name || '').trim().toLowerCase() === nameLower;
+    if (sameId || sameName) {
+      sum += Number(it.quantity || 0);
+    }
+  });
+  return sum;
+}
+
+function getCardDeckUsageMap() {
+  const byId = new Map();
+  const byName = new Map();
+  (decks || []).forEach(deck => {
+    const deckName = deck.name || `Mazo #${deck.id}`;
+    const seenIds = new Set();
+    const seenNames = new Set();
+    (deck.groups || []).forEach(g => (g.cards || []).forEach(c => {
+      if (Number(c.quantity || 0) <= 0) return;
+      if (c.cardId != null) {
+        const k = String(c.cardId);
+        if (!seenIds.has(k)) {
+          seenIds.add(k);
+          if (!byId.has(k)) byId.set(k, []);
+          byId.get(k).push(deckName);
+        }
+      }
+      const n = String(c.name || '').trim().toLowerCase();
+      if (n && !seenNames.has(n)) {
+        seenNames.add(n);
+        if (!byName.has(n)) byName.set(n, []);
+        byName.get(n).push(deckName);
+      }
+    }));
+  });
+  return {
+    getDecksForCard(card) {
+      if (!card) return [];
+      const idKey = card.cardId != null ? String(card.cardId) : (card.id != null ? String(card.id) : '');
+      if (idKey && byId.has(idKey)) return byId.get(idKey);
+      const nameKey = String(card.name || '').trim().toLowerCase();
+      if (nameKey && byName.has(nameKey)) return byName.get(nameKey);
+      return [];
+    }
+  };
+}
+
+// --- Probabilidad hipergeométrica exacta en espacio logarítmico ---
+function logFactorial(n) {
+  let sum = 0;
+  for (let i = 2; i <= n; i++) sum += Math.log(i);
+  return sum;
+}
+
+function logChoose(n, k) {
+  if (k < 0 || k > n) return -Infinity;
+  if (k === 0 || k === n) return 0;
+  return logFactorial(n) - logFactorial(k) - logFactorial(n - k);
+}
+
+function hypergeomAtLeast(N, K, n, k) {
+  N = Math.floor(Number(N) || 0);
+  K = Math.floor(Number(K) || 0);
+  n = Math.floor(Number(n) || 0);
+  k = Math.floor(Number(k) || 0);
+  if (N <= 0) return 0;
+  if (k <= 0) return 1;
+  if (K < k || n < k) return 0;
+  if (n >= N) return K >= k ? 1 : 0;
+  const maxX = Math.min(K, n);
+  const minX = Math.max(k, n - (N - K));
+  if (minX > maxX) return 0;
+  const denom = logChoose(N, n);
+  let prob = 0;
+  for (let x = minX; x <= maxX; x++) {
+    const lp = logChoose(K, x) + logChoose(N - K, n - x) - denom;
+    prob += Math.exp(lp);
+  }
+  return Math.max(0, Math.min(1, prob));
+}
+
+function formatPctEs(prob) {
+  return `${(Number(prob || 0) * 100).toFixed(1).replace('.', ',')}%`;
+}
+
+// --- Hash Router ligero con protección anti-bucle ---
+function syncHashUrl(hash, replace = false) {
+  const normalized = hash.startsWith('#') ? hash : `#${hash}`;
+  if (window.location.hash === normalized) {
+    lastSyncedHash = normalized;
+    return;
+  }
+  lastSyncedHash = normalized;
+  try {
+    if (replace && history.replaceState) {
+      history.replaceState(null, '', normalized);
+    } else {
+      window.location.hash = normalized;
+    }
+  } catch (e) {}
+}
+
+async function applyHashRoute(rawHash) {
+  const hash = (rawHash || window.location.hash || '#mercado').trim();
+  if (!hash || hash === '#') {
+    await switchModule('mercado', { skipHash: false });
+    return;
+  }
+  lastSyncedHash = hash;
+
+  const clean = hash.replace(/^#/, '');
+  const [pathPart, queryPart] = clean.split('?');
+  const segments = (pathPart || 'mercado').split('/').filter(Boolean);
+  const root = (segments[0] || 'mercado').toLowerCase();
+  const param = segments[1] ? decodeURIComponent(segments[1]) : '';
+
+  if (root === 'carta' && param) {
+    await openCardPage(param, { skipHash: true });
+    return;
+  }
+  if (root === 'mazos') {
+    if (param) {
+      activeDeckId = param;
+      saveUserPrefs();
+    }
+    await switchModule('mazos', { skipHash: true });
+    return;
+  }
+  if (root === 'intercambios') {
+    await switchModule('intercambios', { skipHash: true });
+    return;
+  }
+  if (root === 'coleccion') {
+    collectionTab = param.toLowerCase() === 'deseados' ? 'wishlist' : 'inventory';
+    await switchModule('coleccion', { skipHash: true });
+    return;
+  }
+
+  // Por defecto: #mercado o #mercado?q=...
+  const sp = new URLSearchParams(queryPart || '');
+  const qVal = sp.get('q') || '';
+  searchQuery = qVal;
+  const input = document.getElementById('market-search-input');
+  if (input) input.value = qVal;
+  updateMarketSearchClearBtn();
+  await switchModule('mercado', { skipHash: true });
 }
 
 // ============================================================================
@@ -738,7 +1031,7 @@ async function refreshUserScopedData() {
 // ============================================================================
 // 3. NAVEGACIÓN ENTRE MÓDULOS
 // ============================================================================
-async function switchModule(mod) {
+async function switchModule(mod, opts = {}) {
   activeModule = mod;
   activeCardPageId = null;
   document.querySelectorAll('.module-section').forEach(s => s.classList.add('hidden'));
@@ -752,6 +1045,19 @@ async function switchModule(mod) {
     else btn.removeAttribute('aria-current');
   });
 
+  if (!opts.skipHash) {
+    if (mod === 'mercado') {
+      const q = searchQuery.trim();
+      syncHashUrl(q ? `#mercado?q=${encodeURIComponent(q)}` : '#mercado', Boolean(opts.replaceHash));
+    } else if (mod === 'mazos') {
+      syncHashUrl(activeDeckId ? `#mazos/${encodeURIComponent(activeDeckId)}` : '#mazos', Boolean(opts.replaceHash));
+    } else if (mod === 'intercambios') {
+      syncHashUrl('#intercambios', Boolean(opts.replaceHash));
+    } else if (mod === 'coleccion') {
+      syncHashUrl(collectionTab === 'wishlist' ? '#coleccion/deseados' : '#coleccion', Boolean(opts.replaceHash));
+    }
+  }
+
   if (mod === 'mercado') {
     renderSyntaxChips();
     await Promise.all([loadCarousel(), loadMarketTable()]);
@@ -761,8 +1067,12 @@ async function switchModule(mod) {
     if (!decks.length) await loadDecks();
     await loadTradeWorkbench();
   } else if (mod === 'coleccion') {
-    await Promise.all([loadInventory(), loadOrders()]);
-    setCollectionTab(collectionTab, false);
+    await Promise.all([
+      loadInventory(),
+      loadOrders(),
+      decks.length ? Promise.resolve() : loadDecks()
+    ]);
+    setCollectionTab(collectionTab, false, { skipHash: true });
     renderPortfolioChart();
   }
 }
@@ -827,6 +1137,39 @@ function updateMarketSearchClearBtn() {
   btn.classList.toggle('hidden', !hasText);
 }
 
+function renderRecentSearchChips(show = true) {
+  const row = document.getElementById('market-recent-searches');
+  if (!row) return;
+  const input = document.getElementById('market-search-input');
+  const hasText = Boolean((input ? input.value : searchQuery).trim());
+  if (!show || hasText || !recentSearches.length) {
+    row.classList.add('hidden');
+    row.innerHTML = '';
+    return;
+  }
+  row.innerHTML =
+    '<span class="mono-num text-[10px] uppercase text-mut mr-1">Recientes:</span>' +
+    recentSearches.map(q =>
+      `<button type="button" data-action="apply-recent-search" data-query="${escapeHtml(q)}" class="px-2 py-0.5 rounded-[4px] bg-main border border-ui hover:border-[var(--accent)] mono-num text-[10px] text-main cursor-pointer">${escapeHtml(q)}</button>`
+    ).join('') +
+    '<button type="button" data-action="clear-recent-searches" class="px-1.5 py-0.5 rounded-[4px] bg-transparent border border-transparent hover:border-ui mono-num text-[10px] text-mut hover:text-main cursor-pointer ml-1">Limpiar historial</button>';
+  row.classList.remove('hidden');
+}
+
+function setMarketViewMode(mode) {
+  marketViewMode = mode === 'grid' ? 'grid' : 'table';
+  saveUserPrefs();
+  renderMarketTable();
+}
+
+function handleMarketSortSelect(val) {
+  const [key, dir] = String(val || 'price:desc').split(':');
+  if (!key) return;
+  marketSort = { key, dir: dir === 'asc' ? 'asc' : 'desc' };
+  marketUserSorted = true;
+  loadMarketTable(false);
+}
+
 async function reshuffleMarket() {
   carouselTab = 'random';
   await Promise.all([loadMarketTicker(), loadCarousel()]);
@@ -869,16 +1212,27 @@ function toggleSyntaxFilter(token) {
   const input = document.getElementById('market-search-input');
   if (input) input.value = searchQuery;
   updateMarketSearchClearBtn();
+  renderRecentSearchChips(false);
   renderSyntaxChips();
+  if (activeModule === 'mercado') {
+    const q = searchQuery.trim();
+    syncHashUrl(q ? `#mercado?q=${encodeURIComponent(q)}` : '#mercado', true);
+  }
   loadMarketTable();
 }
 
 function handleMarketSearch(val) {
   searchQuery = val;
   updateMarketSearchClearBtn();
+  renderRecentSearchChips(false);
   renderSyntaxChips();
   clearTimeout(searchDebounceTimer);
   searchDebounceTimer = setTimeout(() => {
+    const q = searchQuery.trim();
+    if (activeModule === 'mercado') {
+      syncHashUrl(q ? `#mercado?q=${encodeURIComponent(q)}` : '#mercado', true);
+    }
+    if (q) recordRecentSearch(q);
     loadMarketTable();
   }, 220);
 }
@@ -889,6 +1243,9 @@ function clearSearchInput() {
   if (input) input.value = '';
   updateMarketSearchClearBtn();
   renderSyntaxChips();
+  if (activeModule === 'mercado') {
+    syncHashUrl('#mercado', true);
+  }
   loadMarketTable();
 }
 
@@ -944,11 +1301,15 @@ function renderCarousel() {
     const trend = Number(c.trend7d || 0);
     const trendStr = (trend >= 0 ? '+' : '') + trend.toFixed(1) + '%';
     const trendCol = trend >= 0 ? 'var(--pos)' : 'var(--neg)';
+    const ownedQty = getOwnedQtyForCard(c);
     return `
       <article data-hover-action="inspect-market" data-card-id="${Number(c.id)}" class="carousel-item bg-main border border-ui rounded-[6px] overflow-hidden flex flex-col">
         <div class="px-2.5 py-1.5 bg-surf border-b border-ui flex items-center justify-between gap-1">
           <span class="mono-num text-[10px] font-bold text-main">[${escapeHtml(c.setCode)}] · ${escapeHtml(c.conditionGrade || 'NM')}</span>
-          <span class="mono-num text-[10px] font-bold px-1.5 py-0.5 rounded-[3px] solid-badge" style="color:${trendCol}">${trendStr}</span>
+          <div class="flex items-center gap-1">
+            ${ownedQty > 0 ? `<span class="mono-num text-[9px] font-semibold px-1 py-0.5 rounded-[3px] bg-acc-soft">Tienes ${ownedQty}</span>` : ''}
+            <span class="mono-num text-[10px] font-bold px-1.5 py-0.5 rounded-[3px] solid-badge" style="color:${trendCol}">${trendStr}</span>
+          </div>
         </div>
 
         <div class="p-2 bg-main cursor-pointer" data-action="open-card-page" data-card-id="${Number(c.id)}">
@@ -1037,13 +1398,41 @@ async function loadMarketTable(forceFreshRandom = true) {
   if (reshuffleBtn) {
     reshuffleBtn.classList.toggle('hidden', Boolean(trimmed));
   }
+  const sortSelect = document.getElementById('market-sort-select');
+  if (sortSelect) {
+    const val = `${marketSort.key}:${marketSort.dir}`;
+    if (Array.from(sortSelect.options).some(o => o.value === val)) {
+      sortSelect.value = val;
+    }
+  }
 
   const willFetch = Boolean(trimmed) || forceFreshRandom || !marketRandomSample.length;
   const tbody = document.getElementById('market-table-body');
+  const gridBody = document.getElementById('market-grid-body');
+  const tableWrap = document.getElementById('market-table-wrap');
+  const gridWrap = document.getElementById('market-grid-wrap');
   const countLabel = document.getElementById('market-count-label');
+
+  document.querySelectorAll('.mview-btn').forEach(btn => {
+    const act = btn.getAttribute('data-mview') === marketViewMode;
+    btn.classList.toggle('is-active', act);
+    btn.setAttribute('aria-pressed', act ? 'true' : 'false');
+  });
+  if (tableWrap) tableWrap.classList.toggle('hidden', marketViewMode !== 'table');
+  if (gridWrap) gridWrap.classList.toggle('hidden', marketViewMode !== 'grid');
+
   if (willFetch) {
     if (countLabel) countLabel.textContent = 'Buscando...';
-    if (tbody) tbody.innerHTML = renderMarketTableSkeleton(8);
+    if (marketViewMode === 'grid') {
+      if (gridBody) gridBody.innerHTML = renderMarketGridSkeleton(8);
+    } else if (tbody) {
+      tbody.innerHTML = renderMarketTableSkeleton(8);
+    }
+  }
+
+  if (marketSearchAbort) {
+    marketSearchAbort.abort();
+    marketSearchAbort = null;
   }
 
   try {
@@ -1055,22 +1444,27 @@ async function loadMarketTable(forceFreshRandom = true) {
       }
       marketCards = marketUserSorted ? sortMarketCardsLocal(marketRandomSample) : [...marketRandomSample];
     } else {
+      marketSearchAbort = new AbortController();
       const list = await Api.cards.list({
         q: trimmed,
         sort: marketSort.key,
         dir: marketSort.dir,
         limit: 60,
         fallbackScryfall: true
-      });
+      }, { signal: marketSearchAbort.signal });
       if (seq !== marketSearchSeq) return;
       marketCards = Array.isArray(list) ? list : [];
     }
   } catch (e) {
+    if (e && e.name === 'AbortError') return;
     if (seq !== marketSearchSeq) return;
     marketCards = [];
     if (countLabel) countLabel.textContent = 'Error';
     if (tbody) {
       tbody.innerHTML = `<tr><td colspan="7">${renderErrorState('Error al cargar el catálogo del mercado.', 'retry-market')}</td></tr>`;
+    }
+    if (gridBody) {
+      gridBody.innerHTML = `<div class="col-span-full">${renderErrorState('Error al cargar el catálogo del mercado.', 'retry-market')}</div>`;
     }
     showToast('Error al cargar el catálogo del mercado.', 'error');
     return;
@@ -1082,60 +1476,113 @@ async function loadMarketTable(forceFreshRandom = true) {
 function renderMarketTable() {
   document.getElementById('market-count-label').textContent = `${marketCards.length} resultados`;
   const tbody = document.getElementById('market-table-body');
+  const gridBody = document.getElementById('market-grid-body');
+  const tableWrap = document.getElementById('market-table-wrap');
+  const gridWrap = document.getElementById('market-grid-wrap');
+
+  document.querySelectorAll('.mview-btn').forEach(btn => {
+    const act = btn.getAttribute('data-mview') === marketViewMode;
+    btn.classList.toggle('is-active', act);
+    btn.setAttribute('aria-pressed', act ? 'true' : 'false');
+  });
+  if (tableWrap) tableWrap.classList.toggle('hidden', marketViewMode !== 'table');
+  if (gridWrap) gridWrap.classList.toggle('hidden', marketViewMode !== 'grid');
 
   if (!marketCards.length) {
     const trimmed = searchQuery.trim();
-    tbody.innerHTML = `
-      <tr>
-        <td colspan="7" class="py-8 px-4 text-center text-xs text-mut space-y-3">
-          <div>${trimmed ? `No hay resultados locales para "${escapeHtml(trimmed)}".` : 'No hay cartas disponibles en la muestra actual del catálogo.'}</div>
-          <div class="flex flex-wrap items-center justify-center gap-2">
-            ${trimmed ? `
-              <button type="button" data-action="clear-market-search" class="px-3 py-1.5 rounded-[4px] bg-main border border-ui hover:border-[var(--accent)] mono-num text-[11px] font-semibold text-main cursor-pointer">Limpiar filtros</button>
-              <button type="button" data-action="open-scryfall-market" data-query="${escapeHtml(trimmed)}" class="px-3 py-1.5 rounded-[4px] btn-acc mono-num text-[11px] font-semibold cursor-pointer">Buscar "${escapeHtml(trimmed)}" en Scryfall</button>
-            ` : `
-              <button type="button" data-action="reshuffle-catalog" class="px-3 py-1.5 rounded-[4px] btn-acc mono-num text-[11px] font-semibold cursor-pointer">↻ Cargar muestra</button>
-            `}
-          </div>
-        </td>
-      </tr>
+    const emptyContent = `
+      <div class="py-8 px-4 text-center text-xs text-mut space-y-3">
+        <div>${trimmed ? `No hay resultados locales para "${escapeHtml(trimmed)}".` : 'No hay cartas disponibles en la muestra actual del catálogo.'}</div>
+        <div class="flex flex-wrap items-center justify-center gap-2">
+          ${trimmed ? `
+            <button type="button" data-action="clear-market-search" class="px-3 py-1.5 rounded-[4px] bg-main border border-ui hover:border-[var(--accent)] mono-num text-[11px] font-semibold text-main cursor-pointer">Limpiar filtros</button>
+            <button type="button" data-action="open-scryfall-market" data-query="${escapeHtml(trimmed)}" class="px-3 py-1.5 rounded-[4px] btn-acc mono-num text-[11px] font-semibold cursor-pointer">Buscar "${escapeHtml(trimmed)}" en Scryfall</button>
+          ` : `
+            <button type="button" data-action="reshuffle-catalog" class="px-3 py-1.5 rounded-[4px] btn-acc mono-num text-[11px] font-semibold cursor-pointer">↻ Cargar muestra</button>
+          `}
+        </div>
+      </div>
     `;
+    if (tbody) tbody.innerHTML = `<tr><td colspan="7">${emptyContent}</td></tr>`;
+    if (gridBody) gridBody.innerHTML = `<div class="col-span-full">${emptyContent}</div>`;
     return;
   }
 
-  tbody.innerHTML = marketCards.map(c => {
-    const cardKey = registerTransientCard(c);
-    const isTransient = c.id === null || c.id === undefined;
-    const trend = Number(c.trend7d || 0);
-    const trendStr = (trend >= 0 ? '+' : '') + trend.toFixed(1) + '%';
-    const trendCol = trend >= 0 ? 'var(--pos)' : 'var(--neg)';
-    const isActive = String(activeInspectedCardId) === String(cardKey);
-    return `
-      <tr data-market-card-id="${escapeHtml(cardKey)}" data-hover-action="inspect-market" data-card-id="${escapeHtml(cardKey)}" class="hover:bg-[var(--surface-2)]/60 ${isActive ? 'row-active' : ''}">
-        <td class="py-2 px-3.5">
-          <div class="flex items-center gap-2.5">
-            <div class="mtg-thumb-frame cursor-pointer" data-action="open-card-page" data-card-id="${escapeHtml(cardKey)}">
-              ${buildCardImageHtml(c, 'small')}
+  if (tbody) {
+    tbody.innerHTML = marketCards.map(c => {
+      const cardKey = registerTransientCard(c);
+      const isTransient = c.id === null || c.id === undefined;
+      const trend = Number(c.trend7d || 0);
+      const trendStr = (trend >= 0 ? '+' : '') + trend.toFixed(1) + '%';
+      const trendCol = trend >= 0 ? 'var(--pos)' : 'var(--neg)';
+      const isActive = String(activeInspectedCardId) === String(cardKey);
+      const ownedQty = getOwnedQtyForCard(c);
+      return `
+        <tr data-market-card-id="${escapeHtml(cardKey)}" data-hover-action="inspect-market" data-card-id="${escapeHtml(cardKey)}" class="hover:bg-[var(--surface-2)]/60 ${isActive ? 'row-active' : ''}">
+          <td class="py-2 px-3.5">
+            <div class="flex items-center gap-2.5">
+              <div class="mtg-thumb-frame cursor-pointer" data-action="open-card-page" data-card-id="${escapeHtml(cardKey)}">
+                ${buildCardImageHtml(c, 'small')}
+              </div>
+              <div class="min-w-0">
+                <button data-action="open-card-page" data-card-id="${escapeHtml(cardKey)}" class="text-xs font-semibold text-main hover:text-[var(--accent)] text-left block truncate cursor-pointer">
+                  ${escapeHtml(c.name)} ${c.foil ? '<span class="mono-num text-[9px] px-1 py-0.2 rounded-[3px] bg-acc-soft ml-1">FOIL</span>' : ''}${isTransient ? '<span class="mono-num text-[9px] px-1 py-0.2 rounded-[3px] solid-badge ml-1">SCRYFALL</span>' : ''}${ownedQty > 0 ? `<span class="mono-num text-[9px] font-semibold px-1 py-0.2 rounded-[3px] bg-acc-soft ml-1">Tienes ${ownedQty}</span>` : ''}
+                </button>
+                <div class="mono-num text-[10px] text-mut truncate">${escapeHtml(c.typeLine || '')} · ${escapeHtml(c.seller || 'MadridSingles')}</div>
+              </div>
             </div>
-            <div class="min-w-0">
-              <button data-action="open-card-page" data-card-id="${escapeHtml(cardKey)}" class="text-xs font-semibold text-main hover:text-[var(--accent)] text-left block truncate cursor-pointer">
-                ${escapeHtml(c.name)} ${c.foil ? '<span class="mono-num text-[9px] px-1 py-0.2 rounded-[3px] bg-acc-soft ml-1">FOIL</span>' : ''}${isTransient ? '<span class="mono-num text-[9px] px-1 py-0.2 rounded-[3px] solid-badge ml-1">SCRYFALL</span>' : ''}
-              </button>
-              <div class="mono-num text-[10px] text-mut truncate">${escapeHtml(c.typeLine || '')} · ${escapeHtml(c.seller || 'MadridSingles')}</div>
+          </td>
+          <td class="py-2 px-3 mono-num text-xs text-mut">[${escapeHtml(c.setCode)}]</td>
+          <td class="py-2 px-3">${renderManaBadges(c.mana)}</td>
+          <td class="py-2 px-3 mono-num text-xs text-main">${escapeHtml(c.conditionGrade || 'NM')}</td>
+          <td class="py-2 px-3 mono-num text-xs text-right font-semibold" style="color:${trendCol}">${trendStr}</td>
+          <td class="py-2 px-3 mono-num text-xs text-right font-bold text-main">${formatEur(c.priceEur)}</td>
+          <td class="py-2 px-3.5 text-right">
+            <button data-action="add-cart" data-card-id="${escapeHtml(cardKey)}" class="px-2.5 py-1 rounded-[4px] btn-acc mono-num text-[11px] font-semibold cursor-pointer">+ Cesta</button>
+          </td>
+        </tr>
+      `;
+    }).join('');
+  }
+
+  if (gridBody) {
+    gridBody.innerHTML = marketCards.map(c => {
+      const cardKey = registerTransientCard(c);
+      const isTransient = c.id === null || c.id === undefined;
+      const trend = Number(c.trend7d || 0);
+      const trendStr = (trend >= 0 ? '+' : '') + trend.toFixed(1) + '%';
+      const trendCol = trend >= 0 ? 'var(--pos)' : 'var(--neg)';
+      const ownedQty = getOwnedQtyForCard(c);
+      return `
+        <article data-hover-action="inspect-market" data-card-id="${escapeHtml(cardKey)}" class="bg-surf border border-ui hover:border-[var(--accent)] rounded-[6px] overflow-hidden flex flex-col transition-colors">
+          <div class="px-2 py-1 bg-surf border-b border-ui flex items-center justify-between gap-1 mono-num text-[10px]">
+            <span class="font-bold text-main truncate">[${escapeHtml(c.setCode || 'MTG')}] · ${escapeHtml(c.conditionGrade || 'NM')}</span>
+            <span class="font-bold shrink-0" style="color:${trendCol}">${trendStr}</span>
+          </div>
+          <div class="p-2 bg-main cursor-pointer" data-action="open-card-page" data-card-id="${escapeHtml(cardKey)}">
+            <div class="mtg-card-frame">${buildCardImageHtml(c, 'normal')}</div>
+          </div>
+          <div class="p-2 bg-surf border-t border-ui flex-1 flex flex-col justify-between gap-1.5">
+            <div>
+              <div class="flex items-start justify-between gap-1">
+                <button data-action="open-card-page" data-card-id="${escapeHtml(cardKey)}" class="text-left text-[11px] font-semibold text-main hover:text-[var(--accent)] truncate cursor-pointer" title="${escapeHtml(c.name)}">${escapeHtml(c.name)}</button>
+                ${renderManaBadges(c.mana)}
+              </div>
+              <div class="flex flex-wrap items-center gap-1 mt-0.5">
+                ${ownedQty > 0 ? `<span class="mono-num text-[9px] font-semibold px-1 rounded-[3px] bg-acc-soft">Tienes ${ownedQty}</span>` : ''}
+                ${c.foil ? '<span class="mono-num text-[9px] px-1 rounded-[3px] bg-acc-soft">FOIL</span>' : ''}
+                ${isTransient ? '<span class="mono-num text-[9px] px-1 rounded-[3px] solid-badge">SCRYFALL</span>' : ''}
+              </div>
+            </div>
+            <div class="flex items-center justify-between pt-1 border-t border-ui">
+              <span class="mono-num text-xs font-bold text-main">${formatEur(c.priceEur)}</span>
+              <button data-action="add-cart" data-card-id="${escapeHtml(cardKey)}" class="px-2 py-1 rounded-[4px] btn-acc mono-num text-[10px] font-semibold cursor-pointer">+ Cesta</button>
             </div>
           </div>
-        </td>
-        <td class="py-2 px-3 mono-num text-xs text-mut">[${escapeHtml(c.setCode)}]</td>
-        <td class="py-2 px-3">${renderManaBadges(c.mana)}</td>
-        <td class="py-2 px-3 mono-num text-xs text-main">${escapeHtml(c.conditionGrade || 'NM')}</td>
-        <td class="py-2 px-3 mono-num text-xs text-right font-semibold" style="color:${trendCol}">${trendStr}</td>
-        <td class="py-2 px-3 mono-num text-xs text-right font-bold text-main">${formatEur(c.priceEur)}</td>
-        <td class="py-2 px-3.5 text-right">
-          <button data-action="add-cart" data-card-id="${escapeHtml(cardKey)}" class="px-2.5 py-1 rounded-[4px] btn-acc mono-num text-[11px] font-semibold cursor-pointer">+ Cesta</button>
-        </td>
-      </tr>
-    `;
-  }).join('');
+        </article>
+      `;
+    }).join('');
+  }
 
   inspectMarketCard(getCardKey(marketCards[0]));
 }
@@ -1381,6 +1828,10 @@ async function openCardPage(cardIdOrKey, opts = {}) {
     if (breadcrumb) {
       breadcrumb.textContent = `${originLabel} / ${c.name || 'Carta'}`;
     }
+    const wasTransientKey = String(cardIdOrKey || '').startsWith('tmp:');
+    if (!opts.skipHash || wasTransientKey) {
+      syncHashUrl(`#carta/${encodeURIComponent(c.id)}`, wasTransientKey);
+    }
 
     const trend = Number(c.trend7d || 0);
     const isUp = trend > 0;
@@ -1516,6 +1967,16 @@ function closeCardPage() {
 
   if (targetMod === 'coleccion') {
     renderPortfolioChart();
+  }
+  if (targetMod === 'mercado') {
+    const q = searchQuery.trim();
+    syncHashUrl(q ? `#mercado?q=${encodeURIComponent(q)}` : '#mercado', false);
+  } else if (targetMod === 'mazos') {
+    syncHashUrl(activeDeckId ? `#mazos/${encodeURIComponent(activeDeckId)}` : '#mazos', false);
+  } else if (targetMod === 'intercambios') {
+    syncHashUrl('#intercambios', false);
+  } else if (targetMod === 'coleccion') {
+    syncHashUrl(collectionTab === 'wishlist' ? '#coleccion/deseados' : '#coleccion', false);
   }
   window.scrollTo(0, cardPageOriginScrollY);
 }
@@ -1725,8 +2186,62 @@ function getDeckMissingCardNames() {
 
 function selectDeck(deckId) {
   activeDeckId = deckId;
+  saveUserPrefs();
+  if (activeModule === 'mazos') {
+    syncHashUrl(`#mazos/${encodeURIComponent(deckId)}`, false);
+  }
   renderDeckModule();
   if (activeModule === 'intercambios') renderTradeWorkbench();
+}
+
+function startDeckInlineRename() {
+  const deck = getActiveDeck();
+  if (!deck) return;
+  const titleEl = document.getElementById('deck-title-line');
+  const btnEl = document.getElementById('deck-rename-btn');
+  const formEl = document.getElementById('deck-rename-form');
+  const inputEl = document.getElementById('deck-rename-input');
+  if (!formEl || !inputEl) return;
+  if (titleEl) titleEl.classList.add('hidden');
+  if (btnEl) btnEl.classList.add('hidden');
+  formEl.classList.remove('hidden');
+  inputEl.value = deck.name || '';
+  inputEl.focus();
+  inputEl.select();
+}
+
+function cancelDeckInlineRename() {
+  const titleEl = document.getElementById('deck-title-line');
+  const btnEl = document.getElementById('deck-rename-btn');
+  const formEl = document.getElementById('deck-rename-form');
+  if (formEl) formEl.classList.add('hidden');
+  if (titleEl) titleEl.classList.remove('hidden');
+  if (btnEl) btnEl.classList.remove('hidden');
+}
+
+async function saveDeckInlineRename() {
+  const deck = getActiveDeck();
+  const inputEl = document.getElementById('deck-rename-input');
+  if (!deck || !inputEl) return;
+  const newName = inputEl.value.trim();
+  if (!newName) {
+    showToast('El nombre del mazo no puede estar vacío.', 'error');
+    inputEl.focus();
+    return;
+  }
+  if (newName === deck.name) {
+    cancelDeckInlineRename();
+    return;
+  }
+  try {
+    const updated = await Api.decks.update(deck.id, newName, deck.format);
+    replaceDeckInState(updated);
+    cancelDeckInlineRename();
+    renderDeckModule();
+    showToast(`Mazo renombrado a "${updated.name}".`, 'success');
+  } catch (err) {
+    showToast(err.message || 'No se pudo renombrar el mazo.', 'error');
+  }
 }
 
 async function changeActiveDeckFormat(newFormat) {
@@ -1818,21 +2333,50 @@ async function deleteActiveDeck() {
 }
 
 function closeAllLiveSearchDropdowns() {
-  document.querySelectorAll('.live-search-dropdown').forEach(el => el.classList.add('hidden'));
+  let closedAny = false;
+  document.querySelectorAll('.live-search-dropdown').forEach(el => {
+    if (!el.classList.contains('hidden')) closedAny = true;
+    el.classList.add('hidden');
+  });
+  const deckInp = document.getElementById('deck-card-search-input');
+  const invInp = document.getElementById('inv-card-search-input');
+  if (deckInp) {
+    deckInp.setAttribute('aria-expanded', 'false');
+    deckInp.removeAttribute('aria-activedescendant');
+  }
+  if (invInp) {
+    invInp.setAttribute('aria-expanded', 'false');
+    invInp.removeAttribute('aria-activedescendant');
+  }
+  liveSearchActiveIndex.deck = -1;
+  liveSearchActiveIndex.inv = -1;
+  return closedAny;
 }
 
-function renderLiveSearchDropdown(container, cards, actionName) {
+function isAnyLiveSearchDropdownOpen() {
+  return Array.from(document.querySelectorAll('.live-search-dropdown')).some(el => !el.classList.contains('hidden'));
+}
+
+function renderLiveSearchDropdown(container, cards, actionName, kind) {
   if (!container) return;
+  const inputEl = document.getElementById(kind === 'deck' ? 'deck-card-search-input' : 'inv-card-search-input');
+  liveSearchActiveIndex[kind] = -1;
+  if (inputEl) {
+    inputEl.setAttribute('aria-expanded', 'true');
+    inputEl.removeAttribute('aria-activedescendant');
+  }
+
   if (!Array.isArray(cards) || !cards.length) {
     container.innerHTML = `<div class="px-3 py-2.5 text-center mono-num text-[11px] text-mut">Sin resultados</div>`;
     container.classList.remove('hidden');
     return;
   }
 
-  container.innerHTML = cards.map(c => {
+  container.innerHTML = cards.map((c, idx) => {
     const cardKey = registerTransientCard(c);
+    const optId = `${kind}-live-opt-${idx}`;
     return `
-      <button type="button" data-action="${escapeHtml(actionName)}" data-card-key="${escapeHtml(cardKey)}" class="live-search-item">
+      <button id="${optId}" type="button" role="option" aria-selected="false" data-action="${escapeHtml(actionName)}" data-card-key="${escapeHtml(cardKey)}" class="live-search-item">
         <div class="flex items-center gap-2 min-w-0">
           <div class="live-search-thumb">${buildCardImageHtml(c, 'small')}</div>
           <div class="min-w-0">
@@ -1847,16 +2391,59 @@ function renderLiveSearchDropdown(container, cards, actionName) {
   container.classList.remove('hidden');
 }
 
+function handleLiveSearchKeydown(e, kind) {
+  const resultsEl = document.getElementById(kind === 'deck' ? 'deck-card-search-results' : 'inv-card-search-results');
+  const inputEl = document.getElementById(kind === 'deck' ? 'deck-card-search-input' : 'inv-card-search-input');
+  if (!resultsEl || resultsEl.classList.contains('hidden')) return;
+
+  const options = Array.from(resultsEl.querySelectorAll('.live-search-item[role="option"]'));
+  if (!options.length) return;
+
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+    e.preventDefault();
+    const delta = e.key === 'ArrowDown' ? 1 : -1;
+    let next = liveSearchActiveIndex[kind] + delta;
+    if (next < 0) next = options.length - 1;
+    if (next >= options.length) next = 0;
+    liveSearchActiveIndex[kind] = next;
+    options.forEach((opt, i) => {
+      const sel = i === next;
+      opt.classList.toggle('is-selected', sel);
+      opt.setAttribute('aria-selected', sel ? 'true' : 'false');
+    });
+    const activeOpt = options[next];
+    if (activeOpt) {
+      if (inputEl) inputEl.setAttribute('aria-activedescendant', activeOpt.id);
+      activeOpt.scrollIntoView({ block: 'nearest' });
+    }
+  } else if (e.key === 'Enter') {
+    const idx = liveSearchActiveIndex[kind] >= 0 ? liveSearchActiveIndex[kind] : 0;
+    const chosen = options[idx];
+    if (chosen) {
+      e.preventDefault();
+      const key = chosen.dataset.cardKey || '';
+      if (kind === 'deck') pickDeckAutocompleteCard(key);
+      else pickInvAutocompleteCard(key);
+    }
+  }
+}
+
 function handleDeckCardSearchInput(rawVal) {
   const q = String(rawVal || '').trim();
   const resultsEl = document.getElementById('deck-card-search-results');
+  const inputEl = document.getElementById('deck-card-search-input');
   clearTimeout(deckSearchDebounceTimer);
+  if (liveSearchAborts.deck) {
+    liveSearchAborts.deck.abort();
+    liveSearchAborts.deck = null;
+  }
 
   if (q.length < 2) {
     if (resultsEl) {
       resultsEl.innerHTML = '';
       resultsEl.classList.add('hidden');
     }
+    if (inputEl) inputEl.setAttribute('aria-expanded', 'false');
     return;
   }
 
@@ -1867,10 +2454,12 @@ function handleDeckCardSearchInput(rawVal) {
       resultsEl.classList.remove('hidden');
     }
     try {
-      const list = await Api.cards.list({ q, limit: 10, fallbackScryfall: true });
+      liveSearchAborts.deck = new AbortController();
+      const list = await Api.cards.list({ q, limit: 10, fallbackScryfall: true }, { signal: liveSearchAborts.deck.signal });
       if (seq !== deckSearchSeq) return;
-      renderLiveSearchDropdown(resultsEl, Array.isArray(list) ? list : [], 'deck-autocomplete-pick');
+      renderLiveSearchDropdown(resultsEl, Array.isArray(list) ? list : [], 'deck-autocomplete-pick', 'deck');
     } catch (e) {
+      if (e && e.name === 'AbortError') return;
       if (seq !== deckSearchSeq) return;
       if (resultsEl) {
         resultsEl.innerHTML = `<div class="px-3 py-2 text-center mono-num text-[10px]" style="color:var(--neg);">Error al buscar cartas</div>`;
@@ -1882,8 +2471,7 @@ function handleDeckCardSearchInput(rawVal) {
 
 async function pickDeckAutocompleteCard(cardKey) {
   const input = document.getElementById('deck-card-search-input');
-  const resultsEl = document.getElementById('deck-card-search-results');
-  if (resultsEl) resultsEl.classList.add('hidden');
+  closeAllLiveSearchDropdowns();
   if (input) input.value = '';
   if (!cardKey) return;
   await addCardToActiveDeck(cardKey);
@@ -1896,13 +2484,19 @@ function handleInvCardSearchInput(rawVal) {
 
   const q = String(rawVal || '').trim();
   const resultsEl = document.getElementById('inv-card-search-results');
+  const inputEl = document.getElementById('inv-card-search-input');
   clearTimeout(invSearchDebounceTimer);
+  if (liveSearchAborts.inv) {
+    liveSearchAborts.inv.abort();
+    liveSearchAborts.inv = null;
+  }
 
   if (q.length < 2) {
     if (resultsEl) {
       resultsEl.innerHTML = '';
       resultsEl.classList.add('hidden');
     }
+    if (inputEl) inputEl.setAttribute('aria-expanded', 'false');
     return;
   }
 
@@ -1913,10 +2507,12 @@ function handleInvCardSearchInput(rawVal) {
       resultsEl.classList.remove('hidden');
     }
     try {
-      const list = await Api.cards.list({ q, limit: 10, fallbackScryfall: true });
+      liveSearchAborts.inv = new AbortController();
+      const list = await Api.cards.list({ q, limit: 10, fallbackScryfall: true }, { signal: liveSearchAborts.inv.signal });
       if (seq !== invSearchSeq) return;
-      renderLiveSearchDropdown(resultsEl, Array.isArray(list) ? list : [], 'inv-autocomplete-pick');
+      renderLiveSearchDropdown(resultsEl, Array.isArray(list) ? list : [], 'inv-autocomplete-pick', 'inv');
     } catch (e) {
+      if (e && e.name === 'AbortError') return;
       if (seq !== invSearchSeq) return;
       if (resultsEl) {
         resultsEl.innerHTML = `<div class="px-3 py-2 text-center mono-num text-[10px]" style="color:var(--neg);">Error al buscar cartas</div>`;
@@ -1930,18 +2526,18 @@ function pickInvAutocompleteCard(cardKey) {
   const card = findCardByKey(cardKey);
   const input = document.getElementById('inv-card-search-input');
   const hiddenEl = document.getElementById('inv-selected-card-key');
-  const resultsEl = document.getElementById('inv-card-search-results');
 
   invSelectedCardKey = cardKey || '';
   if (hiddenEl) hiddenEl.value = invSelectedCardKey;
   if (input && card) {
     input.value = `${card.name} [${card.setCode || 'MTG'}]`;
   }
-  if (resultsEl) resultsEl.classList.add('hidden');
+  closeAllLiveSearchDropdowns();
 }
 
 function setDeckViewMode(mode) {
-  deckViewMode = mode;
+  deckViewMode = mode === 'spoiler' ? 'spoiler' : 'list';
+  saveUserPrefs();
   renderDeckModule();
 }
 
@@ -2092,11 +2688,37 @@ function renderDeckModule() {
     : '✓ Todas en tu colección';
 
   const buckets = { '0': 0, '1': 0, '2': 0, '3': 0, '4': 0, '5': 0, '6+': 0 };
+  let landsCount = 0;
+  let spellsCount = 0;
+  let cmcWeightedSum = 0;
+  const typeCounts = {
+    Criaturas: 0,
+    Instantáneos: 0,
+    Conjuros: 0,
+    Artefactos: 0,
+    Encantamientos: 0,
+    Planeswalkers: 0,
+    Tierras: 0
+  };
   allCards.forEach(c => {
-    if ((c.typeLine || '').toLowerCase().includes('land')) return;
+    const qty = Number(c.quantity || 0);
+    const tl = String(c.typeLine || '').toLowerCase();
+    if (tl.includes('land')) {
+      landsCount += qty;
+      typeCounts.Tierras += qty;
+      return;
+    }
+    spellsCount += qty;
     const cmc = Number(c.cmc || 0);
+    cmcWeightedSum += cmc * qty;
     const k = cmc >= 6 ? '6+' : String(Math.floor(cmc));
-    buckets[k] = (buckets[k] || 0) + Number(c.quantity || 0);
+    buckets[k] = (buckets[k] || 0) + qty;
+    if (tl.includes('creature')) typeCounts.Criaturas += qty;
+    else if (tl.includes('instant')) typeCounts.Instantáneos += qty;
+    else if (tl.includes('sorcery')) typeCounts.Conjuros += qty;
+    else if (tl.includes('planeswalker')) typeCounts.Planeswalkers += qty;
+    else if (tl.includes('artifact')) typeCounts.Artefactos += qty;
+    else if (tl.includes('enchantment')) typeCounts.Encantamientos += qty;
   });
   const maxVal = Math.max(1, ...Object.values(buckets));
   document.getElementById('mana-curve-bars').innerHTML = Object.entries(buckets).map(([cmc, count]) => {
@@ -2110,9 +2732,30 @@ function renderDeckModule() {
     `;
   }).join('');
 
+  // Panel de Composición del mazo + Calculadora Hipergeométrica (IMP-02)
+  const avgCmc = spellsCount > 0 ? (cmcWeightedSum / spellsCount).toFixed(2) : '0.00';
+  const avgCmcEl = document.getElementById('deck-avg-cmc');
+  if (avgCmcEl) avgCmcEl.textContent = `CMC medio: ${avgCmc}`;
+  const landsRatioEl = document.getElementById('deck-lands-ratio');
+  if (landsRatioEl) {
+    const refLands = deck.format === 'Commander' ? 'ref. 35–38' : 'ref. 22–26';
+    landsRatioEl.textContent = `Tierras: ${landsCount} (${refLands}) · Hechizos: ${spellsCount}`;
+  }
+  const typeBreakEl = document.getElementById('deck-type-breakdown');
+  if (typeBreakEl) {
+    const entries = Object.entries(typeCounts).filter(([, v]) => v > 0);
+    typeBreakEl.innerHTML = entries.length
+      ? entries.map(([label, cnt]) =>
+          `<span class="mono-num text-[10px] px-2 py-0.5 rounded-[4px] bg-main border border-ui text-main">${escapeHtml(label)}: <strong class="text-acc">${cnt}</strong></span>`
+        ).join('')
+      : '<span class="mono-num text-[10px] text-mut">Sin cartas clasificadas</span>';
+  }
+  renderHypergeomWidget(totalCards);
+
   const container = document.getElementById('deck-cards-container');
   if (!allCards.length) {
     container.innerHTML = `<div class="bg-surf border border-ui rounded-[6px] p-8 text-center text-xs text-mut">Este mazo aún no tiene cartas. Usa el buscador de cartas, <strong>+ Scryfall</strong> o <strong>Importar lista</strong> para empezar.</div>`;
+    resetDeckInspector();
     return;
   }
 
@@ -2200,8 +2843,54 @@ function renderDeckModule() {
   if (allCards[0]) previewDeckCardByIdx(allCards[0].gIdx, allCards[0].cIdx);
 }
 
+function getActiveDeckTotalCards() {
+  const deck = getActiveDeck();
+  if (!deck) return 0;
+  return (deck.groups || []).reduce(
+    (sum, g) => sum + (g.cards || []).reduce((a, c) => a + Number(c.quantity || 0), 0),
+    0
+  );
+}
+
+function renderHypergeomWidget(knownTotal) {
+  const N = typeof knownTotal === 'number' ? knownTotal : getActiveDeckTotalCards();
+  const nEl = document.getElementById('hyper-deck-n');
+  const kCopiesEl = document.getElementById('hyper-k-copies');
+  const nDrawnEl = document.getElementById('hyper-n-drawn');
+  const kWantedEl = document.getElementById('hyper-k-wanted');
+  const resEl = document.getElementById('hyper-result-pct');
+  if (nEl) nEl.textContent = `N = ${N} cartas`;
+  const K = parseInt(kCopiesEl?.value, 10) || 0;
+  const n = parseInt(nDrawnEl?.value, 10) || 7;
+  const k = parseInt(kWantedEl?.value, 10) || 1;
+  const prob = hypergeomAtLeast(N, K, n, k);
+  if (resEl) resEl.textContent = formatPctEs(prob);
+
+  document.querySelectorAll('.hyper-preset-btn').forEach(btn => {
+    const act = Number(btn.dataset.drawn) === n;
+    btn.classList.toggle('is-active', act);
+  });
+}
+
+function resetDeckInspector() {
+  activeDeckPreviewCard = null;
+  const probEl = document.getElementById('deck-preview-prob');
+  if (probEl) probEl.textContent = 'Mano inicial (7): — · Turno 4 (10): —';
+  ['deck-insp-dec-btn', 'deck-insp-inc-btn', 'deck-insp-cart-btn', 'deck-insp-detail-btn'].forEach(id => {
+    const btn = document.getElementById(id);
+    if (btn) {
+      btn.disabled = true;
+      btn.dataset.cardId = '';
+    }
+  });
+}
+
 function previewDeckCardObject(c) {
-  if (!c) return;
+  if (!c) {
+    resetDeckInspector();
+    return;
+  }
+  activeDeckPreviewCard = c;
   const imgWrap = document.getElementById('deck-inspector-img-wrap');
   if (imgWrap) {
     imgWrap.classList.remove('img-fallback-active');
@@ -2213,6 +2902,24 @@ function previewDeckCardObject(c) {
   document.getElementById('deck-preview-mana').innerHTML = renderManaBadges(c.mana);
   document.getElementById('deck-preview-type').textContent = c.typeLine || '—';
   document.getElementById('deck-preview-text').innerHTML = formatOracleText(c.oracleText);
+
+  const N = getActiveDeckTotalCards();
+  const K = Number(c.quantity || 1);
+  const p7 = hypergeomAtLeast(N, K, 7, 1);
+  const p10 = hypergeomAtLeast(N, K, 10, 1);
+  const probEl = document.getElementById('deck-preview-prob');
+  if (probEl) {
+    probEl.textContent = `Mano inicial (7): ${formatPctEs(p7)} · Turno 4 (10): ${formatPctEs(p10)}`;
+  }
+
+  const cid = c.cardId ?? c.id ?? '';
+  ['deck-insp-dec-btn', 'deck-insp-inc-btn', 'deck-insp-cart-btn', 'deck-insp-detail-btn'].forEach(id => {
+    const btn = document.getElementById(id);
+    if (btn) {
+      btn.disabled = !cid;
+      btn.dataset.cardId = cid ? String(cid) : '';
+    }
+  });
 }
 
 function previewDeckCardByIdx(gIdx, cIdx) {
@@ -2240,21 +2947,10 @@ async function exportActiveDeckList() {
   }
   const text = lines.join('\n');
   try {
-    if (navigator.clipboard && navigator.clipboard.writeText) {
-      await navigator.clipboard.writeText(text);
-    } else {
-      const ta = document.createElement('textarea');
-      ta.value = text;
-      ta.style.position = 'fixed';
-      ta.style.opacity = '0';
-      document.body.appendChild(ta);
-      ta.select();
-      document.execCommand('copy');
-      document.body.removeChild(ta);
-    }
-    showToast(`Lista de "${deck.name}" copiada (${lines.length} líneas).`);
+    await copyTextToClipboard(text);
+    showToast(`Lista de "${deck.name}" copiada (${lines.length} líneas).`, 'success');
   } catch (e) {
-    showToast('No se pudo copiar al portapapeles.');
+    showToast('No se pudo copiar al portapapeles.', 'error');
   }
 }
 
@@ -2537,6 +3233,107 @@ function toggleTradeCard(side, cardId) {
   renderTradeWorkbench();
 }
 
+function clearTradeSide(side) {
+  if (side === 'my') selectedMyTradeIds.clear();
+  else selectedTheirTradeIds.clear();
+  renderTradeWorkbench();
+}
+
+function toggleTradeOnlyMissing() {
+  tradeOnlyMissing = !tradeOnlyMissing;
+  renderTradeWorkbench();
+}
+
+function autoBalanceMyTradeOffer() {
+  const theirSelected = (tradeWorkbench.theirCards || []).filter(c => selectedTheirTradeIds.has(String(c.cardId)));
+  if (!theirSelected.length) {
+    showToast('Selecciona primero al menos una carta en la carpeta del compañero.', 'info');
+    return;
+  }
+  const target = theirSelected.reduce((sum, c) => sum + Number(c.priceEur || 0), 0);
+  const candidates = (tradeWorkbench.myCards || []).filter(c => Number(c.priceEur || 0) > 0);
+  if (!candidates.length) {
+    showToast('No tienes cartas valoradas disponibles para equilibrar la oferta.', 'info');
+    return;
+  }
+
+  const deckUsage = getCardDeckUsageMap();
+  const scored = candidates.map(c => ({
+    card: c,
+    id: String(c.cardId),
+    price: Number(c.priceEur || 0),
+    inDeck: deckUsage.getDecksForCard(c).length > 0
+  }));
+
+  // Priorizar cartas que NO estén en mazos y luego por precio descendente
+  scored.sort((a, b) => {
+    if (a.inDeck !== b.inDeck) return a.inDeck ? 1 : -1;
+    return b.price - a.price;
+  });
+
+  // Fase 1: Greedy
+  const chosen = [];
+  const chosenSet = new Set();
+  let sum = 0;
+  for (const item of scored) {
+    const nextSum = sum + item.price;
+    if (Math.abs(nextSum - target) < Math.abs(sum - target) || (chosen.length === 0 && nextSum <= target * 1.35)) {
+      chosen.push(item);
+      chosenSet.add(item.id);
+      sum = nextSum;
+    }
+  }
+  if (!chosen.length) {
+    // Elegir la carta individual más cercana al objetivo
+    let best = scored[0];
+    let bestDiff = Math.abs(best.price - target);
+    for (const item of scored) {
+      const d = Math.abs(item.price - target);
+      if (d < bestDiff) {
+        best = item;
+        bestDiff = d;
+      }
+    }
+    chosen.push(best);
+    chosenSet.add(best.id);
+    sum = best.price;
+  }
+
+  // Fase 2: Refinamiento 1-swap
+  let improved = true;
+  let guard = 0;
+  while (improved && guard < 12) {
+    improved = false;
+    guard++;
+    const curDiff = Math.abs(sum - target);
+    for (let i = 0; i < chosen.length; i++) {
+      const outItem = chosen[i];
+      for (const inItem of scored) {
+        if (chosenSet.has(inItem.id)) continue;
+        const candSum = sum - outItem.price + inItem.price;
+        const candDiff = Math.abs(candSum - target);
+        if (candDiff + 0.001 < curDiff) {
+          chosenSet.delete(outItem.id);
+          chosenSet.add(inItem.id);
+          chosen[i] = inItem;
+          sum = candSum;
+          improved = true;
+          break;
+        }
+      }
+      if (improved) break;
+    }
+  }
+
+  selectedMyTradeIds = chosenSet;
+  renderTradeWorkbench();
+  const finalDiff = sum - target;
+  showToast(
+    `Oferta equilibrada (${chosen.length} cartas · ${formatEur(sum)} · dif. ${formatSignedEur(finalDiff)}).`,
+    'success'
+  );
+}
+
 function selectMissingPartnerTradeCards() {
   const missingSet = getDeckMissingCardNames();
   const matching = (tradeWorkbench.theirCards || []).filter(c =>
@@ -2548,7 +3345,7 @@ function selectMissingPartnerTradeCards() {
   }
   matching.forEach(c => selectedTheirTradeIds.add(String(c.cardId)));
   renderTradeWorkbench();
-  showToast(`Seleccionadas ${matching.length} carta(s) faltantes de tu mazo activo.`);
+  showToast(`Seleccionadas ${matching.length} carta(s) faltantes de tu mazo activo.`, 'success');
 }
 
 function renderTradeWorkbench() {
@@ -2562,6 +3359,12 @@ function renderTradeWorkbench() {
     theirFilterInput.placeholder = `Filtrar carpeta de ${partner}...`;
   }
 
+  const onlyMissingBtn = document.getElementById('trade-only-missing-btn');
+  if (onlyMissingBtn) {
+    onlyMissingBtn.classList.toggle('is-active', tradeOnlyMissing);
+    onlyMissingBtn.setAttribute('aria-pressed', tradeOnlyMissing ? 'true' : 'false');
+  }
+
   const missingSet = getDeckMissingCardNames();
   const mySelected = tradeWorkbench.myCards.filter(c => selectedMyTradeIds.has(String(c.cardId)));
   const theirSelected = tradeWorkbench.theirCards.filter(c => selectedTheirTradeIds.has(String(c.cardId)));
@@ -2570,6 +3373,8 @@ function renderTradeWorkbench() {
   const theirSum = theirSelected.reduce((a, b) => a + Number(b.priceEur || 0), 0);
   const total = Math.max(0.01, mySum + theirSum);
   const diff = mySum - theirSum;
+  const maxSide = Math.max(mySum, theirSum);
+  const diffPct = maxSide > 0 ? (Math.abs(diff) / maxSide) * 100 : 0;
 
   document.getElementById('trade-my-total').textContent = formatEur(mySum);
   document.getElementById('trade-their-total').textContent = formatEur(theirSum);
@@ -2579,18 +3384,47 @@ function renderTradeWorkbench() {
   document.getElementById('trade-bar-their').style.width = `${(theirSum / total) * 100}%`;
 
   const diffBadge = document.getElementById('trade-diff-badge');
-  diffBadge.textContent = `Diferencia: ${diff >= 0 ? '+' : ''}${formatEur(diff)}`;
-  diffBadge.style.color = Math.abs(diff) <= 5 ? 'var(--pos)' : 'var(--neg)';
+  let stateLabel = 'Equilibrado';
+  let stateColor = 'var(--pos)';
+  if (Math.abs(diff) > 15 || diffPct > 20) {
+    stateLabel = 'Desequilibrado';
+    stateColor = 'var(--neg)';
+  } else if (Math.abs(diff) > 5 || diffPct > 10) {
+    stateLabel = 'Desfase moderado';
+    stateColor = 'var(--warn)';
+  }
+  diffBadge.textContent = `Diferencia: ${formatSignedEur(diff)} (${diffPct.toFixed(0)}%) · ${stateLabel}`;
+  diffBadge.style.color = stateColor;
+
+  const renderChips = (list, side, elId) => {
+    const el = document.getElementById(elId);
+    if (!el) return;
+    if (!list.length) {
+      el.classList.add('hidden');
+      el.innerHTML = '';
+      return;
+    }
+    el.innerHTML = list.map(c => `
+      <span class="trade-sel-chip inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[3px] bg-surf border border-ui mono-num text-[10px] text-main">
+        <span class="truncate max-w-[140px]">${escapeHtml(c.name)}</span>
+        <button type="button" data-action="remove-trade-chip" data-side="${side}" data-card-id="${Number(c.cardId)}" aria-label="Quitar ${escapeHtml(c.name)}" class="text-mut hover:text-[var(--neg)] cursor-pointer leading-none">×</button>
+      </span>
+    `).join('');
+    el.classList.remove('hidden');
+  };
+  renderChips(mySelected, 'my', 'trade-my-selected-chips');
+  renderChips(theirSelected, 'their', 'trade-their-selected-chips');
 
   const myFilter = (document.getElementById('trade-my-filter')?.value || '').trim().toLowerCase();
   const theirFilter = (theirFilterInput?.value || '').trim().toLowerCase();
 
-  const filterList = (list, query) => {
-    if (!query) return list;
-    return list.filter(c =>
-      (c.name || '').toLowerCase().includes(query) ||
-      (c.setCode || '').toLowerCase().includes(query)
-    );
+  const filterList = (list, query, onlyMissing) => {
+    return list.filter(c => {
+      if (onlyMissing && !missingSet.has((c.name || '').toLowerCase())) return false;
+      if (!query) return true;
+      return (c.name || '').toLowerCase().includes(query) ||
+        (c.setCode || '').toLowerCase().includes(query);
+    });
   };
 
   const renderRow = (list, side) => {
@@ -2624,8 +3458,8 @@ function renderTradeWorkbench() {
     }).join('');
   };
 
-  document.getElementById('trade-my-list').innerHTML = renderRow(filterList(tradeWorkbench.myCards, myFilter), 'my');
-  document.getElementById('trade-their-list').innerHTML = renderRow(filterList(tradeWorkbench.theirCards, theirFilter), 'their');
+  document.getElementById('trade-my-list').innerHTML = renderRow(filterList(tradeWorkbench.myCards, myFilter, false), 'my');
+  document.getElementById('trade-their-list').innerHTML = renderRow(filterList(tradeWorkbench.theirCards, theirFilter, tradeOnlyMissing), 'their');
 
   renderTradeProposals();
 }
@@ -2746,6 +3580,10 @@ function renderInventoryModule() {
   renderPortfolioAnalytics();
   renderInventoryTable();
   if (activeModule === 'coleccion') renderPortfolioChart();
+  if (activeModule === 'mercado') {
+    if (marketCards.length) renderMarketTable();
+    if (carouselCards.length) renderCarousel();
+  }
 }
 
 function updatePortfolioKpis() {
@@ -2788,6 +3626,19 @@ function normalizeAnalyticsBucket(b) {
   return { key, label, value, pct };
 }
 
+function toggleInvAnalyticsFilter(dim, val) {
+  if (!dim) return;
+  const normVal = String(val || '').trim();
+  if (!normVal) return;
+  if (invAnalyticsFilter[dim] && invAnalyticsFilter[dim].toLowerCase() === normVal.toLowerCase()) {
+    invAnalyticsFilter[dim] = null;
+  } else {
+    invAnalyticsFilter[dim] = normVal;
+  }
+  renderPortfolioAnalytics();
+  renderInventoryTable();
+}
+
 function renderPortfolioAnalytics() {
   const analytics = inventoryData.analytics || {};
   const colorEl = document.getElementById('analytics-by-color');
@@ -2804,11 +3655,12 @@ function renderPortfolioAnalytics() {
     C: 'Incoloro'
   };
 
-  const renderBarRow = (leftHtml, value, pct) => {
+  const renderBarRow = (leftHtml, value, pct, dim, filterVal) => {
     const safePct = Math.max(0, Math.min(100, Number(pct || 0)));
     const barW = safePct > 0 ? Math.max(2, safePct) : 0;
+    const isAct = Boolean(invAnalyticsFilter[dim] && invAnalyticsFilter[dim].toLowerCase() === String(filterVal || '').toLowerCase());
     return `
-      <div class="space-y-1">
+      <button type="button" data-action="toggle-inv-analytics-filter" data-dim="${escapeHtml(dim)}" data-val="${escapeHtml(filterVal)}" aria-pressed="${isAct ? 'true' : 'false'}" class="analytics-filter-btn${isAct ? ' is-active' : ''} space-y-1">
         <div class="flex items-center justify-between gap-2 text-[11px]">
           <div class="flex items-center gap-1.5 min-w-0">${leftHtml}</div>
           <div class="mono-num text-[10px] shrink-0 flex items-center gap-1.5">
@@ -2819,7 +3671,7 @@ function renderPortfolioAnalytics() {
         <div class="h-1.5 w-full bg-alt rounded-[2px] overflow-hidden">
           <div class="h-full rounded-[2px]" style="width:${barW}%;background-color:var(--accent);"></div>
         </div>
-      </div>
+      </button>
     `;
   };
 
@@ -2833,7 +3685,9 @@ function renderPortfolioAnalytics() {
           return renderBarRow(
             `<span class="mana-pip mana-${pip}">${escapeHtml(pip)}</span><span class="text-main font-medium truncate">${escapeHtml(label)}</span>`,
             b.value,
-            b.pct
+            b.pct,
+            'color',
+            pip
           );
         }).join('')
       : `<div class="py-4 text-center mono-num text-[11px] text-mut">Sin datos de color</div>`;
@@ -2842,11 +3696,16 @@ function renderPortfolioAnalytics() {
   if (rarityEl) {
     const rarityBuckets = (Array.isArray(analytics.byRarity) ? analytics.byRarity : []).map(normalizeAnalyticsBucket);
     rarityEl.innerHTML = rarityBuckets.length
-      ? rarityBuckets.map(b => renderBarRow(
-          `<span class="text-main font-medium truncate">${escapeHtml(b.label || b.key || '—')}</span>`,
-          b.value,
-          b.pct
-        )).join('')
+      ? rarityBuckets.map(b => {
+          const val = b.label || b.key || '—';
+          return renderBarRow(
+            `<span class="text-main font-medium truncate">${escapeHtml(val)}</span>`,
+            b.value,
+            b.pct,
+            'rarity',
+            val
+          );
+        }).join('')
       : `<div class="py-4 text-center mono-num text-[11px] text-mut">Sin datos de rareza</div>`;
   }
 
@@ -2854,19 +3713,21 @@ function renderPortfolioAnalytics() {
     const setBuckets = (Array.isArray(analytics.bySet) ? analytics.bySet : []).map(normalizeAnalyticsBucket);
     setEl.innerHTML = setBuckets.length
       ? setBuckets.map(b => {
-          const rawCode = (b.key || b.label || 'MTG').toUpperCase();
-          const badge = rawCode.startsWith('[') ? rawCode : `[${rawCode}]`;
+          const rawCode = (b.key || b.label || 'MTG').toUpperCase().replace(/^\[|\]$/g, '');
+          const badge = `[${rawCode}]`;
           return renderBarRow(
             `<span class="mono-num text-[10px] font-bold text-acc shrink-0">${escapeHtml(badge)}</span>`,
             b.value,
-            b.pct
+            b.pct,
+            'set',
+            rawCode
           );
         }).join('')
       : `<div class="py-4 text-center mono-num text-[11px] text-mut">Sin ediciones registradas</div>`;
   }
 }
 
-function setCollectionTab(tab, shouldScroll = false) {
+function setCollectionTab(tab, shouldScroll = false, opts = {}) {
   collectionTab = tab === 'wishlist' ? 'wishlist' : 'inventory';
   const invPane = document.getElementById('collection-inventory-pane');
   const wishPane = document.getElementById('collection-wishlist-pane');
@@ -2885,6 +3746,10 @@ function setCollectionTab(tab, shouldScroll = false) {
     btn.classList.toggle('is-active', act);
     btn.setAttribute('aria-pressed', act ? 'true' : 'false');
   });
+
+  if (!opts.skipHash && activeModule === 'coleccion') {
+    syncHashUrl(collectionTab === 'wishlist' ? '#coleccion/deseados' : '#coleccion', false);
+  }
 
   if (collectionTab === 'wishlist') {
     loadWishlistCards();
@@ -2961,6 +3826,15 @@ function sortInventoryBy(key) {
   } else {
     invSort = { key, dir: (key === 'unitPrice' || key === 'total' || key === 'quantity') ? 'desc' : 'asc' };
   }
+  saveUserPrefs();
+  renderInventoryTable();
+}
+
+function handleInventorySortSelect(val) {
+  const [key, dir] = String(val || 'total:desc').split(':');
+  if (!key) return;
+  invSort = { key, dir: dir === 'asc' ? 'asc' : 'desc' };
+  saveUserPrefs();
   renderInventoryTable();
 }
 
@@ -3033,6 +3907,7 @@ function setInventoryQty(itemId, rawVal, cardName = '') {
 
 function setInventoryViewMode(mode) {
   inventoryViewMode = mode === 'table' ? 'table' : 'grid';
+  saveUserPrefs();
   renderInventoryTable();
 }
 
@@ -3074,6 +3949,14 @@ function renderInventoryTable() {
     }
   });
 
+  const sortSelect = document.getElementById('inv-sort-select');
+  if (sortSelect) {
+    const sortVal = `${invSort.key}:${invSort.dir}`;
+    if (Array.from(sortSelect.options).some(o => o.value === sortVal)) {
+      sortSelect.value = sortVal;
+    }
+  }
+
   const gridBody = document.getElementById('inventory-grid-body');
   const tbody = document.getElementById('inventory-table-body');
 
@@ -3084,11 +3967,60 @@ function renderInventoryTable() {
   }
 
   const rFilter = document.getElementById('inv-rarity-filter')?.value || 'ALL';
+  const condFilter = document.getElementById('inv-cond-filter')?.value || 'ALL';
+  const pnlFilter = document.getElementById('inv-pnl-filter')?.value || 'ALL';
   const tFilter = (document.getElementById('inv-text-filter')?.value || '').trim().toLowerCase();
   const totalItemsInCollection = (inventoryData.items || []).length;
 
+  // Renderizar barra de filtros activos de cross-filtering
+  const activeBar = document.getElementById('inv-active-filters-bar');
+  if (activeBar) {
+    const chips = [];
+    if (invAnalyticsFilter.color) {
+      chips.push(`<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-[4px] bg-acc-soft mono-num text-[10px] font-semibold">Color: ${escapeHtml(invAnalyticsFilter.color)} <button type="button" data-action="toggle-inv-analytics-filter" data-dim="color" data-val="${escapeHtml(invAnalyticsFilter.color)}" aria-label="Quitar filtro de color" class="cursor-pointer leading-none">×</button></span>`);
+    }
+    if (invAnalyticsFilter.rarity) {
+      chips.push(`<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-[4px] bg-acc-soft mono-num text-[10px] font-semibold">Rareza: ${escapeHtml(invAnalyticsFilter.rarity)} <button type="button" data-action="toggle-inv-analytics-filter" data-dim="rarity" data-val="${escapeHtml(invAnalyticsFilter.rarity)}" aria-label="Quitar filtro de rareza" class="cursor-pointer leading-none">×</button></span>`);
+    }
+    if (invAnalyticsFilter.set) {
+      chips.push(`<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-[4px] bg-acc-soft mono-num text-[10px] font-semibold">Edición: [${escapeHtml(invAnalyticsFilter.set)}] <button type="button" data-action="toggle-inv-analytics-filter" data-dim="set" data-val="${escapeHtml(invAnalyticsFilter.set)}" aria-label="Quitar filtro de edición" class="cursor-pointer leading-none">×</button></span>`);
+    }
+    if (chips.length) {
+      activeBar.innerHTML = `<span class="mono-num text-[10px] uppercase text-mut mr-1">Filtros activos:</span>${chips.join('')}<button type="button" data-action="clear-inv-filters" class="ml-auto mono-num text-[10px] text-mut hover:text-main underline cursor-pointer">Limpiar todos</button>`;
+      activeBar.classList.remove('hidden');
+    } else {
+      activeBar.innerHTML = '';
+      activeBar.classList.add('hidden');
+    }
+  }
+
+  const getItemColors = (item) => {
+    const cardRef = findCardByKey(item.cardId);
+    const mana = Array.isArray(item.mana) ? item.mana : (Array.isArray(cardRef?.mana) ? cardRef.mana : []);
+    const colors = new Set();
+    mana.forEach(tok => {
+      const up = String(tok || '').toUpperCase();
+      ['W', 'U', 'B', 'R', 'G'].forEach(col => {
+        if (up.includes(col)) colors.add(col);
+      });
+    });
+    if (!colors.size) colors.add('C');
+    return colors;
+  };
+
+  const deckUsage = getCardDeckUsageMap();
+
   const rows = (inventoryData.items || []).filter(i => {
     if (rFilter !== 'ALL' && i.rarity !== rFilter) return false;
+    if (condFilter !== 'ALL' && String(i.conditionGrade || 'NM').toUpperCase() !== condFilter) return false;
+    if (invAnalyticsFilter.rarity && String(i.rarity || '').toLowerCase() !== invAnalyticsFilter.rarity.toLowerCase()) return false;
+    if (invAnalyticsFilter.set && String(i.setCode || '').toUpperCase() !== invAnalyticsFilter.set.toUpperCase()) return false;
+    if (invAnalyticsFilter.color && !getItemColors(i).has(invAnalyticsFilter.color.toUpperCase())) return false;
+    if (pnlFilter !== 'ALL') {
+      const m = computeInventoryItemMetrics(i);
+      if (pnlFilter === 'GAIN' && m.profitLoss <= 0.009) return false;
+      if (pnlFilter === 'LOSS' && m.profitLoss >= -0.009) return false;
+    }
     if (tFilter && !(i.name || '').toLowerCase().includes(tFilter) && !(i.setCode || '').toLowerCase().includes(tFilter)) {
       return false;
     }
@@ -3128,11 +4060,18 @@ function renderInventoryTable() {
       const line2Left = hasPnl
         ? `<span class="mono-num text-[10px] font-semibold truncate" style="color:${pnlColor}" title="Coste ${escapeHtml(formatEur(m.costTotal))} · ${escapeHtml(formatSignedPct(m.profitLossPct))}">${formatSignedEur(m.profitLoss)}</span>`
         : `<span class="mono-num text-[10px] text-mut truncate">${formatEur(m.marketPrice)}/u</span>`;
+      const usedInDecks = deckUsage.getDecksForCard(i);
+      const deckBadgeHtml = usedInDecks.length
+        ? `<span class="mono-num text-[9px] font-semibold px-1 py-0.2 rounded-[3px] bg-acc-soft shrink-0" title="En: ${escapeHtml(usedInDecks.join(', '))}">En ${usedInDecks.length} ${usedInDecks.length === 1 ? 'mazo' : 'mazos'}</span>`
+        : '';
       return `
         <article class="bg-surf border border-ui hover:border-[var(--accent)] rounded-[5px] overflow-hidden flex flex-col transition-colors">
           <div class="px-2 py-1 bg-surf border-b border-ui flex items-center justify-between gap-1 mono-num text-[10px]">
             <span class="font-bold text-acc truncate">${m.qty}x [${escapeHtml(i.setCode || 'MTG')}]</span>
-            <span class="px-1 rounded-[3px] solid-badge text-[9px] font-semibold text-mut shrink-0">${escapeHtml(i.conditionGrade || 'NM')}</span>
+            <div class="flex items-center gap-1 shrink-0">
+              ${deckBadgeHtml}
+              <span class="px-1 rounded-[3px] solid-badge text-[9px] font-semibold text-mut shrink-0">${escapeHtml(i.conditionGrade || 'NM')}</span>
+            </div>
           </div>
           <div class="p-2 bg-main cursor-pointer" data-action="open-detail" data-card-id="${Number(i.cardId)}">
             <div class="mtg-card-frame">${buildCardImageHtml(i, 'normal')}</div>
@@ -3162,6 +4101,10 @@ function renderInventoryTable() {
     const m = computeInventoryItemMetrics(i);
     const hasPnl = Math.abs(m.profitLoss) >= 0.01;
     const pnlColor = m.profitLoss >= 0 ? 'var(--pos)' : 'var(--neg)';
+    const usedInDecks = deckUsage.getDecksForCard(i);
+    const deckBadgeHtml = usedInDecks.length
+      ? `<span class="mono-num text-[9px] font-semibold px-1.5 py-0.2 rounded-[3px] bg-acc-soft ml-1.5" title="En: ${escapeHtml(usedInDecks.join(', '))}">En ${usedInDecks.length} ${usedInDecks.length === 1 ? 'mazo' : 'mazos'}</span>`
+      : '';
     return `
       <tr class="hover:bg-[var(--surface-2)]/50">
         <td class="py-2 px-3.5">
@@ -3174,7 +4117,7 @@ function renderInventoryTable() {
         <td class="py-2 px-3">
           <div class="flex items-center gap-2.5">
             <div class="mtg-thumb-frame cursor-pointer" data-action="open-detail" data-card-id="${Number(i.cardId)}">${buildCardImageHtml(i, 'small')}</div>
-            <button data-action="open-detail" data-card-id="${Number(i.cardId)}" class="text-xs font-semibold text-main hover:text-[var(--accent)] text-left cursor-pointer">${escapeHtml(i.name)}</button>
+            <button data-action="open-detail" data-card-id="${Number(i.cardId)}" class="text-xs font-semibold text-main hover:text-[var(--accent)] text-left cursor-pointer">${escapeHtml(i.name)}${deckBadgeHtml}</button>
           </div>
         </td>
         <td class="py-2 px-3 mono-num text-xs text-mut">[${escapeHtml(i.setCode)}]</td>
@@ -3692,9 +4635,215 @@ async function triggerBulkSync() {
 }
 
 // ============================================================================
+// 9C. PALETA DE COMANDOS (Ctrl+K / Cmd+K)
+// ============================================================================
+function buildCommandPaletteBaseItems(query) {
+  const q = String(query || '').trim().toLowerCase();
+  const actions = [
+    { id: 'nav-mercado', group: 'Acciones', label: 'Ir a 1. Mercado', hint: 'Módulo', run: () => switchModule('mercado') },
+    { id: 'nav-mazos', group: 'Acciones', label: 'Ir a 2. Mazos', hint: 'Módulo', run: () => switchModule('mazos') },
+    { id: 'nav-intercambios', group: 'Acciones', label: 'Ir a 3. Intercambios', hint: 'Módulo', run: () => switchModule('intercambios') },
+    { id: 'nav-coleccion', group: 'Acciones', label: 'Ir a 4. Mi Colección', hint: 'Módulo', run: () => switchModule('coleccion') },
+    {
+      id: 'toggle-theme',
+      group: 'Acciones',
+      label: `Cambiar tema a ${activeTheme === 'tiza' ? 'Carbón y Salvia' : 'Tiza y Jade'}`,
+      hint: 'Tema',
+      run: () => setTheme(activeTheme === 'tiza' ? 'carbon' : 'tiza')
+    },
+    { id: 'open-cart', group: 'Acciones', label: 'Abrir Cesta de Compra', hint: 'Cesta', run: () => openCartDrawer(true) },
+    { id: 'sync-h2', group: 'Acciones', label: 'Sincronizar catálogo H2 (Scryfall)', hint: 'H2', run: () => triggerBulkSync() },
+    { id: 'new-deck', group: 'Acciones', label: 'Crear nuevo mazo', hint: 'Mazos', run: () => { switchModule('mazos'); openNewDeckModal(); } },
+    { id: 'open-scryfall', group: 'Acciones', label: 'Buscar en Scryfall API', hint: 'Scryfall', run: () => openScryfallModal('market', q) }
+  ];
+
+  const deckItems = (decks || []).map(d => ({
+    id: `deck-${d.id}`,
+    group: 'Mazos',
+    label: d.name || `Mazo #${d.id}`,
+    hint: d.format || 'Mazo',
+    run: () => {
+      activeDeckId = d.id;
+      saveUserPrefs();
+      switchModule('mazos');
+    }
+  }));
+
+  const localCardsPool = [];
+  const seen = new Set();
+  [...marketCards, ...allCatalogCards, ...tickerCards].forEach(c => {
+    if (!c) return;
+    const k = getCardKey(c);
+    if (seen.has(k)) return;
+    seen.add(k);
+    localCardsPool.push(c);
+  });
+
+  const filterByQuery = (it) => !q || `${it.label} ${it.hint} ${it.group}`.toLowerCase().includes(q);
+  const filteredActions = actions.filter(filterByQuery);
+  const filteredDecks = deckItems.filter(filterByQuery);
+  const filteredCards = localCardsPool
+    .filter(c => !q || (c.name || '').toLowerCase().includes(q) || (c.setCode || '').toLowerCase().includes(q))
+    .slice(0, q ? 8 : 5)
+    .map(c => {
+      const k = registerTransientCard(c);
+      return {
+        id: `card-${k}`,
+        group: 'Cartas',
+        label: c.name || 'Carta',
+        hint: `[${c.setCode || 'MTG'}] · ${formatEur(c.priceEur)}`,
+        run: () => openCardPage(k)
+      };
+    });
+
+  return [...filteredActions, ...filteredDecks, ...filteredCards];
+}
+
+function renderCommandPaletteList(items, isLoadingRemote = false) {
+  const listEl = document.getElementById('cmd-palette-list');
+  const inputEl = document.getElementById('cmd-palette-input');
+  if (!listEl) return;
+
+  cmdPaletteItems = items;
+  cmdPaletteActiveIndex = items.length ? 0 : -1;
+
+  if (!items.length && !isLoadingRemote) {
+    listEl.innerHTML = `<div class="py-8 text-center mono-num text-xs text-mut">Sin coincidencias. Pulsa Esc para cerrar.</div>`;
+    if (inputEl) inputEl.removeAttribute('aria-activedescendant');
+    return;
+  }
+
+  let html = '';
+  let lastGroup = '';
+  items.forEach((it, idx) => {
+    if (it.group !== lastGroup) {
+      lastGroup = it.group;
+      html += `<div class="px-2 pt-2 pb-1 mono-num text-[10px] font-bold uppercase text-mut">${escapeHtml(it.group)}</div>`;
+    }
+    const sel = idx === cmdPaletteActiveIndex;
+    const optId = `cmd-opt-${idx}`;
+    html += `
+      <button id="${optId}" type="button" role="option" aria-selected="${sel ? 'true' : 'false'}" data-action="cmd-palette-exec" data-cmd-idx="${idx}" class="cmd-palette-item${sel ? ' is-selected' : ''}">
+        <span class="text-xs font-medium text-main truncate">${escapeHtml(it.label)}</span>
+        <span class="mono-num text-[10px] text-mut shrink-0">${escapeHtml(it.hint || '')}</span>
+      </button>
+    `;
+  });
+
+  if (isLoadingRemote) {
+    html += `<div class="px-2 py-2 mono-num text-[10px] text-mut text-center">Buscando más cartas en el catálogo...</div>`;
+  }
+
+  listEl.innerHTML = html;
+  if (inputEl) {
+    if (cmdPaletteActiveIndex >= 0) inputEl.setAttribute('aria-activedescendant', `cmd-opt-${cmdPaletteActiveIndex}`);
+    else inputEl.removeAttribute('aria-activedescendant');
+  }
+}
+
+function updateCommandPaletteSelection(nextIdx) {
+  const listEl = document.getElementById('cmd-palette-list');
+  const inputEl = document.getElementById('cmd-palette-input');
+  if (!listEl || !cmdPaletteItems.length) return;
+  const total = cmdPaletteItems.length;
+  cmdPaletteActiveIndex = ((nextIdx % total) + total) % total;
+  const opts = Array.from(listEl.querySelectorAll('.cmd-palette-item[role="option"]'));
+  opts.forEach((el, i) => {
+    const sel = i === cmdPaletteActiveIndex;
+    el.classList.toggle('is-selected', sel);
+    el.setAttribute('aria-selected', sel ? 'true' : 'false');
+  });
+  const activeEl = opts[cmdPaletteActiveIndex];
+  if (activeEl) {
+    if (inputEl) inputEl.setAttribute('aria-activedescendant', activeEl.id);
+    activeEl.scrollIntoView({ block: 'nearest' });
+  }
+}
+
+function executeCommandPaletteItem(idx) {
+  const item = cmdPaletteItems[idx];
+  if (!item || typeof item.run !== 'function') return;
+  closeCommandPalette();
+  item.run();
+}
+
+function openCommandPalette() {
+  const modal = document.getElementById('cmd-palette-modal');
+  const input = document.getElementById('cmd-palette-input');
+  if (!modal || !input) return;
+  const wasOpen = isOverlayOpen(modal);
+  input.value = '';
+  modal.classList.remove('hidden');
+  modal.classList.add('flex');
+  renderCommandPaletteList(buildCommandPaletteBaseItems(''), false);
+  openOverlayFocus(modal, wasOpen, input);
+}
+
+function closeCommandPalette() {
+  const modal = document.getElementById('cmd-palette-modal');
+  if (cmdPaletteAbort) {
+    cmdPaletteAbort.abort();
+    cmdPaletteAbort = null;
+  }
+  clearTimeout(cmdPaletteDebounceTimer);
+  if (!modal) return;
+  modal.classList.add('hidden');
+  modal.classList.remove('flex');
+  closeOverlayFocus(modal);
+}
+
+function handleCommandPaletteInput(rawVal) {
+  const q = String(rawVal || '').trim();
+  clearTimeout(cmdPaletteDebounceTimer);
+  if (cmdPaletteAbort) {
+    cmdPaletteAbort.abort();
+    cmdPaletteAbort = null;
+  }
+
+  const baseItems = buildCommandPaletteBaseItems(q);
+  if (q.length < 2) {
+    renderCommandPaletteList(baseItems, false);
+    return;
+  }
+
+  renderCommandPaletteList(baseItems, true);
+  cmdPaletteDebounceTimer = setTimeout(async () => {
+    const seq = ++cmdPaletteSeq;
+    try {
+      cmdPaletteAbort = new AbortController();
+      const remote = await Api.cards.list({ q, limit: 8, fallbackScryfall: true }, { signal: cmdPaletteAbort.signal });
+      if (seq !== cmdPaletteSeq) return;
+      const modal = document.getElementById('cmd-palette-modal');
+      if (!isOverlayOpen(modal)) return;
+
+      const existingIds = new Set(baseItems.map(i => i.id));
+      const extraCards = (Array.isArray(remote) ? remote : [])
+        .map(c => {
+          const k = registerTransientCard(c);
+          return {
+            id: `card-${k}`,
+            group: 'Cartas',
+            label: c.name || 'Carta',
+            hint: `[${c.setCode || 'MTG'}] · ${formatEur(c.priceEur)}`,
+            run: () => openCardPage(k)
+          };
+        })
+        .filter(item => !existingIds.has(item.id));
+      renderCommandPaletteList([...baseItems, ...extraCards], false);
+    } catch (err) {
+      if (err && err.name === 'AbortError') return;
+      if (seq !== cmdPaletteSeq) return;
+      renderCommandPaletteList(baseItems, false);
+    }
+  }, 200);
+}
+
+// ============================================================================
 // 10. INICIALIZACIÓN Y EVENTOS GLOBALES
 // ============================================================================
 document.addEventListener('DOMContentLoaded', async () => {
+  loadUserPrefs();
+
   let savedTheme = 'tiza';
   try {
     const t = localStorage.getItem(THEME_STORAGE_KEY);
@@ -3726,17 +4875,70 @@ document.addEventListener('DOMContentLoaded', async () => {
     loadInventory(),
     loadCart()
   ]);
-  await switchModule('mercado');
+
+  if (window.location.hash && window.location.hash !== '#') {
+    await applyHashRoute(window.location.hash);
+  } else {
+    await switchModule('mercado', { replaceHash: true });
+  }
   checkSyncStatus();
 
-  // Buscadores en vivo con autocompletado (Mazos y Mi Colección)
+  window.addEventListener('hashchange', () => {
+    if (window.location.hash === lastSyncedHash) return;
+    applyHashRoute(window.location.hash);
+  });
+
+  // Búsquedas recientes en foco del buscador de Mercado
+  const marketSearchInput = document.getElementById('market-search-input');
+  if (marketSearchInput) {
+    marketSearchInput.addEventListener('focus', () => renderRecentSearchChips(true));
+  }
+
+  // Renombrado inline de mazo (Enter guarda, Escape cancela)
+  const deckRenameInput = document.getElementById('deck-rename-input');
+  if (deckRenameInput) {
+    deckRenameInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        saveDeckInlineRename();
+      } else if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        cancelDeckInlineRename();
+      }
+    });
+  }
+
+  // Paleta de comandos: input + teclado
+  const cmdInput = document.getElementById('cmd-palette-input');
+  if (cmdInput) {
+    cmdInput.addEventListener('input', (e) => handleCommandPaletteInput(e.target.value));
+    cmdInput.addEventListener('keydown', (e) => {
+      if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        updateCommandPaletteSelection(cmdPaletteActiveIndex + 1);
+      } else if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        updateCommandPaletteSelection(cmdPaletteActiveIndex - 1);
+      } else if (e.key === 'Enter') {
+        if (cmdPaletteActiveIndex >= 0 && cmdPaletteItems[cmdPaletteActiveIndex]) {
+          e.preventDefault();
+          executeCommandPaletteItem(cmdPaletteActiveIndex);
+        }
+      }
+    });
+  }
+
+  // Buscadores en vivo con autocompletado + teclado (Mazos y Mi Colección)
   const deckSearchInput = document.getElementById('deck-card-search-input');
   if (deckSearchInput) {
     deckSearchInput.addEventListener('input', (e) => handleDeckCardSearchInput(e.target.value));
+    deckSearchInput.addEventListener('keydown', (e) => handleLiveSearchKeydown(e, 'deck'));
   }
   const invSearchInput = document.getElementById('inv-card-search-input');
   if (invSearchInput) {
     invSearchInput.addEventListener('input', (e) => handleInvCardSearchInput(e.target.value));
+    invSearchInput.addEventListener('keydown', (e) => handleLiveSearchKeydown(e, 'inv'));
   }
 
   const strip = document.getElementById('carousel-strip');
@@ -3780,6 +4982,9 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
     if (!e.target.closest('#portfolio-chart-wrap')) hideChartTooltip();
     if (!e.target.closest('.live-search-wrap')) closeAllLiveSearchDropdowns();
+    if (!e.target.closest('#market-search-input') && !e.target.closest('#market-recent-searches')) {
+      renderRecentSearchChips(false);
+    }
 
     const dot = e.target.closest('.portfolio-dot');
     if (dot) {
@@ -3796,7 +5001,61 @@ document.addEventListener('DOMContentLoaded', async () => {
     if (!actionEl) return;
 
     const action = actionEl.dataset.action;
-    if (action === 'toggle-syntax') {
+    if (action === 'open-cmd-palette') {
+      openCommandPalette();
+    } else if (action === 'cmd-palette-exec') {
+      executeCommandPaletteItem(Number(actionEl.dataset.cmdIdx));
+    } else if (action === 'set-market-view') {
+      setMarketViewMode(actionEl.dataset.mview || 'table');
+    } else if (action === 'apply-recent-search') {
+      const q = actionEl.dataset.query || '';
+      searchQuery = q;
+      const inp = document.getElementById('market-search-input');
+      if (inp) inp.value = q;
+      updateMarketSearchClearBtn();
+      renderRecentSearchChips(false);
+      renderSyntaxChips();
+      syncHashUrl(q ? `#mercado?q=${encodeURIComponent(q)}` : '#mercado', true);
+      loadMarketTable();
+    } else if (action === 'clear-recent-searches') {
+      clearRecentSearches();
+    } else if (action === 'copy-card-link') {
+      const url = activeCardPageId
+        ? `${window.location.origin}${window.location.pathname}#carta/${encodeURIComponent(activeCardPageId)}`
+        : window.location.href;
+      copyTextToClipboard(url)
+        .then(() => showToast('Enlace de carta copiado al portapapeles.', 'success'))
+        .catch(() => showToast('No se pudo copiar el enlace.', 'error'));
+    } else if (action === 'copy-deck-link') {
+      const deck = getActiveDeck();
+      const url = deck
+        ? `${window.location.origin}${window.location.pathname}#mazos/${encodeURIComponent(deck.id)}`
+        : window.location.href;
+      copyTextToClipboard(url)
+        .then(() => showToast('Enlace del mazo copiado al portapapeles.', 'success'))
+        .catch(() => showToast('No se pudo copiar el enlace.', 'error'));
+    } else if (action === 'start-deck-rename') {
+      startDeckInlineRename();
+    } else if (action === 'save-deck-rename') {
+      saveDeckInlineRename();
+    } else if (action === 'cancel-deck-rename') {
+      cancelDeckInlineRename();
+    } else if (action === 'hyper-preset') {
+      const drawn = Number(actionEl.dataset.drawn || 7);
+      const nInput = document.getElementById('hyper-n-drawn');
+      if (nInput) nInput.value = String(drawn);
+      renderHypergeomWidget();
+    } else if (action === 'auto-balance-trade') {
+      autoBalanceMyTradeOffer();
+    } else if (action === 'clear-trade-side') {
+      clearTradeSide(actionEl.dataset.side || 'my');
+    } else if (action === 'toggle-trade-only-missing') {
+      toggleTradeOnlyMissing();
+    } else if (action === 'remove-trade-chip') {
+      toggleTradeCard(actionEl.dataset.side || 'my', Number(actionEl.dataset.cardId));
+    } else if (action === 'toggle-inv-analytics-filter') {
+      toggleInvAnalyticsFilter(actionEl.dataset.dim || '', actionEl.dataset.val || '');
+    } else if (action === 'toggle-syntax') {
       toggleSyntaxFilter(actionEl.dataset.token || '');
     } else if (action === 'open-detail') {
       if (actionEl.dataset.cardId) openCardDetailModal(actionEl.dataset.cardId);
@@ -3846,10 +5105,16 @@ document.addEventListener('DOMContentLoaded', async () => {
       openCartDrawer(false);
       switchModule('mercado');
     } else if (action === 'clear-inv-filters') {
+      invAnalyticsFilter = { color: null, rarity: null, set: null };
       const rSel = document.getElementById('inv-rarity-filter');
+      const cSel = document.getElementById('inv-cond-filter');
+      const pSel = document.getElementById('inv-pnl-filter');
       const tInp = document.getElementById('inv-text-filter');
       if (rSel) rSel.value = 'ALL';
+      if (cSel) cSel.value = 'ALL';
+      if (pSel) pSel.value = 'ALL';
       if (tInp) tInp.value = '';
+      renderPortfolioAnalytics();
       renderInventoryTable();
     } else if (action === 'set-inv-view') {
       setInventoryViewMode(actionEl.dataset.iview || 'grid');
@@ -3970,6 +5235,17 @@ document.addEventListener('DOMContentLoaded', async () => {
   }
 
   document.addEventListener('keydown', (e) => {
+    // Atajo global Ctrl+K / Cmd+K para Paleta de Comandos (incluso dentro de campos, salvo si confirm-modal está abierto)
+    if ((e.ctrlKey || e.metaKey) && String(e.key || '').toLowerCase() === 'k') {
+      const confirmModal = document.getElementById('confirm-modal');
+      if (confirmModal && !confirmModal.classList.contains('hidden')) return;
+      e.preventDefault();
+      const cmdModal = document.getElementById('cmd-palette-modal');
+      if (cmdModal && !cmdModal.classList.contains('hidden')) closeCommandPalette();
+      else openCommandPalette();
+      return;
+    }
+
     // Trampa de foco ligera dentro del overlay activo (modales o drawer)
     if (e.key === 'Tab') {
       const activeOverlay = getActiveOverlayElement();
@@ -3998,8 +5274,12 @@ document.addEventListener('DOMContentLoaded', async () => {
     const inField = tag === 'input' || tag === 'textarea' || tag === 'select';
 
     if (e.key === 'Escape') {
-      closeAllLiveSearchDropdowns();
+      if (isAnyLiveSearchDropdownOpen()) {
+        closeAllLiveSearchDropdowns();
+        return;
+      }
       const confirmModal = document.getElementById('confirm-modal');
+      const cmdModal = document.getElementById('cmd-palette-modal');
       const authModal = document.getElementById('auth-modal');
       const deckModal = document.getElementById('new-deck-modal');
       const importModal = document.getElementById('import-deck-modal');
@@ -4009,6 +5289,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       const drawer = document.getElementById('cart-drawer');
       const cardPageView = document.getElementById('view-carta');
       if (confirmModal && !confirmModal.classList.contains('hidden')) resolveConfirmModal(false);
+      else if (cmdModal && !cmdModal.classList.contains('hidden')) closeCommandPalette();
       else if (authModal && !authModal.classList.contains('hidden')) closeAuthModal();
       else if (deckModal && !deckModal.classList.contains('hidden')) closeNewDeckModal();
       else if (importModal && !importModal.classList.contains('hidden')) closeImportDeckModal();

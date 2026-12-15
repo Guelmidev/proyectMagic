@@ -6,6 +6,61 @@
 const AUTH_TOKEN_KEY = 'canje_mtg_auth_token';
 
 const Api = (() => {
+  const responseCache = new Map();
+  const MAX_CACHE_ENTRIES = 80;
+
+  function clearCache() {
+    responseCache.clear();
+  }
+
+  function getCacheTtlMs(path) {
+    if (!path || typeof path !== 'string') return 0;
+    if (
+      path.includes('/random') ||
+      path.includes('/sync/status') ||
+      path.includes('/auth/me') ||
+      path.startsWith('/api/cart') ||
+      path.startsWith('/api/orders')
+    ) {
+      return 0;
+    }
+    // GET /api/cards/:id (60s)
+    if (/^\/api\/cards\/[^/?]+$/.test(path)) {
+      return 60000;
+    }
+    // GET /api/cards?... con parámetro q (30s)
+    if (path.startsWith('/api/cards?')) {
+      const qIdx = path.indexOf('?');
+      const sp = new URLSearchParams(path.slice(qIdx + 1));
+      if ((sp.get('q') || '').trim()) {
+        return 30000;
+      }
+    }
+    return 0;
+  }
+
+  function getCachedResponse(key) {
+    const entry = responseCache.get(key);
+    if (!entry) return undefined;
+    if (Date.now() > entry.expiresAt) {
+      responseCache.delete(key);
+      return undefined;
+    }
+    return entry.data;
+  }
+
+  function setCachedResponse(key, data, ttlMs) {
+    if (ttlMs <= 0) return;
+    if (responseCache.size >= MAX_CACHE_ENTRIES) {
+      const oldestKey = responseCache.keys().next().value;
+      if (oldestKey !== undefined) responseCache.delete(oldestKey);
+    }
+    responseCache.set(key, {
+      data,
+      expiresAt: Date.now() + ttlMs
+    });
+  }
+
   function getToken() {
     try {
       return localStorage.getItem(AUTH_TOKEN_KEY) || '';
@@ -22,8 +77,25 @@ const Api = (() => {
   }
 
   async function request(path, options = {}) {
-    const headers = Object.assign({ Accept: 'application/json' }, options.headers || {});
+    const method = String(options.method || 'GET').toUpperCase();
+    const isMutation = method === 'POST' || method === 'PUT' || method === 'PATCH' || method === 'DELETE';
+
+    if (isMutation) {
+      clearCache();
+    }
+
     const token = getToken();
+    const cacheTtlMs = !isMutation && method === 'GET' ? getCacheTtlMs(path) : 0;
+    const cacheKey = cacheTtlMs > 0 ? `${token || 'guest'}::${path}` : '';
+
+    if (cacheKey) {
+      const cached = getCachedResponse(cacheKey);
+      if (cached !== undefined) {
+        return cached;
+      }
+    }
+
+    const headers = Object.assign({ Accept: 'application/json' }, options.headers || {});
     if (token) {
       headers['X-Auth-Token'] = token;
     }
@@ -34,11 +106,16 @@ const Api = (() => {
       body = JSON.stringify(body);
     }
 
-    const res = await fetch(path, {
-      method: options.method || 'GET',
+    const fetchOpts = {
+      method,
       headers,
       body
-    });
+    };
+    if (options.signal) {
+      fetchOpts.signal = options.signal;
+    }
+
+    const res = await fetch(path, fetchOpts);
 
     if (res.status === 204) {
       return null;
@@ -59,6 +136,10 @@ const Api = (() => {
       throw err;
     }
 
+    if (cacheKey) {
+      setCachedResponse(cacheKey, payload, cacheTtlMs);
+    }
+
     return payload;
   }
 
@@ -76,6 +157,7 @@ const Api = (() => {
   return {
     getToken,
     setToken,
+    clearCache,
 
     // --- Auth ---
     auth: {
@@ -107,15 +189,15 @@ const Api = (() => {
 
     // --- Market & Live Scryfall ---
     cards: {
-      list: ({ q, tag, sort, dir, limit, fallbackScryfall } = {}) =>
-        request(`/api/cards${buildQuery({ q, tag, sort, dir, limit, fallbackScryfall })}`),
+      list: ({ q, tag, sort, dir, limit, fallbackScryfall } = {}, opts = {}) =>
+        request(`/api/cards${buildQuery({ q, tag, sort, dir, limit, fallbackScryfall })}`, opts),
       random: (limit = 16) =>
         request(`/api/cards/random${buildQuery({ limit })}`),
       detail: (id) => request(`/api/cards/${encodeURIComponent(id)}`)
     },
 
     scryfall: {
-      search: (q) => request(`/api/scryfall/search${buildQuery({ q })}`),
+      search: (q, opts = {}) => request(`/api/scryfall/search${buildQuery({ q })}`, opts),
       importCard: (cardDto) =>
         request('/api/scryfall/import', {
           method: 'POST',
