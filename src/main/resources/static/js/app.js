@@ -833,6 +833,8 @@ async function applyHashRoute(rawHash) {
     await switchModule('amigos', { skipHash: true });
     if (param) {
       await openFriendCollection(param, { skipHash: true });
+    } else {
+      closeFriendCollection({ skipHash: true });
     }
     return;
   }
@@ -1051,6 +1053,8 @@ async function logoutUser() {
 
 async function refreshUserScopedData() {
   tradeSelectionInitialized = false;
+  invAnalyticsFilter = { color: null, rarity: null, set: null };
+  resetSocialViewState();
   await Promise.all([
     loadInventory(),
     loadCart(),
@@ -1150,7 +1154,7 @@ function renderMarketTicker() {
   const buildItems = (isDuplicate) => tickerCards.map(c => {
     const cardKey = registerTransientCard(c);
     const trend = Number(c.trend7d || 0);
-    const isUp = trend > 0;
+    const isUp = trend >= 0;
     const cls = isUp ? 'market-ticker-up' : 'market-ticker-down';
     const arrow = isUp ? '▲' : '▼';
     const deltaStr = `${isUp ? '+' : ''}${trend.toFixed(1)}%`;
@@ -1211,7 +1215,7 @@ function setMarketFeedMode(mode) {
     if (input) input.value = '';
     updateMarketSearchClearBtn();
     renderSyntaxChips();
-    syncHashForCurrentState(true);
+    syncHashUrl('#mercado', true);
   }
   loadMarketTable(true, false);
 }
@@ -1563,15 +1567,18 @@ function updateMarketLoadMoreUI() {
 
 async function loadMoreMarketCards() {
   if (marketFeedLoadingMore || searchQuery.trim() || !marketFeedHasMore) return;
+  const seq = marketSearchSeq;
+  const modeAtStart = marketFeedMode;
   marketFeedLoadingMore = true;
   updateMarketLoadMoreUI();
   try {
     const nextBatch = await Api.cards.feed(
-      marketFeedMode,
+      modeAtStart,
       MARKET_FEED_PAGE_SIZE,
-      marketFeedMode === 'random',
+      modeAtStart === 'random',
       marketFeedOffset
     );
+    if (seq !== marketSearchSeq || modeAtStart !== marketFeedMode || searchQuery.trim()) return;
     const list = Array.isArray(nextBatch) ? nextBatch : [];
     const seen = new Set(marketRandomSample.map(c => String(c.id)));
     const fresh = list.filter(c => !seen.has(String(c.id)));
@@ -1586,6 +1593,7 @@ async function loadMoreMarketCards() {
       showToast('No hay más cartas nuevas en esta categoría.', 'info');
     }
   } catch (e) {
+    if (seq !== marketSearchSeq || modeAtStart !== marketFeedMode || searchQuery.trim()) return;
     showToast('No se pudieron cargar más cartas.', 'error');
   } finally {
     marketFeedLoadingMore = false;
@@ -1647,7 +1655,7 @@ function renderMarketTable() {
               </div>
               <div class="min-w-0">
                 <button data-action="open-card-page" data-card-id="${escapeHtml(cardKey)}" class="text-xs font-semibold text-main hover:text-[var(--accent)] text-left block truncate cursor-pointer">
-                  ${escapeHtml(c.name)} ${c.foil ? '<span class="mono-num text-[9px] px-1 py-0.2 rounded-[3px] bg-acc-soft ml-1">FOIL</span>' : ''}${isTransient ? '<span class="mono-num text-[9px] px-1 py-0.2 rounded-[3px] solid-badge ml-1">SCRYFALL</span>' : ''}${ownedQty > 0 ? `<span class="mono-num text-[9px] font-semibold px-1 py-0.2 rounded-[3px] bg-acc-soft ml-1">Tienes ${ownedQty}</span>` : ''}
+                  ${escapeHtml(c.name)} ${c.foil ? '<span class="mono-num text-[9px] px-1 py-[1px] rounded-[3px] bg-acc-soft ml-1">FOIL</span>' : ''}${isTransient ? '<span class="mono-num text-[9px] px-1 py-[1px] rounded-[3px] solid-badge ml-1">SCRYFALL</span>' : ''}${ownedQty > 0 ? `<span class="mono-num text-[9px] font-semibold px-1 py-[1px] rounded-[3px] bg-acc-soft ml-1">Tienes ${ownedQty}</span>` : ''}
                 </button>
                 <div class="mono-num text-[10px] text-mut truncate">${escapeHtml(c.typeLine || '')} · ${escapeHtml(c.seller || 'MadridSingles')}</div>
               </div>
@@ -1956,7 +1964,7 @@ async function openCardPage(cardIdOrKey, opts = {}) {
     }
 
     const trend = Number(c.trend7d || 0);
-    const isUp = trend > 0;
+    const isUp = trend >= 0;
     const trendCol = isUp ? 'var(--pos)' : 'var(--neg)';
     const trendArrow = isUp ? '▲' : '▼';
     const trendStr = `${isUp ? '+' : ''}${trend.toFixed(1)}%`;
@@ -2179,11 +2187,13 @@ function closeCardPage() {
     const q = searchQuery.trim();
     syncHashUrl(q ? `#mercado?q=${encodeURIComponent(q)}` : '#mercado', false);
   } else if (targetMod === 'mazos') {
-    syncHashUrl(activeDeckId ? `#mazos/${encodeURIComponent(activeDeckId)}` : '#mazos', false);
+    syncHashUrl(!deckHubOpen && activeDeckId ? `#mazos/${encodeURIComponent(activeDeckId)}` : '#mazos', false);
   } else if (targetMod === 'intercambios') {
     syncHashUrl('#intercambios', false);
   } else if (targetMod === 'coleccion') {
     syncHashUrl(collectionTab === 'wishlist' ? '#coleccion/deseados' : '#coleccion', false);
+  } else if (targetMod === 'amigos') {
+    syncHashUrl(activeFriendCollection && activeFriendCollection.user ? `#amigos/${encodeURIComponent(activeFriendCollection.user.userId)}` : '#amigos', false);
   }
   window.scrollTo(0, cardPageOriginScrollY);
 }
@@ -2410,9 +2420,20 @@ function showDecksHub() {
   renderDeckModule();
 }
 
+function isSafeHttpUrl(url) {
+  const raw = String(url || '').trim();
+  if (!raw) return false;
+  try {
+    const parsed = new URL(raw);
+    return parsed.protocol === 'http:' || parsed.protocol === 'https:';
+  } catch (e) {
+    return false;
+  }
+}
+
 function resolveDeckCoverInfo(deck) {
   if (!deck) return { url: '', label: 'Sin portada' };
-  if (deck.coverImageUrl && deck.coverImageUrl.trim()) {
+  if (deck.coverImageUrl && isSafeHttpUrl(deck.coverImageUrl)) {
     return { url: deck.coverImageUrl.trim(), label: 'Portada personalizada' };
   }
   const all = flattenDeckCards(deck);
@@ -2549,9 +2570,14 @@ function updateEditDeckCoverPreview(rawUrl, deckOverride) {
   if (!preview) return;
   const deck = deckOverride || decks.find(d => String(d.id) === String(editDeckModalId));
   const trimmed = String(rawUrl || '').trim();
-  const effectiveUrl = trimmed || (deck ? resolveDeckCoverInfo({ ...deck, coverImageUrl: null }).url : '');
+  const hasValidCustom = trimmed && isSafeHttpUrl(trimmed);
+  if (trimmed && !hasValidCustom) {
+    preview.innerHTML = '<div class="w-full h-full flex items-center justify-center mono-num text-[11px] px-3 text-center" style="color:var(--neg);">URL no válida: usa http:// o https://</div>';
+    return;
+  }
+  const effectiveUrl = hasValidCustom ? trimmed : (deck ? resolveDeckCoverInfo({ ...deck, coverImageUrl: null }).url : '');
   preview.innerHTML = effectiveUrl
-    ? `<img src="${escapeHtml(effectiveUrl)}" alt="Vista previa de portada" /><div class="deck-box-cover-overlay"></div><span class="absolute bottom-1.5 left-2 mono-num text-[10px] text-white/90">${trimmed ? 'Portada personalizada' : 'Portada automática'}</span>`
+    ? `<img src="${escapeHtml(effectiveUrl)}" alt="Vista previa de portada" /><div class="deck-box-cover-overlay"></div><span class="absolute bottom-1.5 left-2 mono-num text-[10px] text-white/90">${hasValidCustom ? 'Portada personalizada' : 'Portada automática'}</span>`
     : '<div class="w-full h-full flex items-center justify-center mono-num text-[11px] text-mut">Sin imagen de portada</div>';
 }
 
@@ -2572,6 +2598,10 @@ async function submitEditDeck() {
   const coverUrl = (document.getElementById('edit-deck-cover-input')?.value || '').trim();
   if (!name) {
     showToast('El nombre del mazo no puede estar vacío.', 'error');
+    return;
+  }
+  if (coverUrl && !isSafeHttpUrl(coverUrl)) {
+    showToast('La URL de portada debe empezar por http:// o https://', 'error');
     return;
   }
   try {
@@ -2699,12 +2729,14 @@ async function createNewDeck() {
   });
 }
 
-async function deleteActiveDeck() {
+async function deleteActiveDeck(targetDeckId) {
   if (decks.length <= 1) {
     showToast('Debes mantener al menos un mazo.');
     return;
   }
-  const deck = getActiveDeck();
+  const deck = targetDeckId !== undefined && targetDeckId !== null
+    ? decks.find(d => String(d.id) === String(targetDeckId))
+    : getActiveDeck();
   if (!deck) return;
 
   const confirmed = await openConfirmModal({
@@ -2718,7 +2750,13 @@ async function deleteActiveDeck() {
   try {
     await Api.decks.remove(deck.id);
     decks = decks.filter(d => String(d.id) !== String(deck.id));
-    activeDeckId = decks[0]?.id ?? null;
+    if (String(activeDeckId) === String(deck.id) || !decks.some(d => String(d.id) === String(activeDeckId))) {
+      activeDeckId = decks[0]?.id ?? null;
+    }
+    saveUserPrefs();
+    if (activeModule === 'mazos') {
+      syncHashUrl(!deckHubOpen && activeDeckId ? `#mazos/${encodeURIComponent(activeDeckId)}` : '#mazos', true);
+    }
     renderDeckModule();
     showToast(`Mazo "${deck.name}" eliminado.`, 'success');
   } catch (err) {
@@ -3108,6 +3146,7 @@ async function applyDeckCardCategory(category) {
 
 let deckPrintModalContext = null;
 let deckPrintModalPrints = [];
+let deckPrintModalSeq = 0;
 
 async function openDeckPrintModal(deckCardId, cardName) {
   const deck = getActiveDeck();
@@ -3116,6 +3155,7 @@ async function openDeckPrintModal(deckCardId, cardName) {
   const subtitle = document.getElementById('deck-print-modal-subtitle');
   if (!deck || !modal || !body || !deckCardId || !cardName) return;
 
+  const seq = ++deckPrintModalSeq;
   const currentCard = flattenDeckCards(deck).find(c => String(c.deckCardId) === String(deckCardId));
   deckPrintModalContext = { deckId: deck.id, deckCardId, cardName, currentCard };
   if (subtitle) subtitle.textContent = `${cardName} · actual [${currentCard?.setCode || '---'}]`;
@@ -3132,9 +3172,11 @@ async function openDeckPrintModal(deckCardId, cardName) {
     let prints = cardPrintsCache.get(key);
     if (!prints) {
       const fetched = await Api.scryfall.prints(cardName);
+      if (seq !== deckPrintModalSeq || !deckPrintModalContext) return;
       prints = Array.isArray(fetched) ? fetched : [];
       cardPrintsCache.set(key, prints);
     }
+    if (seq !== deckPrintModalSeq || !deckPrintModalContext) return;
     deckPrintModalPrints = prints;
     if (!prints.length) {
       body.innerHTML = '<div class="py-8 text-center text-xs text-mut">No se encontraron otras ediciones en papel en Scryfall.</div>';
@@ -3169,6 +3211,7 @@ async function openDeckPrintModal(deckCardId, cardName) {
       </div>
     `;
   } catch (err) {
+    if (seq !== deckPrintModalSeq || !deckPrintModalContext) return;
     body.innerHTML = `<div class="py-8 text-center text-xs" style="color:var(--neg);">Error al cargar ediciones: ${escapeHtml(err.message || 'Error')}</div>`;
   }
 }
@@ -3551,15 +3594,15 @@ function renderDeckModule() {
                       <div class="flex items-center gap-1.5 flex-wrap">
                         <span class="mono-num text-xs font-bold text-acc">${c.quantity}x</span>
                         <span class="text-xs font-medium text-main truncate">${escapeHtml(c.name)}</span>
-                        <button type="button" data-action="open-deck-print-modal" data-deck-card-id="${Number(c.deckCardId)}" data-card-name="${escapeHtml(c.name)}" title="Cambiar edición/arte (${formatEur(c.priceEur)})" class="mono-num text-[9px] font-semibold px-1 py-0.2 rounded-[3px] bg-main border border-ui hover:border-[var(--accent)] text-mut hover:text-acc cursor-pointer">[${escapeHtml(c.setCode)}]</button>
-                        ${check.illegalFormat ? `<span class="mono-num text-[9px] font-bold px-1 py-0.2 rounded-[3px] border border-[var(--neg)]" style="color:var(--neg)">Ilegal en ${escapeHtml(deck.format)}</span>` : ''}
-                        ${check.copyViolation ? `<span class="mono-num text-[9px] font-bold px-1 py-0.2 rounded-[3px] border border-[var(--neg)]" style="color:var(--neg)">Máx. ${check.maxCopies}</span>` : ''}
+                        <button type="button" data-action="open-deck-print-modal" data-deck-card-id="${Number(c.deckCardId)}" data-card-name="${escapeHtml(c.name)}" title="Cambiar edición/arte (${formatEur(c.priceEur)})" class="mono-num text-[9px] font-semibold px-1 py-[1px] rounded-[3px] bg-main border border-ui hover:border-[var(--accent)] text-mut hover:text-acc cursor-pointer">[${escapeHtml(c.setCode)}]</button>
+                        ${check.illegalFormat ? `<span class="mono-num text-[9px] font-bold px-1 py-[1px] rounded-[3px] border border-[var(--neg)]" style="color:var(--neg)">Ilegal en ${escapeHtml(deck.format)}</span>` : ''}
+                        ${check.copyViolation ? `<span class="mono-num text-[9px] font-bold px-1 py-[1px] rounded-[3px] border border-[var(--neg)]" style="color:var(--neg)">Máx. ${check.maxCopies}</span>` : ''}
                       </div>
                       <div class="flex items-center gap-1.5 flex-wrap">
                         <span class="mono-num text-[9px] font-semibold" style="color:${missingQty === 0 ? 'var(--pos)' : 'var(--neg)'}">
                           ${missingQty === 0 ? `✓ Tienes ${ownedQty}` : `• Faltan ${missingQty} (tienes ${ownedQty})`} · ${formatEur(c.priceEur)}
                         </span>
-                        ${missingQty > 0 ? `<button type="button" data-action="add-inv-quick" data-card-id="${Number(c.cardId)}" data-cond="NM" title="Añadir 1 copia de ${escapeHtml(c.name)} a Mi Colección" class="mono-num text-[9px] font-bold px-1.5 py-0.2 rounded-[3px] bg-acc-soft text-acc hover:underline cursor-pointer">+ Tengo</button>` : ''}
+                        ${missingQty > 0 ? `<button type="button" data-action="add-inv-quick" data-card-id="${Number(c.cardId)}" data-cond="NM" title="Añadir 1 copia de ${escapeHtml(c.name)} a Mi Colección" class="mono-num text-[9px] font-bold px-1.5 py-[1px] rounded-[3px] bg-acc-soft text-acc hover:underline cursor-pointer">+ Tengo</button>` : ''}
                       </div>
                     </div>
                   </div>
@@ -3623,7 +3666,19 @@ function renderDeckModule() {
     }).join('')}</div>`;
   }
 
-  if (allCards[0]) previewDeckCardByIdx(allCards[0].gIdx, allCards[0].cIdx);
+  const stillThere = activeDeckPreviewCard
+    ? allCards.find(c =>
+        (activeDeckPreviewCard.deckCardId && String(c.deckCardId) === String(activeDeckPreviewCard.deckCardId)) ||
+        String(c.cardId) === String(activeDeckPreviewCard.cardId)
+      )
+    : null;
+  if (stillThere) {
+    previewDeckCardObject(stillThere);
+  } else if (allCards[0]) {
+    previewDeckCardByIdx(allCards[0].gIdx, allCards[0].cIdx);
+  } else {
+    resetDeckInspector();
+  }
 }
 
 function getActiveDeckTotalCards() {
@@ -4496,6 +4551,10 @@ function toggleInvAnalyticsFilter(dim, val) {
     invAnalyticsFilter[dim] = null;
   } else {
     invAnalyticsFilter[dim] = normVal;
+    if (dim === 'rarity') {
+      const rSel = document.getElementById('inv-rarity-filter');
+      if (rSel && rSel.value !== 'ALL') rSel.value = 'ALL';
+    }
   }
   renderPortfolioAnalytics();
   renderInventoryTable();
@@ -4924,7 +4983,7 @@ function renderInventoryTable() {
         : `<span class="mono-num text-[10px] text-mut truncate">${formatEur(m.marketPrice)}/u</span>`;
       const usedInDecks = deckUsage.getDecksForCard(i);
       const deckBadgeHtml = usedInDecks.length
-        ? `<span class="mono-num text-[9px] font-semibold px-1 py-0.2 rounded-[3px] bg-acc-soft shrink-0" title="En: ${escapeHtml(usedInDecks.join(', '))}">En ${usedInDecks.length} ${usedInDecks.length === 1 ? 'mazo' : 'mazos'}</span>`
+        ? `<span class="mono-num text-[9px] font-semibold px-1 py-[1px] rounded-[3px] bg-acc-soft shrink-0" title="En: ${escapeHtml(usedInDecks.join(', '))}">En ${usedInDecks.length} ${usedInDecks.length === 1 ? 'mazo' : 'mazos'}</span>`
         : '';
       return `
         <article class="bg-surf border border-ui hover:border-[var(--accent)] rounded-[5px] overflow-hidden flex flex-col transition-colors">
@@ -4965,7 +5024,7 @@ function renderInventoryTable() {
     const pnlColor = m.profitLoss >= 0 ? 'var(--pos)' : 'var(--neg)';
     const usedInDecks = deckUsage.getDecksForCard(i);
     const deckBadgeHtml = usedInDecks.length
-      ? `<span class="mono-num text-[9px] font-semibold px-1.5 py-0.2 rounded-[3px] bg-acc-soft ml-1.5" title="En: ${escapeHtml(usedInDecks.join(', '))}">En ${usedInDecks.length} ${usedInDecks.length === 1 ? 'mazo' : 'mazos'}</span>`
+      ? `<span class="mono-num text-[9px] font-semibold px-1.5 py-[1px] rounded-[3px] bg-acc-soft ml-1.5" title="En: ${escapeHtml(usedInDecks.join(', '))}">En ${usedInDecks.length} ${usedInDecks.length === 1 ? 'mazo' : 'mazos'}</span>`
       : '';
     return `
       <tr class="hover:bg-[var(--surface-2)]/50">
@@ -5506,6 +5565,7 @@ function buildCommandPaletteBaseItems(query) {
     { id: 'nav-mazos', group: 'Acciones', label: 'Ir a 2. Mazos', hint: 'Módulo', run: () => switchModule('mazos') },
     { id: 'nav-intercambios', group: 'Acciones', label: 'Ir a 3. Intercambios', hint: 'Módulo', run: () => switchModule('intercambios') },
     { id: 'nav-coleccion', group: 'Acciones', label: 'Ir a 4. Mi Colección', hint: 'Módulo', run: () => switchModule('coleccion') },
+    { id: 'nav-amigos', group: 'Acciones', label: 'Ir a 5. Amigos', hint: 'Módulo', run: () => switchModule('amigos') },
     {
       id: 'toggle-theme',
       group: 'Acciones',
@@ -5526,6 +5586,7 @@ function buildCommandPaletteBaseItems(query) {
     hint: d.format || 'Mazo',
     run: () => {
       activeDeckId = d.id;
+      deckHubOpen = false;
       saveUserPrefs();
       switchModule('mazos');
     }
@@ -5771,6 +5832,27 @@ document.addEventListener('DOMContentLoaded', async () => {
     });
   }
 
+  // Categoría personalizada del inspector de mazos: Enter guarda, Escape cierra
+  const deckCustomCatInput = document.getElementById('deck-insp-custom-cat-input');
+  if (deckCustomCatInput) {
+    deckCustomCatInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        saveDeckInspectorCustomCategory();
+      } else if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        const wrap = document.getElementById('deck-insp-custom-cat-wrap');
+        if (wrap) wrap.classList.add('hidden');
+        deckCustomCatInput.value = '';
+        const sel = document.getElementById('deck-insp-category-select');
+        if (sel && activeDeckPreviewCard) {
+          sel.value = activeDeckPreviewCard.category || activeDeckPreviewCard.groupTitle || 'Other';
+        }
+      }
+    });
+  }
+
   // Paleta de comandos: input + teclado
   const cmdInput = document.getElementById('cmd-palette-input');
   if (cmdInput) {
@@ -5839,7 +5921,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   // Delegación global de clics (sin interpolación JS inline)
   document.addEventListener('click', (e) => {
     if (e.target && e.target.id === 'import-csv-modal') {
-      closeImportCsvModal();
+      if (e.target.dataset.bd === '1') closeImportCsvModal();
       return;
     }
     if (!e.target.closest('#portfolio-chart-wrap')) hideChartTooltip();
@@ -5983,8 +6065,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       openEditDeckModal(actionEl.dataset.deckId || activeDeckId);
     } else if (action === 'delete-deck-box') {
       if (actionEl.dataset.deckId) {
-        activeDeckId = actionEl.dataset.deckId;
-        deleteActiveDeck();
+        deleteActiveDeck(actionEl.dataset.deckId);
       }
     } else if (action === 'pick-edit-deck-cover') {
       const inp = document.getElementById('edit-deck-cover-input');
@@ -6253,6 +6334,31 @@ let activeChatFriendId = null;
 let activeFriendCollection = null;
 let friendCollectionViewMode = 'grid';
 let socialSearchTimer = null;
+let socialChatSeq = 0;
+
+function resetSocialViewState() {
+  socialChatSeq++;
+  activeChatFriendId = null;
+  activeFriendCollection = null;
+  const header = document.getElementById('social-chat-header');
+  const box = document.getElementById('social-chat-messages');
+  const input = document.getElementById('social-chat-input');
+  const sendBtn = document.getElementById('social-chat-send-btn');
+  if (header) {
+    header.innerHTML = '<span class="mono-num text-xs font-bold text-main">Selecciona un amigo para chatear</span>';
+  }
+  if (box) {
+    box.innerHTML = '<div class="py-12 text-center text-xs text-mut">Elige un amigo de la lista para ver la conversación o enviar un mensaje.</div>';
+  }
+  if (input) {
+    input.value = '';
+    input.disabled = true;
+  }
+  if (sendBtn) {
+    sendBtn.disabled = true;
+  }
+  closeFriendCollection({ skipHash: true });
+}
 
 function updateFriendsNavBadge() {
   const badge = document.getElementById('nav-friends-badge');
@@ -6490,9 +6596,20 @@ async function removeFriendshipById(friendshipId, modeLabel = 'eliminar') {
     danger: true
   });
   if (!confirmed) return;
+  const removedFriend = (socialOverview.friends || []).find(f => String(f.friendshipId) === String(friendshipId));
   try {
     const data = await Api.social.removeFriendship(friendshipId);
     socialOverview = data;
+    if (
+      removedFriend &&
+      (String(activeChatFriendId) === String(removedFriend.userId) ||
+        (activeFriendCollection && String(activeFriendCollection.user?.userId) === String(removedFriend.userId)))
+    ) {
+      resetSocialViewState();
+      if (activeModule === 'amigos') {
+        syncHashUrl('#amigos', true);
+      }
+    }
     updateFriendsNavBadge();
     renderSocialOverview();
     showToast('Lista de amigos actualizada.', 'info');
@@ -6502,6 +6619,7 @@ async function removeFriendshipById(friendshipId, modeLabel = 'eliminar') {
 }
 
 async function openSocialChat(friendId) {
+  const seq = ++socialChatSeq;
   activeChatFriendId = friendId;
   closeFriendCollection({ skipHash: true });
   setSocialTab('friends');
@@ -6528,8 +6646,10 @@ async function openSocialChat(friendId) {
 
   try {
     const msgs = await Api.social.getMessages(friendId);
+    if (seq !== socialChatSeq || String(activeChatFriendId) !== String(friendId)) return;
     renderSocialChatMessages(Array.isArray(msgs) ? msgs : []);
   } catch (err) {
+    if (seq !== socialChatSeq || String(activeChatFriendId) !== String(friendId)) return;
     if (box) box.innerHTML = `<div class="py-8 text-center text-xs" style="color:var(--neg);">${escapeHtml(err.message || 'No se pudo cargar el chat')}</div>`;
   }
 }
@@ -6558,15 +6678,24 @@ function renderSocialChatMessages(msgs) {
 async function sendSocialChatMessage() {
   if (!activeChatFriendId) return;
   const input = document.getElementById('social-chat-input');
+  const sendBtn = document.getElementById('social-chat-send-btn');
   const content = (input?.value || '').trim();
   if (!content) return;
-  try {
-    await Api.social.sendMessage(activeChatFriendId, content);
-    if (input) input.value = '';
-    const msgs = await Api.social.getMessages(activeChatFriendId);
-    renderSocialChatMessages(Array.isArray(msgs) ? msgs : []);
-  } catch (err) {
-    showToast(err.message || 'No se pudo enviar el mensaje.', 'error');
+  const friendIdAtSend = activeChatFriendId;
+  await withButtonLock(sendBtn, 'Enviando...', async () => {
+    try {
+      await Api.social.sendMessage(friendIdAtSend, content);
+      if (input) input.value = '';
+      const msgs = await Api.social.getMessages(friendIdAtSend);
+      if (String(activeChatFriendId) === String(friendIdAtSend)) {
+        renderSocialChatMessages(Array.isArray(msgs) ? msgs : []);
+      }
+    } catch (err) {
+      showToast(err.message || 'No se pudo enviar el mensaje.', 'error');
+    }
+  });
+  if (!activeChatFriendId && sendBtn) {
+    sendBtn.disabled = true;
   }
 }
 

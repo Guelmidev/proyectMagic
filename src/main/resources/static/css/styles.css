@@ -1100,6 +1100,9 @@ html, body {
   grid-template-columns: minmax(220px, 280px) minmax(0, 1fr);
   gap: 1rem;
 }
+.social-chat-layout.hidden {
+  display: none;
+}
 @media (max-width: 820px) {
   .social-chat-layout {
     grid-template-columns: 1fr;

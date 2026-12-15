@@ -67,7 +67,7 @@ public class TradeService {
 
         List<TradeCardDto> theirCards = new ArrayList<>();
         for (String cardName : PARTNER_SHOWCASE_NAMES) {
-            Optional<Card> found = cardRepository.findByNameIgnoreCase(cardName);
+            Optional<Card> found = cardRepository.findFirstByNameIgnoreCase(cardName);
             found.ifPresent(card -> theirCards.add(
                     toTradeCardDto(card, card.getConditionGrade(), card.getPriceEur())));
         }

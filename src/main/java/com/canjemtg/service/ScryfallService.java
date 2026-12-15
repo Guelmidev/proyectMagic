@@ -39,11 +39,21 @@ public class ScryfallService {
     private static final int MAX_CACHE_ENTRIES = 100;
     private static final long MIN_REQUEST_INTERVAL_MS = 120L;
     private static final Pattern MANA_SYMBOL_PATTERN = Pattern.compile("\\{([^}]+)\\}");
+    private static final Set<String> SKIPPED_SET_TYPES = Set.of(
+            "funny", "memorabilia", "minigame", "alchemy", "token",
+            "vanguard", "planechase", "archenemy");
+    private static final Set<String> SKIPPED_BORDER_COLORS = Set.of("silver", "gold");
+    private static final Set<String> SKIPPED_LAYOUTS = Set.of(
+            "token", "double_faced_token", "emblem", "art_series", "memorabilia",
+            "planar", "scheme", "vanguard");
 
     private record CacheEntry(List<CardDto> results, long expiresAt) {
     }
 
     private record TokenCacheEntry(List<DeckTokenDto> tokens, long expiresAt) {
+    }
+
+    private record BatchCollectionResult(List<Map<String, Object>> cards, boolean hadNetworkError) {
     }
 
     private final RestClient restClient;
@@ -117,7 +127,8 @@ public class ScryfallService {
         Map<String, Set<String>> tokenCreators = new LinkedHashMap<>();
         Map<String, Map<String, Object>> tokenPartFallback = new LinkedHashMap<>();
 
-        List<Map<String, Object>> deckCardsRaw = postCollectionBatched(identifiers);
+        BatchCollectionResult deckBatch = postCollectionBatched(identifiers);
+        List<Map<String, Object>> deckCardsRaw = deckBatch.cards();
         for (Map<String, Object> rawCard : deckCardsRaw) {
             String cardName = str(rawCard.get("name"), "Carta");
             Object partsObj = rawCard.get("all_parts");
@@ -148,14 +159,17 @@ public class ScryfallService {
         }
 
         if (tokenCreators.isEmpty()) {
-            tokenCache.put(cacheKey, new TokenCacheEntry(List.of(), now + CACHE_TTL_MS * 2));
+            if (!deckBatch.hadNetworkError()) {
+                tokenCache.put(cacheKey, new TokenCacheEntry(List.of(), now + CACHE_TTL_MS * 2));
+            }
             return List.of();
         }
 
         List<Map<String, String>> tokenIdentifiers = tokenCreators.keySet().stream()
                 .map(id -> Map.of("id", id))
                 .toList();
-        List<Map<String, Object>> tokenCardsRaw = postCollectionBatched(tokenIdentifiers);
+        BatchCollectionResult tokenBatch = postCollectionBatched(tokenIdentifiers);
+        List<Map<String, Object>> tokenCardsRaw = tokenBatch.cards();
         Map<String, Map<String, Object>> tokenById = new HashMap<>();
         for (Map<String, Object> rawTok : tokenCardsRaw) {
             String id = str(rawTok.get("id"), "");
@@ -204,16 +218,19 @@ public class ScryfallService {
         }
 
         results.sort(Comparator.comparing(DeckTokenDto::name, String.CASE_INSENSITIVE_ORDER));
-        if (tokenCache.size() >= MAX_CACHE_ENTRIES) {
-            tokenCache.clear();
+        if (!deckBatch.hadNetworkError() && !tokenBatch.hadNetworkError()) {
+            if (tokenCache.size() >= MAX_CACHE_ENTRIES) {
+                tokenCache.clear();
+            }
+            tokenCache.put(cacheKey, new TokenCacheEntry(results, now + CACHE_TTL_MS * 2));
         }
-        tokenCache.put(cacheKey, new TokenCacheEntry(results, now + CACHE_TTL_MS * 2));
         return results;
     }
 
     @SuppressWarnings("unchecked")
-    private List<Map<String, Object>> postCollectionBatched(List<Map<String, String>> identifiers) {
+    private BatchCollectionResult postCollectionBatched(List<Map<String, String>> identifiers) {
         List<Map<String, Object>> collected = new ArrayList<>();
+        boolean hadNetworkError = false;
         int chunkSize = 75;
         for (int i = 0; i < identifiers.size(); i += chunkSize) {
             List<Map<String, String>> chunk = identifiers.subList(i, Math.min(i + chunkSize, identifiers.size()));
@@ -232,10 +249,10 @@ public class ScryfallService {
                     }
                 }
             } catch (RestClientException ignored) {
-                // Keep partial results if a batch fails
+                hadNetworkError = true;
             }
         }
-        return collected;
+        return new BatchCollectionResult(collected, hadNetworkError);
     }
 
     @SuppressWarnings("unchecked")
@@ -332,14 +349,7 @@ public class ScryfallService {
                 continue;
             }
             Map<String, Object> cardMap = (Map<String, Object>) rawMap;
-            if (Boolean.TRUE.equals(cardMap.get("digital"))) {
-                continue;
-            }
-            String setType = str(cardMap.get("set_type"), "").toLowerCase(Locale.ROOT);
-            if ("funny".equals(setType) || "memorabilia".equals(setType) || "minigame".equals(setType) || "alchemy".equals(setType)) {
-                continue;
-            }
-            if ("acorn".equalsIgnoreCase(str(cardMap.get("security_stamp"), ""))) {
+            if (!isPlayablePaperCard(cardMap)) {
                 continue;
             }
             filteredMaps.add(cardMap);
@@ -425,6 +435,9 @@ public class ScryfallService {
             }
             if (item instanceof Map<?, ?> rawMap) {
                 Map<String, Object> cardMap = (Map<String, Object>) rawMap;
+                if (!isPlayablePaperCard(cardMap)) {
+                    continue;
+                }
                 cardMaps.add(cardMap);
                 String sfId = asString(cardMap.get("id"));
                 if (sfId != null && !sfId.isBlank()) {
@@ -478,6 +491,28 @@ public class ScryfallService {
         searchCache.put(key, new CacheEntry(results, now + CACHE_TTL_MS));
     }
 
+    private boolean isPlayablePaperCard(Map<String, Object> cardMap) {
+        if (Boolean.TRUE.equals(cardMap.get("digital"))) {
+            return false;
+        }
+        String setType = str(cardMap.get("set_type"), "").toLowerCase(Locale.ROOT);
+        if (SKIPPED_SET_TYPES.contains(setType)) {
+            return false;
+        }
+        String borderColor = str(cardMap.get("border_color"), "").toLowerCase(Locale.ROOT);
+        if (SKIPPED_BORDER_COLORS.contains(borderColor)) {
+            return false;
+        }
+        if ("acorn".equalsIgnoreCase(str(cardMap.get("security_stamp"), ""))) {
+            return false;
+        }
+        String layout = str(cardMap.get("layout"), "").toLowerCase(Locale.ROOT);
+        if (SKIPPED_LAYOUTS.contains(layout)) {
+            return false;
+        }
+        return true;
+    }
+
     private boolean isAllowedImageUrl(String url) {
         if (url == null || url.isBlank()) {
             return true;
@@ -515,7 +550,7 @@ public class ScryfallService {
                 : dto.setCode().trim().toUpperCase(Locale.ROOT);
 
         if (dto.scryfallId() == null || dto.scryfallId().isBlank()) {
-            Optional<Card> existingByNameAndSet = cardRepository.findByNameIgnoreCaseAndSetCodeIgnoreCase(
+            Optional<Card> existingByNameAndSet = cardRepository.findFirstByNameIgnoreCaseAndSetCodeIgnoreCase(
                     dto.name().trim(), setCode);
             if (existingByNameAndSet.isPresent()) {
                 return cardMapper.toDto(existingByNameAndSet.get());

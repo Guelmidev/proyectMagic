@@ -36,7 +36,7 @@
       <button id="cmd-palette-trigger-btn" type="button" data-action="open-cmd-palette" title="Paleta de comandos (Ctrl+K / ⌘K)" aria-label="Abrir paleta de comandos" class="px-2 py-0.5 rounded-[4px] bg-main border border-ui hover:border-[var(--accent)] mono-num text-[11px] font-medium text-mut hover:text-main flex items-center gap-1 cursor-pointer">
         <span>⌘K</span>
       </button>
-      <span class="hidden lg:inline mono-num text-[10px] text-mut" title="Atajos: ⌘K paleta · / buscar · 1-4 módulos · Esc cerrar">Atajos: ⌘K · / · 1-4 · Esc</span>
+      <span class="hidden lg:inline mono-num text-[10px] text-mut" title="Atajos: ⌘K paleta · / buscar · 1-5 módulos · Esc cerrar">Atajos: ⌘K · / · 1-5 · Esc</span>
       <span class="lg:hidden px-2 py-0.5 rounded-[4px] bg-main border border-ui mono-num text-[11px] font-semibold text-acc" title="Valor de cartera">
         <span class="text-mut font-normal">Cartera</span> <span id="mobile-portfolio-val">€0,00</span>
       </span>
@@ -112,7 +112,7 @@
             <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
               <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>
             </svg>
-            <span class="flex items-center gap-1.5">5. Amigos <span id="nav-friends-badge" class="hidden mono-num text-[10px] font-bold px-1.5 py-0.2 rounded-full bg-[var(--accent)] text-[var(--accent-ink)]">0</span></span>
+            <span class="flex items-center gap-1.5">5. Amigos <span id="nav-friends-badge" class="hidden mono-num text-[10px] font-bold px-1.5 py-[1px] rounded-full bg-[var(--accent)] text-[var(--accent-ink)]">0</span></span>
           </button>
         </nav>
       </div>
@@ -1336,7 +1336,7 @@
   <!-- ========================================================================
        MODAL PARA IMPORTAR COLECCIÓN CSV (CARTERA / P&L)
        ======================================================================== -->
-  <div id="import-csv-modal" role="dialog" aria-modal="true" aria-labelledby="import-csv-modal-title" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/50 p-3">
+  <div id="import-csv-modal" role="dialog" aria-modal="true" aria-labelledby="import-csv-modal-title" onmousedown="this.dataset.bd = (event.target === this ? '1' : '0')" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/50 p-3">
     <div class="bg-surf border border-ui rounded-[6px] w-full max-w-lg overflow-hidden">
       <div class="px-4 py-3 border-b border-ui bg-alt flex items-center justify-between">
         <span id="import-csv-modal-title" class="mono-num text-xs font-bold uppercase text-main">Importar Colección (CSV)</span>
@@ -1417,7 +1417,7 @@
   <!-- ========================================================================
        PALETA DE COMANDOS (Ctrl+K / Cmd+K)
        ======================================================================== -->
-  <div id="cmd-palette-modal" role="dialog" aria-modal="true" aria-labelledby="cmd-palette-title" onclick="if (event.target === this) closeCommandPalette()" class="fixed inset-0 z-[55] hidden items-start justify-center bg-black/55 p-3 pt-[10vh]">
+  <div id="cmd-palette-modal" role="dialog" aria-modal="true" aria-labelledby="cmd-palette-title" onmousedown="this.dataset.bd = (event.target === this ? '1' : '0')" onclick="if (event.target === this && this.dataset.bd === '1') closeCommandPalette()" class="fixed inset-0 z-[55] hidden items-start justify-center bg-black/55 p-3 pt-[10vh]">
     <div class="bg-surf border border-ui rounded-[6px] w-full max-w-xl overflow-hidden shadow-xl flex flex-col max-h-[75vh]">
       <div class="px-3.5 py-2.5 border-b border-ui bg-alt flex items-center justify-between gap-2">
         <span id="cmd-palette-title" class="mono-num text-xs font-bold uppercase text-main">Paleta de Comandos</span>

@@ -95,7 +95,7 @@ public class SocialService {
                 .filter(u -> !u.getId().equals(me.getId()))
                 .filter(u -> needle.isEmpty()
                         || (u.getHandle() != null && u.getHandle().toLowerCase(Locale.ROOT).contains(needle))
-                        || (u.getEmail() != null && u.getEmail().toLowerCase(Locale.ROOT).contains(needle)))
+                        || (u.getEmail() != null && u.getEmail().equalsIgnoreCase(needle)))
                 .limit(20)
                 .map(u -> {
                     Friendship f = byOtherId.get(u.getId());
@@ -134,7 +134,11 @@ public class SocialService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "No puedes enviarte una solicitud a ti mismo");
         }
 
-        Optional<Friendship> existingOpt = friendshipRepository.findBetween(me, target);
+        List<Friendship> between = friendshipRepository.findAllBetween(me, target);
+        Optional<Friendship> existingOpt = between.stream()
+                .filter(f -> "ACCEPTED".equalsIgnoreCase(f.getStatus()))
+                .findFirst()
+                .or(() -> between.stream().findFirst());
         if (existingOpt.isPresent()) {
             Friendship existing = existingOpt.get();
             if ("ACCEPTED".equalsIgnoreCase(existing.getStatus())) {
@@ -216,7 +220,11 @@ public class SocialService {
         } else {
             target = resolveAcceptedFriend(me, targetUserId);
             relStatus = "ACCEPTED";
-            fId = friendshipRepository.findBetween(me, target).map(Friendship::getId).orElse(null);
+            fId = friendshipRepository.findAllBetween(me, target).stream()
+                    .filter(f -> "ACCEPTED".equalsIgnoreCase(f.getStatus()))
+                    .findFirst()
+                    .map(Friendship::getId)
+                    .orElse(null);
         }
 
         Map<Long, Set<String>> decksByCardId = new HashMap<>();
@@ -269,7 +277,11 @@ public class SocialService {
     private AppUser resolveAcceptedFriend(AppUser me, Long friendUserId) {
         AppUser target = appUserRepository.findById(friendUserId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Usuario no encontrado"));
-        Friendship f = friendshipRepository.findBetween(me, target)
+        List<Friendship> between = friendshipRepository.findAllBetween(me, target);
+        Friendship f = between.stream()
+                .filter(rel -> "ACCEPTED".equalsIgnoreCase(rel.getStatus()))
+                .findFirst()
+                .or(() -> between.stream().findFirst())
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.FORBIDDEN, "Debes ser amigo de " + target.getHandle() + " para acceder"));
         if (!"ACCEPTED".equalsIgnoreCase(f.getStatus())) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "La solicitud de amistad con " + target.getHandle() + " aún no ha sido aceptada");
@@ -278,6 +290,23 @@ public class SocialService {
     }
 
     private FriendSummaryDto buildSummary(AppUser user, String relationStatus, Long friendshipId, boolean isMe) {
+        boolean canViewPrivateStats = isMe || "ACCEPTED".equalsIgnoreCase(relationStatus);
+        if (!canViewPrivateStats) {
+            return new FriendSummaryDto(
+                    user.getId(),
+                    user.getHandle(),
+                    user.getReputation() != null ? user.getReputation() : 99.0,
+                    user.getShipmentsCount() != null ? user.getShipmentsCount() : 0,
+                    BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP),
+                    0,
+                    0,
+                    0,
+                    relationStatus,
+                    friendshipId,
+                    false
+            );
+        }
+
         List<InventoryItem> invItems = inventoryItemRepository.findByOwnerOrderByIdAsc(user);
         BigDecimal totalValue = BigDecimal.ZERO;
         int totalCopies = 0;

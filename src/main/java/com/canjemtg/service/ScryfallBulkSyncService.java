@@ -132,22 +132,27 @@ public class ScryfallBulkSyncService {
             return getStatus();
         }
 
-        SyncStatus current = syncStatusRepository.findById(STATUS_ID)
-                .orElseGet(() -> SyncStatus.builder()
-                        .id(STATUS_ID)
-                        .bulkType(BULK_TYPE)
-                        .build());
+        try {
+            SyncStatus current = syncStatusRepository.findById(STATUS_ID)
+                    .orElseGet(() -> SyncStatus.builder()
+                            .id(STATUS_ID)
+                            .bulkType(BULK_TYPE)
+                            .build());
 
-        String previousUpdatedAt = current.getScryfallUpdatedAt();
-        current.setBulkType(BULK_TYPE);
-        current.setStatus("SYNCING");
-        current.setProcessedCards(0);
-        current.setTotalCardsInDb((int) cardRepository.count());
-        current.setLastError(null);
-        syncStatusRepository.save(current);
+            String previousUpdatedAt = current.getScryfallUpdatedAt();
+            current.setBulkType(BULK_TYPE);
+            current.setStatus("SYNCING");
+            current.setProcessedCards(0);
+            current.setTotalCardsInDb((int) cardRepository.count());
+            current.setLastError(null);
+            syncStatusRepository.save(current);
 
-        executor.submit(() -> runSyncTask(force, previousUpdatedAt));
-        return toDto(current);
+            executor.submit(() -> runSyncTask(force, previousUpdatedAt));
+            return toDto(current);
+        } catch (RuntimeException ex) {
+            syncing.set(false);
+            throw ex;
+        }
     }
 
     private void runSyncTask(boolean force, String previousUpdatedAt) {
