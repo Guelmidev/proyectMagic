@@ -6422,7 +6422,7 @@ function renderSocialOverview() {
         <div class="p-2.5 rounded-[5px] bg-main border border-ui flex flex-wrap items-center justify-between gap-2">
           <div>
             <span class="text-xs font-bold text-main">${escapeHtml(u.handle)}</span>
-            <span class="mono-num text-[10px] text-mut ml-2">quiere ser tu amigo · Colección: ${formatEur(u.collectionValueEur)} (${u.totalCopies} copias)</span>
+            <span class="mono-num text-[10px] text-mut ml-2">quiere ser tu amigo · Rep. ${Number(u.reputation || 99).toFixed(1)}% · Acepta para ver su colección</span>
           </div>
           <div class="flex items-center gap-1.5">
             <button type="button" data-action="accept-friend-req" data-friendship-id="${Number(u.friendshipId)}" class="px-2.5 py-1 rounded-[4px] btn-acc mono-num text-[11px] font-semibold cursor-pointer">Aceptar</button>
@@ -6473,7 +6473,9 @@ function renderSocialOverview() {
                 <div class="mono-num text-[9px] uppercase text-mut">Valor colección</div>
               </div>
               <button type="button" data-action="open-friend-collection" data-friend-id="${Number(u.userId)}" class="px-2.5 py-1.5 rounded-[4px] bg-main border border-ui hover:border-[var(--accent)] mono-num text-[11px] font-semibold text-main cursor-pointer">Ver colección</button>
-              ${!u.isMe ? `<button type="button" data-action="open-friend-chat" data-friend-id="${Number(u.userId)}" class="px-2.5 py-1.5 rounded-[4px] bg-alt border border-ui hover:border-[var(--accent)] mono-num text-[11px] text-main cursor-pointer">💬 Chat</button>` : ''}
+              ${!u.isMe
+                ? `<button type="button" data-action="open-friend-chat" data-friend-id="${Number(u.userId)}" class="w-[74px] py-1.5 rounded-[4px] bg-alt border border-ui hover:border-[var(--accent)] mono-num text-[11px] text-main cursor-pointer text-center">💬 Chat</button>`
+                : `<span class="w-[74px] hidden sm:inline-block" aria-hidden="true"></span>`}
             </div>
           </div>
         `;
@@ -6538,11 +6540,14 @@ function handleSocialUserSearch(rawVal) {
         } else if (u.relationStatus === 'PENDING_IN') {
           actionHtml = `<button type="button" data-action="accept-friend-req" data-friendship-id="${Number(u.friendshipId)}" class="px-2.5 py-1 rounded-[4px] btn-acc mono-num text-[10px] font-semibold cursor-pointer">Aceptar solicitud</button>`;
         }
+        const metaText = u.relationStatus === 'ACCEPTED'
+          ? `${formatEur(u.collectionValueEur)} · ${u.totalCopies} copias · ${u.decksCount} mazos`
+          : `Rep. ${Number(u.reputation || 99).toFixed(1)}% · Colección privada hasta aceptar amistad`;
         return `
           <div class="p-2 rounded-[4px] bg-main border border-ui flex items-center justify-between gap-2">
             <div>
               <span class="text-xs font-bold text-main">${escapeHtml(u.handle)}</span>
-              <span class="mono-num text-[10px] text-mut ml-2">${formatEur(u.collectionValueEur)} · ${u.totalCopies} copias · ${u.decksCount} mazos</span>
+              <span class="mono-num text-[10px] text-mut ml-2">${metaText}</span>
             </div>
             ${actionHtml}
           </div>
