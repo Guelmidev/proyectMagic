@@ -1,10 +1,13 @@
 package com.canjemtg.controller;
 
+import com.canjemtg.dto.CardDtos.CardDto;
+import com.canjemtg.dto.DeckDtos.DeckCardCategoryRequest;
 import com.canjemtg.dto.DeckDtos.DeckCardChangeRequest;
 import com.canjemtg.dto.DeckDtos.DeckCreateRequest;
 import com.canjemtg.dto.DeckDtos.DeckDto;
 import com.canjemtg.dto.DeckDtos.DeckImportRequest;
 import com.canjemtg.dto.DeckDtos.DeckImportResultDto;
+import com.canjemtg.dto.DeckDtos.DeckTokenDto;
 import com.canjemtg.dto.DeckDtos.DeckUpdateRequest;
 import com.canjemtg.service.DeckService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -67,6 +70,26 @@ public class DeckController {
         return deckService.changeCardQty(id, request, token);
     }
 
+    @PatchMapping("/{id}/cards/{deckCardId}/category")
+    @Operation(summary = "Cambiar la categoría de una carta dentro del mazo (p. ej. Commander, Ramp, Removal)")
+    public DeckDto updateCardCategory(
+            @PathVariable Long id,
+            @PathVariable Long deckCardId,
+            @Valid @RequestBody DeckCardCategoryRequest request,
+            @RequestHeader(value = "X-Auth-Token", required = false) String token) {
+        return deckService.updateCardCategory(id, deckCardId, request, token);
+    }
+
+    @PostMapping("/{id}/cards/{deckCardId}/print")
+    @Operation(summary = "Cambiar la edición/arte de una carta dentro del mazo")
+    public DeckDto swapCardPrint(
+            @PathVariable Long id,
+            @PathVariable Long deckCardId,
+            @RequestBody CardDto chosenPrint,
+            @RequestHeader(value = "X-Auth-Token", required = false) String token) {
+        return deckService.swapCardPrint(id, deckCardId, chosenPrint, token);
+    }
+
     @PostMapping("/{id}/import")
     @Operation(summary = "Importar lista de cartas en texto al mazo")
     public DeckImportResultDto importDeckList(
@@ -74,5 +97,21 @@ public class DeckController {
             @Valid @RequestBody DeckImportRequest request,
             @RequestHeader(value = "X-Auth-Token", required = false) String token) {
         return deckService.importDeckList(id, request, token);
+    }
+
+    @GetMapping("/{id}/tokens")
+    @Operation(summary = "Listar los tokens y emblemas generados por las cartas del mazo")
+    public List<DeckTokenDto> getDeckTokens(
+            @PathVariable Long id,
+            @RequestHeader(value = "X-Auth-Token", required = false) String token) {
+        return deckService.getDeckTokens(id, token);
+    }
+
+    @PostMapping("/{id}/add-missing-to-inventory")
+    @Operation(summary = "Añadir en bloque todas las cartas faltantes del mazo a Mi Colección")
+    public DeckDto addMissingToInventory(
+            @PathVariable Long id,
+            @RequestHeader(value = "X-Auth-Token", required = false) String token) {
+        return deckService.addMissingToInventory(id, token);
     }
 }

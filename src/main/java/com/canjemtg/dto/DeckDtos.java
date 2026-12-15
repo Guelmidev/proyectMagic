@@ -16,12 +16,17 @@ public final class DeckDtos {
 
     public record DeckUpdateRequest(
             @NotBlank String name,
-            @NotBlank String format) {
+            @NotBlank String format,
+            String coverImageUrl) {
     }
 
     public record DeckCardChangeRequest(
             Long cardId,
             Integer delta) {
+    }
+
+    public record DeckCardCategoryRequest(
+            @NotBlank String category) {
     }
 
     public record DeckCardDto(
@@ -38,7 +43,8 @@ public final class DeckDtos {
             String imageSmallUrl,
             Integer quantity,
             Integer ownedQty,
-            List<String> formats) {
+            List<String> formats,
+            String category) {
     }
 
     public record DeckImportRequest(
@@ -60,6 +66,20 @@ public final class DeckDtos {
             Long id,
             String name,
             String format,
+            String coverImageUrl,
             List<DeckGroupDto> groups) {
+    }
+
+    public record DeckTokenDto(
+            String scryfallId,
+            String name,
+            String typeLine,
+            String oracleText,
+            String power,
+            String toughness,
+            List<String> colors,
+            String imageNormalUrl,
+            String imageSmallUrl,
+            List<String> createdBy) {
     }
 }

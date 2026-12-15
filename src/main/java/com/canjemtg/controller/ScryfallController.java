@@ -30,6 +30,12 @@ public class ScryfallController {
         return scryfallService.searchLive(q);
     }
 
+    @GetMapping("/prints")
+    @Operation(summary = "Listar todas las ediciones y artes en papel de una carta por nombre exacto")
+    public List<CardDto> listPrints(@RequestParam String name) {
+        return scryfallService.listPrintsByName(name);
+    }
+
     @PostMapping("/import")
     @Operation(summary = "Importar una carta de Scryfall al catálogo local H2")
     public CardDto importCard(@RequestBody CardDto dto) {

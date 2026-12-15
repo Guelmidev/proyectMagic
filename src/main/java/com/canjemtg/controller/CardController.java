@@ -41,6 +41,17 @@ public class CardController {
         return cardService.getRandomCards(limit);
     }
 
+    @GetMapping("/feed")
+    @Operation(summary = "Obtener feed curado de cartas por modo (for_you, popular, random, movers, bargains)")
+    public List<CardDto> getFeedCards(
+            @RequestParam(defaultValue = "for_you") String mode,
+            @RequestParam(defaultValue = "24") int limit,
+            @RequestParam(defaultValue = "0") int offset,
+            @RequestParam(defaultValue = "false") boolean shuffle,
+            @RequestHeader(value = "X-Auth-Token", required = false) String token) {
+        return cardService.getFeedCards(mode, limit, offset, shuffle, token);
+    }
+
     @GetMapping("/{id}")
     @Operation(summary = "Obtener detalle y ofertas de una carta por ID")
     public CardDetailDto getCardDetail(
