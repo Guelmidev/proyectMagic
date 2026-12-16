@@ -193,11 +193,14 @@ const Api = (() => {
         request(`/api/cards${buildQuery({ q, tag, sort, dir, limit, fallbackScryfall })}`, opts),
       random: (limit = 16) =>
         request(`/api/cards/random${buildQuery({ limit })}`),
+      feed: (mode = 'for_you', limit = 24, shuffle = false, offset = 0, opts = {}) =>
+        request(`/api/cards/feed${buildQuery({ mode, limit, offset, shuffle })}`, opts),
       detail: (id) => request(`/api/cards/${encodeURIComponent(id)}`)
     },
 
     scryfall: {
       search: (q, opts = {}) => request(`/api/scryfall/search${buildQuery({ q })}`, opts),
+      prints: (name, opts = {}) => request(`/api/scryfall/prints${buildQuery({ name })}`, opts),
       importCard: (cardDto) =>
         request('/api/scryfall/import', {
           method: 'POST',
@@ -218,11 +221,14 @@ const Api = (() => {
           method: 'POST',
           body: { name, format }
         }),
-      update: (id, name, format) =>
-        request(`/api/decks/${encodeURIComponent(id)}`, {
+      update: (id, name, format, coverImageUrl) => {
+        const body = { name, format };
+        if (coverImageUrl !== undefined) body.coverImageUrl = coverImageUrl;
+        return request(`/api/decks/${encodeURIComponent(id)}`, {
           method: 'PUT',
-          body: { name, format }
-        }),
+          body
+        });
+      },
       remove: (id) =>
         request(`/api/decks/${encodeURIComponent(id)}`, {
           method: 'DELETE'
@@ -232,10 +238,25 @@ const Api = (() => {
           method: 'POST',
           body: { cardId, delta }
         }),
+      updateCategory: (id, deckCardId, category) =>
+        request(`/api/decks/${encodeURIComponent(id)}/cards/${encodeURIComponent(deckCardId)}/category`, {
+          method: 'PATCH',
+          body: { category }
+        }),
+      swapPrint: (id, deckCardId, cardDto) =>
+        request(`/api/decks/${encodeURIComponent(id)}/cards/${encodeURIComponent(deckCardId)}/print`, {
+          method: 'POST',
+          body: cardDto
+        }),
       importList: (id, deckList) =>
         request(`/api/decks/${encodeURIComponent(id)}/import`, {
           method: 'POST',
           body: { deckList }
+        }),
+      tokens: (id) => request(`/api/decks/${encodeURIComponent(id)}/tokens`),
+      addMissingToInventory: (id) =>
+        request(`/api/decks/${encodeURIComponent(id)}/add-missing-to-inventory`, {
+          method: 'POST'
         })
     },
 
@@ -336,6 +357,33 @@ const Api = (() => {
           method: 'PATCH',
           body: { status }
         })
+    },
+
+    // --- Social: Amigos, Ranking, Chat y Colecciones ---
+    social: {
+      overview: () => request('/api/social/overview'),
+      searchUsers: (q = '') => request(`/api/social/users${buildQuery({ q })}`),
+      sendRequest: (handleOrEmail) =>
+        request('/api/social/requests', {
+          method: 'POST',
+          body: { handleOrEmail }
+        }),
+      acceptRequest: (friendshipId) =>
+        request(`/api/social/requests/${encodeURIComponent(friendshipId)}/accept`, {
+          method: 'POST'
+        }),
+      removeFriendship: (friendshipId) =>
+        request(`/api/social/friendships/${encodeURIComponent(friendshipId)}`, {
+          method: 'DELETE'
+        }),
+      getMessages: (friendId) => request(`/api/social/messages/${encodeURIComponent(friendId)}`),
+      sendMessage: (friendId, content) =>
+        request(`/api/social/messages/${encodeURIComponent(friendId)}`, {
+          method: 'POST',
+          body: { content }
+        }),
+      getFriendCollection: (friendId) =>
+        request(`/api/social/friends/${encodeURIComponent(friendId)}/collection`)
     }
   };
 })();

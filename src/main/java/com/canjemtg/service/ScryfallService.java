@@ -1,17 +1,22 @@
 package com.canjemtg.service;
 
 import com.canjemtg.dto.CardDtos.CardDto;
+import com.canjemtg.dto.DeckDtos.DeckTokenDto;
 import com.canjemtg.entity.Card;
 import com.canjemtg.repository.CardRepository;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -38,10 +43,14 @@ public class ScryfallService {
     private record CacheEntry(List<CardDto> results, long expiresAt) {
     }
 
+    private record TokenCacheEntry(List<DeckTokenDto> tokens, long expiresAt) {
+    }
+
     private final RestClient restClient;
     private final CardRepository cardRepository;
     private final CardMapper cardMapper;
     private final ConcurrentHashMap<String, CacheEntry> searchCache = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, TokenCacheEntry> tokenCache = new ConcurrentHashMap<>();
     private long lastRequestTimeMs = 0L;
 
     public ScryfallService(
@@ -60,6 +69,308 @@ public class ScryfallService {
                 .build();
         this.cardRepository = cardRepository;
         this.cardMapper = cardMapper;
+    }
+
+    @SuppressWarnings("unchecked")
+    public List<DeckTokenDto> fetchTokensForCards(List<Card> cards) {
+        if (cards == null || cards.isEmpty()) {
+            return List.of();
+        }
+
+        List<String> cacheKeyParts = new ArrayList<>();
+        List<Map<String, String>> identifiers = new ArrayList<>();
+        Set<String> seenIds = new LinkedHashSet<>();
+
+        for (Card c : cards) {
+            if (c == null || c.getName() == null || c.getName().isBlank()) {
+                continue;
+            }
+            String scryId = c.getScryfallId();
+            if (scryId != null && !scryId.isBlank()) {
+                String k = "id:" + scryId.trim().toLowerCase(Locale.ROOT);
+                if (seenIds.add(k)) {
+                    cacheKeyParts.add(k);
+                    identifiers.add(Map.of("id", scryId.trim()));
+                }
+            } else {
+                String k = "name:" + c.getName().trim().toLowerCase(Locale.ROOT);
+                if (seenIds.add(k)) {
+                    cacheKeyParts.add(k);
+                    identifiers.add(Map.of("name", c.getName().trim()));
+                }
+            }
+        }
+
+        if (identifiers.isEmpty()) {
+            return List.of();
+        }
+
+        cacheKeyParts.sort(String::compareTo);
+        String cacheKey = String.join("|", cacheKeyParts);
+        long now = System.currentTimeMillis();
+        TokenCacheEntry cached = tokenCache.get(cacheKey);
+        if (cached != null && cached.expiresAt() > now) {
+            return cached.tokens();
+        }
+
+        // Map tokenId -> metadata & list of deck cards that create it
+        Map<String, Set<String>> tokenCreators = new LinkedHashMap<>();
+        Map<String, Map<String, Object>> tokenPartFallback = new LinkedHashMap<>();
+
+        List<Map<String, Object>> deckCardsRaw = postCollectionBatched(identifiers);
+        for (Map<String, Object> rawCard : deckCardsRaw) {
+            String cardName = str(rawCard.get("name"), "Carta");
+            Object partsObj = rawCard.get("all_parts");
+            if (!(partsObj instanceof List<?> parts)) {
+                continue;
+            }
+            for (Object partItem : parts) {
+                if (!(partItem instanceof Map<?, ?> rawPart)) {
+                    continue;
+                }
+                Map<String, Object> part = (Map<String, Object>) rawPart;
+                String component = str(part.get("component"), "").toLowerCase(Locale.ROOT);
+                String partType = str(part.get("type_line"), "");
+                String partTypeLower = partType.toLowerCase(Locale.ROOT);
+                boolean isTokenOrEmblem = "token".equals(component)
+                        || partTypeLower.contains("token")
+                        || partTypeLower.contains("emblem");
+                if (!isTokenOrEmblem) {
+                    continue;
+                }
+                String tokenId = str(part.get("id"), "");
+                if (tokenId.isBlank()) {
+                    continue;
+                }
+                tokenCreators.computeIfAbsent(tokenId, ignored -> new LinkedHashSet<>()).add(cardName);
+                tokenPartFallback.putIfAbsent(tokenId, part);
+            }
+        }
+
+        if (tokenCreators.isEmpty()) {
+            tokenCache.put(cacheKey, new TokenCacheEntry(List.of(), now + CACHE_TTL_MS * 2));
+            return List.of();
+        }
+
+        List<Map<String, String>> tokenIdentifiers = tokenCreators.keySet().stream()
+                .map(id -> Map.of("id", id))
+                .toList();
+        List<Map<String, Object>> tokenCardsRaw = postCollectionBatched(tokenIdentifiers);
+        Map<String, Map<String, Object>> tokenById = new HashMap<>();
+        for (Map<String, Object> rawTok : tokenCardsRaw) {
+            String id = str(rawTok.get("id"), "");
+            if (!id.isBlank()) {
+                tokenById.put(id, rawTok);
+            }
+        }
+
+        List<DeckTokenDto> results = new ArrayList<>();
+        for (Map.Entry<String, Set<String>> entry : tokenCreators.entrySet()) {
+            String tokenId = entry.getKey();
+            List<String> creators = new ArrayList<>(entry.getValue());
+            Map<String, Object> raw = tokenById.get(tokenId);
+            if (raw != null) {
+                Map<String, Object> imgUris = resolveTokenImageUris(raw);
+                String imgNormal = imgUris != null ? str(imgUris.get("normal"), "") : "";
+                String imgSmall = imgUris != null ? str(imgUris.get("small"), imgNormal) : imgNormal;
+                List<String> colors = extractStringList(raw.get("colors"));
+                String power = str(raw.get("power"), "");
+                String toughness = str(raw.get("toughness"), "");
+                results.add(new DeckTokenDto(
+                        tokenId,
+                        str(raw.get("name"), "Token"),
+                        str(raw.get("type_line"), "Token"),
+                        resolveTokenOracle(raw),
+                        power.isBlank() ? null : power,
+                        toughness.isBlank() ? null : toughness,
+                        colors,
+                        imgNormal.isBlank() ? null : imgNormal,
+                        imgSmall.isBlank() ? null : imgSmall,
+                        creators));
+            } else {
+                Map<String, Object> fallback = tokenPartFallback.get(tokenId);
+                results.add(new DeckTokenDto(
+                        tokenId,
+                        fallback != null ? str(fallback.get("name"), "Token") : "Token",
+                        fallback != null ? str(fallback.get("type_line"), "Token") : "Token",
+                        "",
+                        null,
+                        null,
+                        List.of(),
+                        null,
+                        null,
+                        creators));
+            }
+        }
+
+        results.sort(Comparator.comparing(DeckTokenDto::name, String.CASE_INSENSITIVE_ORDER));
+        if (tokenCache.size() >= MAX_CACHE_ENTRIES) {
+            tokenCache.clear();
+        }
+        tokenCache.put(cacheKey, new TokenCacheEntry(results, now + CACHE_TTL_MS * 2));
+        return results;
+    }
+
+    @SuppressWarnings("unchecked")
+    private List<Map<String, Object>> postCollectionBatched(List<Map<String, String>> identifiers) {
+        List<Map<String, Object>> collected = new ArrayList<>();
+        int chunkSize = 75;
+        for (int i = 0; i < identifiers.size(); i += chunkSize) {
+            List<Map<String, String>> chunk = identifiers.subList(i, Math.min(i + chunkSize, identifiers.size()));
+            try {
+                throttleRequest();
+                Map<String, Object> response = restClient.post()
+                        .uri("/cards/collection")
+                        .body(Map.of("identifiers", chunk))
+                        .retrieve()
+                        .body(new ParameterizedTypeReference<Map<String, Object>>() {});
+                if (response != null && response.get("data") instanceof List<?> dataList) {
+                    for (Object item : dataList) {
+                        if (item instanceof Map<?, ?> mapItem) {
+                            collected.add((Map<String, Object>) mapItem);
+                        }
+                    }
+                }
+            } catch (RestClientException ignored) {
+                // Keep partial results if a batch fails
+            }
+        }
+        return collected;
+    }
+
+    @SuppressWarnings("unchecked")
+    private Map<String, Object> resolveTokenImageUris(Map<String, Object> raw) {
+        if (raw.get("image_uris") instanceof Map<?, ?> uris) {
+            return (Map<String, Object>) uris;
+        }
+        if (raw.get("card_faces") instanceof List<?> faces && !faces.isEmpty() && faces.get(0) instanceof Map<?, ?> face) {
+            if (face.get("image_uris") instanceof Map<?, ?> faceUris) {
+                return (Map<String, Object>) faceUris;
+            }
+        }
+        return null;
+    }
+
+    @SuppressWarnings("unchecked")
+    private String resolveTokenOracle(Map<String, Object> raw) {
+        String text = str(raw.get("oracle_text"), "");
+        if (!text.isBlank()) {
+            return text;
+        }
+        if (raw.get("card_faces") instanceof List<?> faces && !faces.isEmpty() && faces.get(0) instanceof Map<?, ?> face) {
+            return str(((Map<String, Object>) face).get("oracle_text"), "");
+        }
+        return "";
+    }
+
+    private List<String> extractStringList(Object obj) {
+        if (!(obj instanceof List<?> list)) {
+            return List.of();
+        }
+        List<String> out = new ArrayList<>();
+        for (Object item : list) {
+            if (item != null && !String.valueOf(item).isBlank()) {
+                out.add(String.valueOf(item));
+            }
+        }
+        return out;
+    }
+
+    private String str(Object obj, String fallback) {
+        if (obj == null) {
+            return fallback;
+        }
+        String s = String.valueOf(obj).trim();
+        return s.isEmpty() ? fallback : s;
+    }
+
+    @SuppressWarnings("unchecked")
+    @Transactional(readOnly = true)
+    public List<CardDto> listPrintsByName(String cardName) {
+        if (cardName == null || cardName.isBlank()) {
+            return List.of();
+        }
+        String trimmed = cardName.trim();
+        String cacheKey = "prints::" + trimmed.toLowerCase(Locale.ROOT);
+        long now = System.currentTimeMillis();
+        CacheEntry cached = searchCache.get(cacheKey);
+        if (cached != null && cached.expiresAt() > now) {
+            return cached.results();
+        }
+
+        Map<String, Object> body;
+        try {
+            throttleRequest();
+            String exactQuery = "!\"" + trimmed.replace("\"", "") + "\" game:paper -is:funny -border:silver -border:gold";
+            body = restClient.get()
+                    .uri(uriBuilder -> uriBuilder
+                            .path("/cards/search")
+                            .queryParam("q", exactQuery)
+                            .queryParam("unique", "prints")
+                            .queryParam("order", "released")
+                            .build())
+                    .retrieve()
+                    .body(new ParameterizedTypeReference<Map<String, Object>>() {});
+        } catch (HttpClientErrorException.NotFound ex) {
+            return List.of();
+        } catch (RestClientException ex) {
+            return List.of();
+        }
+
+        Object dataObj = body != null ? body.get("data") : null;
+        if (!(dataObj instanceof List<?> rawList)) {
+            return List.of();
+        }
+
+        List<Map<String, Object>> filteredMaps = new ArrayList<>();
+        List<String> scryfallIds = new ArrayList<>();
+        for (Object item : rawList) {
+            if (filteredMaps.size() >= 30) {
+                break;
+            }
+            if (!(item instanceof Map<?, ?> rawMap)) {
+                continue;
+            }
+            Map<String, Object> cardMap = (Map<String, Object>) rawMap;
+            if (Boolean.TRUE.equals(cardMap.get("digital"))) {
+                continue;
+            }
+            String setType = str(cardMap.get("set_type"), "").toLowerCase(Locale.ROOT);
+            if ("funny".equals(setType) || "memorabilia".equals(setType) || "minigame".equals(setType) || "alchemy".equals(setType)) {
+                continue;
+            }
+            if ("acorn".equalsIgnoreCase(str(cardMap.get("security_stamp"), ""))) {
+                continue;
+            }
+            filteredMaps.add(cardMap);
+            String sfId = asString(cardMap.get("id"));
+            if (sfId != null && !sfId.isBlank()) {
+                scryfallIds.add(sfId);
+            }
+        }
+
+        Map<String, Card> existingByScryfallId = new HashMap<>();
+        if (!scryfallIds.isEmpty()) {
+            for (Card existing : cardRepository.findByScryfallIdIn(scryfallIds)) {
+                if (existing.getScryfallId() != null) {
+                    existingByScryfallId.put(existing.getScryfallId(), existing);
+                }
+            }
+        }
+
+        List<CardDto> prints = new ArrayList<>();
+        for (Map<String, Object> cardMap : filteredMaps) {
+            CardDto mapped = mapScryfallCard(cardMap, existingByScryfallId);
+            if (mapped != null) {
+                prints.add(mapped);
+            }
+        }
+
+        if (searchCache.size() >= MAX_CACHE_ENTRIES) {
+            searchCache.clear();
+        }
+        searchCache.put(cacheKey, new CacheEntry(prints, now + CACHE_TTL_MS * 2));
+        return prints;
     }
 
     @SuppressWarnings("unchecked")
@@ -203,10 +514,12 @@ public class ScryfallService {
                 ? "MTG"
                 : dto.setCode().trim().toUpperCase(Locale.ROOT);
 
-        Optional<Card> existingByNameAndSet = cardRepository.findByNameIgnoreCaseAndSetCodeIgnoreCase(
-                dto.name().trim(), setCode);
-        if (existingByNameAndSet.isPresent()) {
-            return cardMapper.toDto(existingByNameAndSet.get());
+        if (dto.scryfallId() == null || dto.scryfallId().isBlank()) {
+            Optional<Card> existingByNameAndSet = cardRepository.findByNameIgnoreCaseAndSetCodeIgnoreCase(
+                    dto.name().trim(), setCode);
+            if (existingByNameAndSet.isPresent()) {
+                return cardMapper.toDto(existingByNameAndSet.get());
+            }
         }
 
         Card card = new Card();

@@ -43,6 +43,9 @@ public class Deck {
     @Column(nullable = false)
     private String format;
 
+    @Column(length = 500)
+    private String coverImageUrl;
+
     @Builder.Default
     private LocalDateTime createdAt = LocalDateTime.now();
 

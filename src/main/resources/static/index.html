@@ -108,6 +108,12 @@
             </svg>
             <span>4. Mi Colección</span>
           </button>
+          <button onclick="switchModule('amigos')" data-nav="amigos" class="nav-btn">
+            <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>
+            </svg>
+            <span class="flex items-center gap-1.5">5. Amigos <span id="nav-friends-badge" class="hidden mono-num text-[10px] font-bold px-1.5 py-0.2 rounded-full bg-[var(--accent)] text-[var(--accent-ink)]">0</span></span>
+          </button>
         </nav>
       </div>
 
@@ -249,9 +255,20 @@
                   <option value="name:asc">Orden: Nombre A–Z</option>
                   <option value="set:asc">Orden: Edición A–Z</option>
                 </select>
-                <button id="market-reshuffle-btn" data-action="reshuffle-catalog" title="Cargar una nueva muestra aleatoria del catálogo H2" class="px-2 py-0.5 rounded-[4px] bg-surf border border-ui hover:border-[var(--accent)] mono-num text-[10px] font-semibold text-main cursor-pointer">↻ Mezclar</button>
+                <button id="market-reshuffle-btn" data-action="reshuffle-catalog" title="Rotar o mezclar cartas de este modo" class="px-2 py-0.5 rounded-[4px] bg-surf border border-ui hover:border-[var(--accent)] mono-num text-[10px] font-semibold text-main cursor-pointer">↻ Rotar</button>
                 <span id="market-count-label" class="mono-num text-[11px] text-mut">Cargando...</span>
               </div>
+            </div>
+            <!-- Pestañas de modo de muestra del catálogo -->
+            <div id="market-feed-tabs" class="px-3.5 py-2 bg-main border-b border-ui flex flex-wrap items-center justify-between gap-2" role="tablist" aria-label="Modo de muestra del catálogo">
+              <div class="flex flex-wrap items-center gap-1.5">
+                <button type="button" data-action="set-market-feed" data-mfeed="for_you" aria-pressed="true" class="mfeed-btn is-active px-2.5 py-1 rounded-[4px] mono-num text-[11px] cursor-pointer">Para ti</button>
+                <button type="button" data-action="set-market-feed" data-mfeed="popular" aria-pressed="false" class="mfeed-btn px-2.5 py-1 rounded-[4px] mono-num text-[11px] cursor-pointer">Populares</button>
+                <button type="button" data-action="set-market-feed" data-mfeed="random" aria-pressed="false" class="mfeed-btn px-2.5 py-1 rounded-[4px] mono-num text-[11px] cursor-pointer">Aleatorio</button>
+                <button type="button" data-action="set-market-feed" data-mfeed="movers" aria-pressed="false" class="mfeed-btn px-2.5 py-1 rounded-[4px] mono-num text-[11px] cursor-pointer">Mayores subidas</button>
+                <button type="button" data-action="set-market-feed" data-mfeed="bargains" aria-pressed="false" class="mfeed-btn px-2.5 py-1 rounded-[4px] mono-num text-[11px] cursor-pointer">Gangas (&lt;€5)</button>
+              </div>
+              <span id="market-feed-hint" class="mono-num text-[10px] text-mut">Basado en tus mazos, deseados e interés de la comunidad</span>
             </div>
             <div id="market-table-wrap" class="table-scroll-wrap">
               <table class="data-table text-left">
@@ -271,6 +288,11 @@
             </div>
             <div id="market-grid-wrap" class="hidden p-3.5 bg-main">
               <div id="market-grid-body" class="market-cards-grid"></div>
+            </div>
+            <div id="market-load-more-wrap" class="hidden px-3.5 py-3 bg-alt border-t border-ui flex items-center justify-center">
+              <button type="button" id="market-load-more-btn" data-action="load-more-market" class="px-4 py-1.5 rounded-[4px] bg-surf border border-ui hover:border-[var(--accent)] mono-num text-xs font-semibold text-main cursor-pointer">
+                Ver más
+              </button>
             </div>
           </div>
 
@@ -306,12 +328,32 @@
            MÓDULO 2 — MAZOS (MULTIMAZO + FORMATO + FALTANTES + SIMULADOR)
            ================================================================== -->
       <section id="view-mazos" class="module-section hidden space-y-4">
+        <!-- Vista Galería de Cajas de Mazos -->
+        <div id="decks-hub-view" class="space-y-4">
+          <div class="bg-surf border border-ui rounded-[6px] p-4 flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <div class="flex items-center gap-2">
+                <h1 class="text-base font-bold text-main">Mis Mazos</h1>
+                <span id="decks-hub-count" class="mono-num text-[11px] px-2 py-0.5 rounded-[4px] bg-acc-soft font-semibold">0 mazos</span>
+              </div>
+              <p class="mono-num text-[11px] text-mut mt-0.5">Selecciona un mazo para editarlo o personaliza su nombre y portada.</p>
+            </div>
+            <button type="button" onclick="openNewDeckModal()" class="h-8 px-3 rounded-[4px] btn-acc mono-num text-xs font-semibold cursor-pointer">
+              + Nuevo mazo
+            </button>
+          </div>
+          <div id="decks-hub-grid" class="deck-boxes-grid"></div>
+        </div>
+
+        <!-- Vista Editor de Mazo Activo -->
+        <div id="deck-editor-view" class="hidden space-y-4">
         <div class="bg-surf border border-ui rounded-[6px] p-4 space-y-3">
-          <!-- Barra superior multimazo y formato -->
+          <!-- Barra superior de navegación y formato -->
           <div class="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-ui">
             <div class="flex flex-wrap items-center gap-2">
-              <label for="deck-selector" class="mono-num text-[10px] font-bold uppercase text-mut">Mazo:</label>
-              <select id="deck-selector" onchange="selectDeck(this.value)" class="h-8 px-2.5 rounded-[4px] bg-main border border-ui mono-num text-xs font-semibold text-main focus:border-[var(--accent)]"></select>
+              <button type="button" data-action="show-decks-hub" class="h-8 px-2.5 rounded-[4px] bg-main border border-ui hover:border-[var(--accent)] mono-num text-xs font-semibold text-main cursor-pointer">
+                ← Todos mis mazos
+              </button>
 
               <label for="deck-format-select" class="mono-num text-[10px] font-bold uppercase text-mut ml-1">Formato:</label>
               <select id="deck-format-select" onchange="changeActiveDeckFormat(this.value)" class="h-8 px-2 rounded-[4px] bg-main border border-ui mono-num text-xs text-main focus:border-[var(--accent)]">
@@ -323,16 +365,23 @@
                 <option value="Pauper">Pauper (60)</option>
               </select>
 
-              <button onclick="openNewDeckModal()" class="h-8 px-2.5 rounded-[4px] bg-alt border border-ui hover:border-[var(--accent)] mono-num text-[11px] font-semibold text-main cursor-pointer">
+              <button type="button" data-action="open-edit-deck-modal" class="h-8 px-2.5 rounded-[4px] bg-alt border border-ui hover:border-[var(--accent)] mono-num text-[11px] font-semibold text-main cursor-pointer">
+                ✎ Editar portada / nombre
+              </button>
+              <button onclick="openNewDeckModal()" class="h-8 px-2.5 rounded-[4px] bg-main border border-ui hover:border-[var(--accent)] mono-num text-[11px] font-medium text-main cursor-pointer">
                 + Nuevo mazo
               </button>
               <button id="delete-deck-btn" onclick="deleteActiveDeck()" class="h-8 px-2 rounded-[4px] bg-main border border-ui hover:border-[var(--neg)] mono-num text-[11px] text-mut hover:text-[var(--neg)] cursor-pointer">
                 Eliminar
               </button>
             </div>
+          </div>
 
-            <div class="flex flex-wrap items-center gap-1.5 w-full sm:w-auto">
-              <div class="live-search-wrap relative flex-1 sm:w-64">
+          <!-- Buscador destacado para añadir cartas al mazo -->
+          <div class="p-2.5 rounded-[5px] bg-alt border border-ui flex flex-col sm:flex-row sm:items-center gap-2">
+            <label for="deck-card-search-input" class="mono-num text-[10px] font-bold uppercase text-acc shrink-0">+ Añadir carta al mazo:</label>
+            <div class="flex items-center gap-1.5 flex-1">
+              <div class="live-search-wrap relative flex-1">
                 <input
                   id="deck-card-search-input"
                   type="text"
@@ -341,13 +390,13 @@
                   aria-autocomplete="list"
                   aria-expanded="false"
                   aria-controls="deck-card-search-results"
-                  placeholder="Buscar carta para añadir al mazo..."
-                  class="w-full h-8 px-2.5 rounded-[4px] bg-main border border-ui focus:border-[var(--accent)] text-xs text-main"
+                  placeholder="Escribe el nombre de una carta (ej. Sol Ring, Rhystic Study) y pulsa Enter o haz clic..."
+                  class="w-full h-9 px-3 rounded-[4px] bg-surf border border-ui focus:border-[var(--accent)] text-xs text-main"
                 />
                 <div id="deck-card-search-results" role="listbox" class="live-search-dropdown hidden"></div>
               </div>
-              <button onclick="openScryfallModal('deck')" class="h-8 px-2.5 rounded-[4px] bg-alt border border-ui hover:border-[var(--accent)] mono-num text-[11px] font-semibold text-main shrink-0 cursor-pointer">
-                + Scryfall
+              <button onclick="openScryfallModal('deck')" class="h-9 px-3 rounded-[4px] bg-surf border border-ui hover:border-[var(--accent)] mono-num text-[11px] font-semibold text-main shrink-0 cursor-pointer">
+                + Buscar en Scryfall
               </button>
             </div>
           </div>
@@ -378,7 +427,15 @@
               <div class="flex items-center gap-1 bg-main p-0.5 rounded-[4px] border border-ui">
                 <button onclick="setDeckViewMode('list')" data-dview="list" class="dview-btn px-2.5 py-1 rounded-[3px] mono-num text-[11px] font-medium cursor-pointer">Lista</button>
                 <button onclick="setDeckViewMode('spoiler')" data-dview="spoiler" class="dview-btn px-2.5 py-1 rounded-[3px] mono-num text-[11px] font-medium cursor-pointer">Visual 63:88</button>
+                <button onclick="setDeckViewMode('tokens')" data-dview="tokens" class="dview-btn px-2.5 py-1 rounded-[3px] mono-num text-[11px] font-medium cursor-pointer">Tokens</button>
               </div>
+              <select id="deck-group-by-select" aria-label="Agrupar cartas del mazo por" onchange="setDeckGroupBy(this.value)" class="h-7 px-2 rounded-[4px] bg-main border border-ui mono-num text-[11px] text-main">
+                <option value="category">Agrupar: Categorías</option>
+                <option value="type">Agrupar: Tipo</option>
+                <option value="cmc">Agrupar: CMC</option>
+                <option value="color">Agrupar: Color</option>
+                <option value="price">Agrupar: Precio</option>
+              </select>
               <button onclick="exportActiveDeckList()" class="px-2.5 py-1.5 rounded-[4px] bg-main border border-ui hover:border-[var(--accent)] mono-num text-[11px] font-medium text-main cursor-pointer">
                 Exportar
               </button>
@@ -387,6 +444,9 @@
               </button>
               <button id="hand-sim-toggle-btn" onclick="toggleHandSimulator()" aria-expanded="false" aria-controls="hand-sim-panel" class="px-3 py-1.5 rounded-[4px] bg-alt border border-ui hover:border-[var(--accent)] text-xs font-medium text-main cursor-pointer">
                 Simular mano (7)
+              </button>
+              <button id="deck-add-missing-inv-btn" type="button" onclick="addMissingDeckCardsToInventory()" class="px-3 py-1.5 rounded-[4px] bg-alt border border-ui hover:border-[var(--accent)] text-xs font-medium text-main cursor-pointer">
+                + Faltantes a colección
               </button>
               <button id="deck-missing-btn" onclick="addMissingDeckCardsToCart()" class="px-3 py-1.5 rounded-[4px] btn-acc text-xs font-medium cursor-pointer">
                 + Comprar solo faltantes
@@ -496,6 +556,41 @@
               <div id="deck-preview-prob" class="mono-num text-[10px] text-acc pt-0.5">Mano inicial (7): — · Turno 4 (10): —</div>
               <p id="deck-preview-text" class="oracle-text text-[11px] text-main leading-relaxed pt-1 border-t border-ui"></p>
             </div>
+            <div class="space-y-1.5 pt-1.5 border-t border-ui">
+              <div class="flex items-center gap-1.5 min-w-0">
+                <label for="deck-insp-category-select" class="mono-num text-[10px] uppercase font-bold text-mut shrink-0">Categoría:</label>
+                <select id="deck-insp-category-select" onchange="handleDeckInspectorCategoryChange(this.value)" disabled class="flex-1 min-w-0 w-full h-7 px-1.5 rounded-[4px] bg-main border border-ui mono-num text-[10px] text-main truncate disabled:opacity-45">
+                  <option value="Commander">★ Commander</option>
+                  <option value="Ramp">Ramp</option>
+                  <option value="Removal">Removal</option>
+                  <option value="Draw">Draw</option>
+                  <option value="Tokens">Tokens</option>
+                  <option value="Counters">Counters</option>
+                  <option value="Protection">Protection</option>
+                  <option value="Finisher">Finisher</option>
+                  <option value="Drain">Drain</option>
+                  <option value="Lifegain">Lifegain</option>
+                  <option value="Recursion">Recursion</option>
+                  <option value="Criaturas">Criaturas</option>
+                  <option value="Instantáneos / Conjuros">Instantáneos / Conjuros</option>
+                  <option value="Artefactos / Encantamientos">Artefactos / Encantamientos</option>
+                  <option value="Tierras">Tierras</option>
+                  <option value="__custom__">+ Personalizada...</option>
+                </select>
+              </div>
+              <div id="deck-insp-custom-cat-wrap" class="hidden flex items-center gap-1">
+                <input id="deck-insp-custom-cat-input" type="text" maxlength="40" placeholder="Nombre de categoría..." class="flex-1 h-7 px-2 rounded-[4px] bg-main border border-[var(--accent)] mono-num text-[10px] text-main" />
+                <button type="button" data-action="save-deck-custom-cat" class="h-7 px-2 rounded-[4px] btn-acc mono-num text-[10px] font-semibold cursor-pointer">OK</button>
+              </div>
+              <div class="grid grid-cols-2 gap-1.5">
+                <button id="deck-insp-print-btn" type="button" data-action="open-deck-print-modal" data-deck-card-id="" data-card-name="" disabled class="py-1.5 px-2 rounded-[4px] bg-alt border border-ui hover:border-[var(--accent)] mono-num text-[10px] font-semibold text-main cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed">
+                  Cambiar edición
+                </button>
+                <button id="deck-insp-inv-btn" type="button" data-action="add-inv-quick" data-card-id="" data-cond="NM" disabled class="py-1.5 px-2 rounded-[4px] bg-main border border-ui hover:border-[var(--accent)] mono-num text-[10px] font-semibold text-acc cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed">
+                  + Mi Colección
+                </button>
+              </div>
+            </div>
             <div class="grid grid-cols-4 gap-1 pt-1 border-t border-ui">
               <button id="deck-insp-dec-btn" type="button" data-action="deck-qty" data-card-id="" data-delta="-1" disabled class="py-1 rounded-[4px] bg-main border border-ui hover:border-[var(--accent)] mono-num text-[11px] font-semibold text-main cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed">−1</button>
               <button id="deck-insp-inc-btn" type="button" data-action="deck-qty" data-card-id="" data-delta="1" disabled class="py-1 rounded-[4px] bg-main border border-ui hover:border-[var(--accent)] mono-num text-[11px] font-semibold text-main cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed">+1</button>
@@ -503,6 +598,7 @@
               <button id="deck-insp-detail-btn" type="button" data-action="open-card-page" data-card-id="" disabled class="py-1 rounded-[4px] bg-alt border border-ui hover:border-[var(--accent)] mono-num text-[10px] font-medium text-main cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed">Ficha</button>
             </div>
           </aside>
+        </div>
         </div>
       </section>
 
@@ -788,6 +884,180 @@
       </section>
 
       <!-- ==================================================================
+           MÓDULO 5 — AMIGOS, RANKING DE COLECCIONES Y CHAT
+           ================================================================== -->
+      <section id="view-amigos" class="module-section hidden space-y-4">
+        <!-- Vista Principal de Amigos y Ranking -->
+        <div id="social-main-view" class="space-y-4">
+          <div class="bg-surf border border-ui rounded-[6px] p-4 space-y-3">
+            <div class="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h1 class="text-base font-bold text-main">Amigos y Ranking de Colecciones</h1>
+                <p class="mono-num text-[11px] text-mut">Añade amigos, compara el valor de vuestras colecciones, chatea y explora sus cartas.</p>
+              </div>
+              <div class="flex items-center gap-1 bg-main p-0.5 rounded-[4px] border border-ui" role="tablist">
+                <button type="button" data-action="set-social-tab" data-stab="ranking" aria-pressed="true" class="social-tab-btn is-active px-3 py-1 rounded-[3px] mono-num text-[11px] cursor-pointer">🏆 Ranking</button>
+                <button type="button" data-action="set-social-tab" data-stab="friends" aria-pressed="false" class="social-tab-btn px-3 py-1 rounded-[3px] mono-num text-[11px] cursor-pointer">💬 Amigos y Chat</button>
+              </div>
+            </div>
+
+            <!-- Buscador / Enviar solicitud de amistad -->
+            <div class="pt-3 border-t border-ui space-y-2">
+              <form id="social-add-form" onsubmit="event.preventDefault(); submitFriendRequestFromInput();" class="flex flex-col sm:flex-row gap-2">
+                <input
+                  id="social-user-search-input"
+                  type="text"
+                  autocomplete="off"
+                  oninput="handleSocialUserSearch(this.value)"
+                  placeholder="Buscar usuario por @handle o correo (ej. @sofia_pauper, @marcos_modern)..."
+                  class="flex-1 h-9 px-3 rounded-[4px] bg-main border border-ui focus:border-[var(--accent)] text-xs text-main"
+                />
+                <button type="submit" class="h-9 px-4 rounded-[4px] btn-acc mono-num text-xs font-semibold shrink-0 cursor-pointer">
+                  + Enviar solicitud
+                </button>
+              </form>
+              <div id="social-search-results" class="hidden space-y-1.5"></div>
+            </div>
+          </div>
+
+          <!-- Solicitudes de amistad pendientes -->
+          <div id="social-requests-panel" class="hidden bg-surf border border-[var(--accent)] rounded-[6px] p-4 space-y-2.5">
+            <div class="flex items-center justify-between border-b border-ui pb-2">
+              <span class="mono-num text-xs font-bold uppercase text-acc">Solicitudes de amistad</span>
+              <span id="social-requests-count" class="mono-num text-[11px] text-mut">0</span>
+            </div>
+            <div id="social-requests-list" class="space-y-2"></div>
+          </div>
+
+          <!-- Panel 1: Ranking de Colecciones -->
+          <div id="social-ranking-panel" class="bg-surf border border-ui rounded-[6px] overflow-hidden">
+            <div class="px-4 py-2.5 bg-alt border-b border-ui flex items-center justify-between gap-2">
+              <span class="mono-num text-xs font-bold uppercase text-main">🏆 Ranking de Colecciones (Tú y tus Amigos)</span>
+              <span class="mono-num text-[10px] text-mut">Ordenado por valor total en EUR · Haz clic en cualquier jugador para ver sus cartas</span>
+            </div>
+            <div id="social-ranking-list" class="divide-y divide-[var(--border)]"></div>
+          </div>
+
+          <!-- Panel 2: Amigos y Chat Directo -->
+          <div id="social-friends-chat-panel" class="hidden social-chat-layout">
+            <div class="bg-surf border border-ui rounded-[6px] overflow-hidden flex flex-col">
+              <div class="px-3.5 py-2.5 bg-alt border-b border-ui flex items-center justify-between">
+                <span class="mono-num text-xs font-bold uppercase text-main">Tus Amigos</span>
+                <span id="social-friends-count" class="mono-num text-[11px] text-mut">0</span>
+              </div>
+              <div id="social-friends-list" class="divide-y divide-[var(--border)] flex-1"></div>
+            </div>
+
+            <div class="bg-surf border border-ui rounded-[6px] overflow-hidden flex flex-col min-h-[420px]">
+              <div id="social-chat-header" class="px-4 py-2.5 bg-alt border-b border-ui flex items-center justify-between gap-2">
+                <span class="mono-num text-xs font-bold text-main">Selecciona un amigo para chatear</span>
+              </div>
+              <div id="social-chat-messages" class="p-4 flex-1 overflow-y-auto max-h-[380px] space-y-2 bg-main">
+                <div class="py-12 text-center text-xs text-mut">Elige un amigo de la lista para ver la conversación o enviar un mensaje.</div>
+              </div>
+              <form id="social-chat-form" onsubmit="event.preventDefault(); sendSocialChatMessage();" class="p-3 bg-surf border-t border-ui flex items-center gap-2">
+                <input
+                  id="social-chat-input"
+                  type="text"
+                  maxlength="1000"
+                  disabled
+                  placeholder="Escribe un mensaje..."
+                  class="flex-1 h-9 px-3 rounded-[4px] bg-main border border-ui focus:border-[var(--accent)] text-xs text-main disabled:opacity-45"
+                />
+                <button id="social-chat-send-btn" type="submit" disabled class="h-9 px-4 rounded-[4px] btn-acc mono-num text-xs font-semibold cursor-pointer disabled:opacity-45">
+                  Enviar
+                </button>
+              </form>
+            </div>
+          </div>
+        </div>
+
+        <!-- Vista de Colección de un Amigo -->
+        <div id="friend-collection-view" class="hidden space-y-4">
+          <div class="bg-surf border border-ui rounded-[6px] p-4 space-y-3">
+            <div class="flex flex-wrap items-center justify-between gap-3">
+              <div class="flex flex-wrap items-center gap-2.5">
+                <button type="button" data-action="close-friend-collection" class="h-8 px-2.5 rounded-[4px] bg-main border border-ui hover:border-[var(--accent)] mono-num text-xs font-semibold text-main cursor-pointer">
+                  ← Volver a Amigos
+                </button>
+                <div>
+                  <h2 id="fcol-user-handle" class="text-base font-bold text-main">@amigo</h2>
+                  <div id="fcol-user-stats" class="mono-num text-[11px] text-mut">€0,00 · 0 copias · 0 mazos</div>
+                </div>
+              </div>
+              <div class="flex items-center gap-2">
+                <button id="fcol-chat-btn" type="button" data-action="open-friend-chat" data-friend-id="" class="h-8 px-3 rounded-[4px] bg-alt border border-ui hover:border-[var(--accent)] mono-num text-xs font-semibold text-main cursor-pointer">
+                  💬 Hablar
+                </button>
+                <div class="flex items-center gap-1 bg-main p-0.5 rounded-[4px] border border-ui">
+                  <button type="button" data-action="set-fcol-view" data-fview="grid" aria-pressed="true" class="fcol-view-btn is-active px-2.5 py-1 rounded-[3px] mono-num text-[10px] cursor-pointer">Cuadrícula 63:88</button>
+                  <button type="button" data-action="set-fcol-view" data-fview="table" aria-pressed="false" class="fcol-view-btn px-2.5 py-1 rounded-[3px] mono-num text-[10px] cursor-pointer">Tabla</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- Filtros completos de la colección del amigo -->
+            <div class="pt-3 border-t border-ui grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-2">
+              <input id="fcol-search-input" type="text" oninput="renderFriendCollectionItems()" placeholder="Buscar carta, tipo o edición..." class="lg:col-span-2 h-8 px-2.5 rounded-[4px] bg-main border border-ui focus:border-[var(--accent)] text-xs text-main" />
+              <select id="fcol-price-filter" onchange="renderFriendCollectionItems()" aria-label="Filtrar por precio" class="h-8 px-2 rounded-[4px] bg-main border border-ui mono-num text-[11px] text-main">
+                <option value="ALL">Precio: Todos</option>
+                <option value="20PLUS">Precio: ≥ €20</option>
+                <option value="5TO20">Precio: €5 – €20</option>
+                <option value="1TO5">Precio: €1 – €5</option>
+                <option value="UNDER1">Precio: &lt; €1</option>
+              </select>
+              <select id="fcol-deck-filter" onchange="renderFriendCollectionItems()" aria-label="Filtrar por uso en mazos" class="h-8 px-2 rounded-[4px] bg-main border border-ui mono-num text-[11px] text-main">
+                <option value="ALL">Uso: Todas</option>
+                <option value="IN_DECKS">En uso en mazos</option>
+                <option value="FREE">Libres (sin mazo)</option>
+              </select>
+              <select id="fcol-rarity-filter" onchange="renderFriendCollectionItems()" aria-label="Filtrar por rareza" class="h-8 px-2 rounded-[4px] bg-main border border-ui mono-num text-[11px] text-main">
+                <option value="ALL">Rareza: Todas</option>
+                <option value="Mítica">Mítica</option>
+                <option value="Rara">Rara</option>
+                <option value="Infrecuente">Infrecuente</option>
+                <option value="Común">Común</option>
+              </select>
+              <select id="fcol-sort-select" onchange="renderFriendCollectionItems()" aria-label="Ordenar colección del amigo" class="h-8 px-2 rounded-[4px] bg-main border border-ui mono-num text-[11px] text-main">
+                <option value="total:desc">Orden: Valor total ↓</option>
+                <option value="price:desc">Orden: Precio unit. ↓</option>
+                <option value="price:asc">Orden: Precio unit. ↑</option>
+                <option value="qty:desc">Orden: Cantidad ↓</option>
+                <option value="decks:desc">Orden: Uso en mazos ↓</option>
+                <option value="name:asc">Orden: Nombre A–Z</option>
+              </select>
+            </div>
+            <div class="flex items-center justify-between mono-num text-[11px] text-mut">
+              <span id="fcol-count-label">0 cartas</span>
+              <button type="button" data-action="reset-fcol-filters" class="text-acc hover:underline cursor-pointer">Limpiar filtros</button>
+            </div>
+          </div>
+
+          <div id="fcol-grid-wrap" class="bg-surf border border-ui rounded-[6px] p-3.5">
+            <div id="fcol-grid-body" class="market-cards-grid"></div>
+          </div>
+          <div id="fcol-table-wrap" class="hidden bg-surf border border-ui rounded-[6px] overflow-hidden">
+            <div class="table-scroll-wrap">
+              <table class="data-table text-left">
+                <thead>
+                  <tr class="border-b border-ui bg-alt mono-num text-[11px] uppercase text-mut">
+                    <th class="py-2 px-3.5 font-semibold">Carta</th>
+                    <th class="py-2 px-3 font-semibold">Edición</th>
+                    <th class="py-2 px-3 font-semibold">Estado</th>
+                    <th class="py-2 px-3 font-semibold text-right">Cant.</th>
+                    <th class="py-2 px-3 font-semibold text-right">Precio unit.</th>
+                    <th class="py-2 px-3 font-semibold text-right">Total</th>
+                    <th class="py-2 px-3.5 font-semibold">Uso en mazos</th>
+                  </tr>
+                </thead>
+                <tbody id="fcol-table-body" class="divide-y divide-[var(--border)]"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================================================================
            VISTA DEDICADA DE DETALLE DE CARTA (DESDE MERCADO / TICKER)
            ================================================================== -->
       <section id="view-carta" class="module-section hidden space-y-4">
@@ -816,7 +1086,7 @@
   <!-- ========================================================================
        MODAL DE FICHA DETALLADA DE CARTA
        ======================================================================== -->
-  <div id="card-detail-modal" role="dialog" aria-modal="true" aria-labelledby="detail-modal-title" onclick="if (event.target === this) closeCardDetailModal()" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/50 p-3">
+  <div id="card-detail-modal" role="dialog" aria-modal="true" aria-labelledby="detail-modal-title" onmousedown="this.dataset.bd = (event.target === this ? '1' : '0')" onclick="if (event.target === this && this.dataset.bd === '1') closeCardDetailModal()" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/50 p-3">
     <div class="bg-surf border border-ui rounded-[6px] w-full max-w-2xl max-h-[90vh] overflow-y-auto">
       <div class="px-4 py-3 border-b border-ui bg-alt flex items-center justify-between">
         <span id="detail-modal-title" class="mono-num text-xs font-bold uppercase text-main">Ficha de Carta</span>
@@ -829,7 +1099,7 @@
   <!-- ========================================================================
        MODAL BUSCADOR EN VIVO SCRYFALL (IMPORTACIÓN DIRECTA A H2)
        ======================================================================== -->
-  <div id="scryfall-modal" role="dialog" aria-modal="true" aria-labelledby="scryfall-modal-title" onclick="if (event.target === this) closeScryfallModal()" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/50 p-3">
+  <div id="scryfall-modal" role="dialog" aria-modal="true" aria-labelledby="scryfall-modal-title" onmousedown="this.dataset.bd = (event.target === this ? '1' : '0')" onclick="if (event.target === this && this.dataset.bd === '1') closeScryfallModal()" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/50 p-3">
     <div class="bg-surf border border-ui rounded-[6px] w-full max-w-4xl max-h-[90vh] flex flex-col overflow-hidden">
       <div class="px-4 py-3 border-b border-ui bg-alt flex items-center justify-between gap-2">
         <div>
@@ -863,7 +1133,7 @@
   <!-- ========================================================================
        MODAL DE INICIO DE SESIÓN / CREAR CUENTA
        ======================================================================== -->
-  <div id="auth-modal" role="dialog" aria-modal="true" aria-labelledby="auth-modal-title" onclick="if (event.target === this) closeAuthModal()" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/50 p-3">
+  <div id="auth-modal" role="dialog" aria-modal="true" aria-labelledby="auth-modal-title" onmousedown="this.dataset.bd = (event.target === this ? '1' : '0')" onclick="if (event.target === this && this.dataset.bd === '1') closeAuthModal()" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/50 p-3">
     <div class="bg-surf border border-ui rounded-[6px] w-full max-w-sm overflow-hidden">
       <div class="px-4 py-3 border-b border-ui bg-alt flex items-center justify-between">
         <span class="mono-num text-xs font-bold uppercase text-main" id="auth-modal-title">Cuenta · CANJE · MTG</span>
@@ -932,9 +1202,75 @@
   </div>
 
   <!-- ========================================================================
+       MODAL PARA CAMBIAR EDICIÓN DE CARTA EN MAZO
+       ======================================================================== -->
+  <div id="deck-print-modal" role="dialog" aria-modal="true" aria-labelledby="deck-print-modal-title" onmousedown="this.dataset.bd = (event.target === this ? '1' : '0')" onclick="if (event.target === this && this.dataset.bd === '1') closeDeckPrintModal()" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/50 p-3">
+    <div class="bg-surf border border-ui rounded-[6px] w-full max-w-3xl max-h-[85vh] flex flex-col overflow-hidden">
+      <div class="px-4 py-3 border-b border-ui bg-alt flex items-center justify-between gap-2">
+        <div>
+          <span id="deck-print-modal-title" class="mono-num text-xs font-bold uppercase text-main">Cambiar edición en el mazo</span>
+          <span id="deck-print-modal-subtitle" class="mono-num text-[11px] text-mut ml-2"></span>
+        </div>
+        <button type="button" onclick="closeDeckPrintModal()" class="px-2 py-0.5 rounded-[4px] bg-surf border border-ui mono-num text-[11px] text-mut hover:text-main cursor-pointer">Cerrar</button>
+      </div>
+      <div id="deck-print-modal-body" class="p-4 overflow-y-auto flex-1"></div>
+    </div>
+  </div>
+
+  <!-- ========================================================================
+       MODAL PARA EDITAR MAZO (NOMBRE, FORMATO Y PORTADA)
+       ======================================================================== -->
+  <div id="edit-deck-modal" role="dialog" aria-modal="true" aria-labelledby="edit-deck-modal-title" onmousedown="this.dataset.bd = (event.target === this ? '1' : '0')" onclick="if (event.target === this && this.dataset.bd === '1') closeEditDeckModal()" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/50 p-3">
+    <div class="bg-surf border border-ui rounded-[6px] w-full max-w-xl max-h-[88vh] flex flex-col overflow-hidden">
+      <div class="px-4 py-3 border-b border-ui bg-alt flex items-center justify-between gap-2">
+        <span id="edit-deck-modal-title" class="mono-num text-xs font-bold uppercase text-main">Editar mazo</span>
+        <button type="button" onclick="closeEditDeckModal()" class="px-2 py-0.5 rounded-[4px] bg-surf border border-ui mono-num text-[11px] text-mut hover:text-main cursor-pointer">Cerrar</button>
+      </div>
+      <form id="edit-deck-form" onsubmit="event.preventDefault(); submitEditDeck();" class="p-4 space-y-3 overflow-y-auto flex-1">
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+          <div class="sm:col-span-2 space-y-1">
+            <label for="edit-deck-name-input" class="mono-num text-[10px] font-bold uppercase text-mut block">Nombre del mazo</label>
+            <input id="edit-deck-name-input" type="text" required maxlength="80" class="w-full h-8 px-2.5 rounded-[4px] bg-main border border-ui focus:border-[var(--accent)] text-xs text-main" />
+          </div>
+          <div class="space-y-1">
+            <label for="edit-deck-format-select" class="mono-num text-[10px] font-bold uppercase text-mut block">Formato</label>
+            <select id="edit-deck-format-select" class="w-full h-8 px-2 rounded-[4px] bg-main border border-ui mono-num text-xs text-main">
+              <option value="Commander">Commander</option>
+              <option value="Modern">Modern</option>
+              <option value="Standard">Standard</option>
+              <option value="Pioneer">Pioneer</option>
+              <option value="Legacy">Legacy</option>
+              <option value="Pauper">Pauper</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="space-y-1.5">
+          <div class="flex items-center justify-between gap-2">
+            <label for="edit-deck-cover-input" class="mono-num text-[10px] font-bold uppercase text-mut">URL de imagen de portada (opcional)</label>
+            <button type="button" data-action="clear-edit-deck-cover" class="mono-num text-[10px] text-acc hover:underline cursor-pointer">Usar automática (Comandante / carta)</button>
+          </div>
+          <input id="edit-deck-cover-input" type="url" placeholder="https://... (deja vacío para usar automáticamente el Comandante)" oninput="updateEditDeckCoverPreview(this.value)" class="w-full h-8 px-2.5 rounded-[4px] bg-main border border-ui focus:border-[var(--accent)] mono-num text-xs text-main" />
+          <div id="edit-deck-cover-preview" class="deck-box-cover rounded-[5px] border border-ui"></div>
+        </div>
+
+        <div class="space-y-1.5">
+          <span class="mono-num text-[10px] font-bold uppercase text-mut block">O elige el arte de una carta de este mazo:</span>
+          <div id="edit-deck-cover-picker" class="grid grid-cols-4 sm:grid-cols-6 gap-1.5 max-h-48 overflow-y-auto p-1.5 rounded-[5px] bg-main border border-ui"></div>
+        </div>
+
+        <div class="pt-2 border-t border-ui flex items-center justify-end gap-2">
+          <button type="button" onclick="closeEditDeckModal()" class="px-3 py-1.5 rounded-[4px] bg-main border border-ui mono-num text-xs text-mut hover:text-main cursor-pointer">Cancelar</button>
+          <button type="submit" class="px-4 py-1.5 rounded-[4px] btn-acc mono-num text-xs font-semibold cursor-pointer">Guardar cambios</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ========================================================================
        MODAL PARA CREAR NUEVO MAZO
        ======================================================================== -->
-  <div id="new-deck-modal" role="dialog" aria-modal="true" aria-labelledby="new-deck-modal-title" onclick="if (event.target === this) closeNewDeckModal()" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/50 p-3">
+  <div id="new-deck-modal" role="dialog" aria-modal="true" aria-labelledby="new-deck-modal-title" onmousedown="this.dataset.bd = (event.target === this ? '1' : '0')" onclick="if (event.target === this && this.dataset.bd === '1') closeNewDeckModal()" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/50 p-3">
     <div class="bg-surf border border-ui rounded-[6px] w-full max-w-sm overflow-hidden">
       <div class="px-4 py-3 border-b border-ui bg-alt flex items-center justify-between">
         <span id="new-deck-modal-title" class="mono-num text-xs font-bold uppercase text-main">Crear nuevo mazo</span>
@@ -967,7 +1303,7 @@
   <!-- ========================================================================
        MODAL PARA IMPORTAR LISTA DE MAZO (MTGO / ARENA)
        ======================================================================== -->
-  <div id="import-deck-modal" role="dialog" aria-modal="true" aria-labelledby="import-deck-modal-title" onclick="if (event.target === this) closeImportDeckModal()" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/50 p-3">
+  <div id="import-deck-modal" role="dialog" aria-modal="true" aria-labelledby="import-deck-modal-title" onmousedown="this.dataset.bd = (event.target === this ? '1' : '0')" onclick="if (event.target === this && this.dataset.bd === '1') closeImportDeckModal()" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/50 p-3">
     <div class="bg-surf border border-ui rounded-[6px] w-full max-w-md overflow-hidden">
       <div class="px-4 py-3 border-b border-ui bg-alt flex items-center justify-between">
         <span id="import-deck-modal-title" class="mono-num text-xs font-bold uppercase text-main">Importar lista (MTGO / Arena)</span>

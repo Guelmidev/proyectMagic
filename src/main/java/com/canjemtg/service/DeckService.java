@@ -1,6 +1,7 @@
 package com.canjemtg.service;
 
 import com.canjemtg.dto.CardDtos.CardDto;
+import com.canjemtg.dto.DeckDtos.DeckCardCategoryRequest;
 import com.canjemtg.dto.DeckDtos.DeckCardChangeRequest;
 import com.canjemtg.dto.DeckDtos.DeckCardDto;
 import com.canjemtg.dto.DeckDtos.DeckCreateRequest;
@@ -8,6 +9,7 @@ import com.canjemtg.dto.DeckDtos.DeckDto;
 import com.canjemtg.dto.DeckDtos.DeckGroupDto;
 import com.canjemtg.dto.DeckDtos.DeckImportRequest;
 import com.canjemtg.dto.DeckDtos.DeckImportResultDto;
+import com.canjemtg.dto.DeckDtos.DeckTokenDto;
 import com.canjemtg.dto.DeckDtos.DeckUpdateRequest;
 import com.canjemtg.entity.AppUser;
 import com.canjemtg.entity.Card;
@@ -65,13 +67,70 @@ public class DeckService {
     );
 
     private static final Pattern DECK_LINE_PATTERN =
-            Pattern.compile("^(\\d+)x?\\s+([^\\[(\\r\\n]+?)(?:\\s*[\\[\\(]([A-Za-z0-9]+)[\\]\\)])?$");
+            Pattern.compile("^(\\d+)\\s*[xX]?\\s+(.+)$");
+    private static final Pattern SET_AND_COLLECTOR_PATTERN =
+            Pattern.compile("^(.*?)\\s+\\(([A-Za-z0-9]{2,6})\\)(?:\\s+[A-Za-z0-9\\-★]+)?\\s*$");
+    private static final Pattern ARCHIDEKT_CAT_PATTERN =
+            Pattern.compile("\\[([^\\]]+)\\]");
 
     private final DeckRepository deckRepository;
     private final CardRepository cardRepository;
     private final InventoryItemRepository inventoryItemRepository;
     private final AuthService authService;
     private final ScryfallService scryfallService;
+
+    @Transactional(readOnly = true)
+    public List<DeckTokenDto> getDeckTokens(Long deckId, String token) {
+        AppUser user = authService.resolveUser(token);
+        Deck deck = deckRepository.findByIdAndOwner(deckId, user)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Mazo no encontrado"));
+        List<Card> uniqueCards = deck.getCards().stream()
+                .map(DeckCard::getCard)
+                .filter(c -> c != null)
+                .toList();
+        return scryfallService.fetchTokensForCards(uniqueCards);
+    }
+
+    @Transactional
+    public DeckDto addMissingToInventory(Long deckId, String token) {
+        AppUser user = authService.resolveUser(token);
+        Deck deck = deckRepository.findByIdAndOwner(deckId, user)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Mazo no encontrado"));
+
+        Map<Long, Integer> ownedByCardId = computeOwnedMap(user);
+        List<InventoryItem> existingItems = inventoryItemRepository.findByOwnerOrderByIdAsc(user);
+        Map<Long, InventoryItem> nmItemByCardId = new HashMap<>();
+        for (InventoryItem item : existingItems) {
+            if (item.getCard() != null && "NM".equalsIgnoreCase(item.getConditionGrade())) {
+                nmItemByCardId.putIfAbsent(item.getCard().getId(), item);
+            }
+        }
+
+        for (DeckCard dc : deck.getCards()) {
+            Card card = dc.getCard();
+            if (card == null || dc.getQuantity() == null || dc.getQuantity() <= 0) {
+                continue;
+            }
+            int owned = ownedByCardId.getOrDefault(card.getId(), 0);
+            int missing = Math.max(0, dc.getQuantity() - owned);
+            if (missing <= 0) {
+                continue;
+            }
+            InventoryItem existingNm = nmItemByCardId.get(card.getId());
+            if (existingNm != null) {
+                existingNm.setQuantity((existingNm.getQuantity() != null ? existingNm.getQuantity() : 0) + missing);
+                inventoryItemRepository.save(existingNm);
+            } else {
+                BigDecimal unitPrice = card.getPriceEur() != null ? card.getPriceEur() : BigDecimal.ZERO;
+                InventoryItem created = new InventoryItem(user, card, missing, "NM", unitPrice);
+                InventoryItem saved = inventoryItemRepository.save(created);
+                nmItemByCardId.put(card.getId(), saved);
+            }
+            ownedByCardId.put(card.getId(), owned + missing);
+        }
+
+        return toDeckDto(deck, ownedByCardId);
+    }
 
     @Transactional(readOnly = true)
     public List<DeckDto> listDecks(String token) {
@@ -100,6 +159,16 @@ public class DeckService {
         String format = normalizeFormat(req.format());
         deck.setName(req.name().trim());
         deck.setFormat(format);
+        if (req.coverImageUrl() != null) {
+            String trimmedCover = req.coverImageUrl().trim();
+            if (trimmedCover.isEmpty()) {
+                deck.setCoverImageUrl(null);
+            } else if (trimmedCover.startsWith("https://") || trimmedCover.startsWith("http://")) {
+                deck.setCoverImageUrl(trimmedCover.length() <= 500 ? trimmedCover : trimmedCover.substring(0, 500));
+            } else {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "URL de portada inválida (usa https://)");
+            }
+        }
         Deck saved = deckRepository.save(deck);
         return toDeckDto(saved, computeOwnedMap(user));
     }
@@ -155,8 +224,59 @@ public class DeckService {
             if (existing != null) {
                 existing.setQuantity(newQty);
             } else {
-                String category = categorizeCard(card.getTypeLine());
+                String category = categorizeCardSmart(card);
                 deck.addCard(new DeckCard(deck, card, category, newQty));
+            }
+        }
+
+        Deck saved = deckRepository.save(deck);
+        return toDeckDto(saved, computeOwnedMap(user));
+    }
+
+    @Transactional
+    public DeckDto updateCardCategory(Long deckId, Long deckCardId, DeckCardCategoryRequest req, String token) {
+        AppUser user = authService.resolveUser(token);
+        Deck deck = deckRepository.findByIdAndOwner(deckId, user)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Mazo no encontrado"));
+        DeckCard target = deck.getCards().stream()
+                .filter(dc -> dc.getId().equals(deckCardId))
+                .findFirst()
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Carta no encontrada en el mazo"));
+
+        String normalized = normalizeCategoryName(req.category());
+        target.setCategory(normalized);
+        Deck saved = deckRepository.save(deck);
+        return toDeckDto(saved, computeOwnedMap(user));
+    }
+
+    @Transactional
+    public DeckDto swapCardPrint(Long deckId, Long deckCardId, CardDto chosenPrint, String token) {
+        if (chosenPrint == null || chosenPrint.name() == null || chosenPrint.name().isBlank()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Edición de carta inválida");
+        }
+        AppUser user = authService.resolveUser(token);
+        Deck deck = deckRepository.findByIdAndOwner(deckId, user)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Mazo no encontrado"));
+        DeckCard target = deck.getCards().stream()
+                .filter(dc -> dc.getId().equals(deckCardId))
+                .findFirst()
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Carta no encontrada en el mazo"));
+
+        CardDto importedDto = scryfallService.importCard(chosenPrint);
+        Card newCard = cardRepository.findById(importedDto.id())
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "No se pudo importar la edición"));
+
+        if (!target.getCard().getId().equals(newCard.getId())) {
+            DeckCard duplicate = deck.getCards().stream()
+                    .filter(dc -> !dc.getId().equals(target.getId()) && dc.getCard().getId().equals(newCard.getId()))
+                    .findFirst()
+                    .orElse(null);
+            if (duplicate != null) {
+                int maxCopies = maxCopiesForFormat(deck.getFormat(), newCard);
+                duplicate.setQuantity(Math.min(maxCopies, duplicate.getQuantity() + target.getQuantity()));
+                deck.getCards().remove(target);
+            } else {
+                target.setCard(newCard);
             }
         }
 
@@ -202,10 +322,31 @@ public class DeckService {
                 continue;
             }
 
-            String cardName = matcher.group(2).trim();
-            String optSet = matcher.group(3) != null
-                    ? matcher.group(3).trim().toUpperCase(Locale.ROOT)
-                    : null;
+            String rawRest = matcher.group(2);
+            String importedCategory = extractArchidektCategory(rawRest);
+            String remainder = stripDeckLineDecorations(rawRest);
+            if (remainder.isBlank()) {
+                continue;
+            }
+
+            String cardName = remainder;
+            String optSet = null;
+
+            Matcher setMatcher = SET_AND_COLLECTOR_PATTERN.matcher(remainder);
+            if (setMatcher.matches()) {
+                cardName = setMatcher.group(1).trim();
+                optSet = setMatcher.group(2).trim().toUpperCase(Locale.ROOT);
+            } else {
+                Matcher bracketSet = Pattern.compile("^(.*?)\\s+\\[([A-Za-z0-9]{2,6})\\]\\s*$").matcher(remainder);
+                if (bracketSet.matches()) {
+                    cardName = bracketSet.group(1).trim();
+                    optSet = bracketSet.group(2).trim().toUpperCase(Locale.ROOT);
+                }
+            }
+
+            if (cardName.isBlank()) {
+                continue;
+            }
 
             Optional<Card> cardOpt = resolveOrImportCard(cardName, optSet);
             if (cardOpt.isEmpty()) {
@@ -226,8 +367,12 @@ public class DeckService {
 
             if (existing != null) {
                 existing.setQuantity(targetQty);
+                if (importedCategory != null) {
+                    existing.setCategory(importedCategory);
+                }
             } else if (targetQty > 0) {
-                deck.addCard(new DeckCard(deck, card, categorizeCard(card.getTypeLine()), targetQty));
+                String cat = importedCategory != null ? importedCategory : categorizeCardSmart(card);
+                deck.addCard(new DeckCard(deck, card, cat, targetQty));
             }
             importedCount += added;
         }
@@ -236,20 +381,63 @@ public class DeckService {
         return new DeckImportResultDto(toDeckDto(saved, computeOwnedMap(user)), importedCount, notFound);
     }
 
+    private String stripDeckLineDecorations(String raw) {
+        if (raw == null) {
+            return "";
+        }
+        String cleaned = raw.trim();
+        // Remove Archidekt category tags like [Counters], [Land], [Commander{top}], [Sac Outlet]
+        // Only strip bracket blocks that are NOT a bare 2-5 char set code right at the end when no (set) exists
+        if (cleaned.contains("(")) {
+            cleaned = cleaned.replaceAll("\\s*\\[[^\\]]*\\]", "");
+        } else {
+            // Strip multi-word or braced Archidekt tags like [Commander{top}], [Sac Outlet], [Counters]
+            // while preserving classic [SET] codes of 2-5 uppercase/alphanumeric chars if alone
+            cleaned = cleaned.replaceAll("\\s*\\[(?:[^\\]]*\\{[^\\]]*\\}|[^\\]]*\\s+[^\\]]*|[A-Z][a-z]{3,})\\]", "");
+        }
+        // Remove Moxfield tags (#tag) and category markers (^Category^)
+        cleaned = cleaned.replaceAll("\\s+#\\S+", "");
+        cleaned = cleaned.replaceAll("\\s*\\^[^^]*\\^", "");
+        // Remove foil/etched markers (*F*, *E*, *f*, *e*)
+        cleaned = cleaned.replaceAll("\\s*\\*[A-Za-z]+\\*", "");
+        return cleaned.trim();
+    }
+
+    private Optional<Card> findLocalCardByName(String cardName, String optSet) {
+        if (optSet != null && !optSet.isBlank()) {
+            Optional<Card> bySet = cardRepository.findFirstByNameIgnoreCaseAndSetCodeIgnoreCase(cardName, optSet);
+            if (bySet.isPresent()) {
+                return bySet;
+            }
+        }
+        return cardRepository.findFirstByNameIgnoreCase(cardName);
+    }
+
     private Optional<Card> resolveOrImportCard(String cardName, String optSet) {
-        Optional<Card> local = (optSet != null)
-                ? cardRepository.findByNameIgnoreCaseAndSetCodeIgnoreCase(cardName, optSet)
-                        .or(() -> cardRepository.findByNameIgnoreCase(cardName))
-                : cardRepository.findByNameIgnoreCase(cardName);
+        Optional<Card> local = findLocalCardByName(cardName, optSet);
         if (local.isPresent()) {
             return local;
         }
+        if (cardName.contains("//")) {
+            String frontFace = cardName.split("//", 2)[0].trim();
+            if (!frontFace.isEmpty()) {
+                Optional<Card> byFront = findLocalCardByName(frontFace, optSet)
+                        .or(() -> cardRepository.findFirstByNameStartingWithIgnoreCase(frontFace + " //"));
+                if (byFront.isPresent()) {
+                    return byFront;
+                }
+            }
+        }
 
         try {
-            String exactQuery = "!\"" + cardName + "\"" + (optSet != null ? " e:" + optSet : "");
+            String sanitizedName = cardName.replace("\"", "");
+            String exactQuery = "!\"" + sanitizedName + "\"" + (optSet != null ? " e:" + optSet : "");
             List<CardDto> matches = scryfallService.searchLive(exactQuery);
+            if (matches.isEmpty() && optSet != null) {
+                matches = scryfallService.searchLive("!\"" + sanitizedName + "\"");
+            }
             if (matches.isEmpty()) {
-                matches = scryfallService.searchLive(cardName);
+                matches = scryfallService.searchLive(sanitizedName);
             }
             if (!matches.isEmpty()) {
                 CardDto imported = scryfallService.importCard(matches.get(0));
@@ -297,6 +485,89 @@ public class DeckService {
         return lower.contains("basic") && lower.contains("land");
     }
 
+    private String extractArchidektCategory(String rawRest) {
+        if (rawRest == null || !rawRest.contains("[")) {
+            return null;
+        }
+        Matcher m = ARCHIDEKT_CAT_PATTERN.matcher(rawRest);
+        while (m.find()) {
+            String content = m.group(1).trim();
+            if (content.isEmpty()) {
+                continue;
+            }
+            // Skip if it looks like a bare uppercase set code when no (set) is present
+            if (!rawRest.contains("(") && content.matches("^[A-Z0-9]{2,5}$")) {
+                continue;
+            }
+            // Strip Archidekt modifier suffixes like {top}, {noDeck}
+            String clean = content.replaceAll("\\{[^}]*\\}", "").trim();
+            if (!clean.isEmpty()) {
+                return normalizeCategoryName(clean);
+            }
+        }
+        return null;
+    }
+
+    private String normalizeCategoryName(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return CAT_ARTIFACTS_ENCHANTMENTS;
+        }
+        String trimmed = raw.trim();
+        if (trimmed.length() > 40) {
+            trimmed = trimmed.substring(0, 40).trim();
+        }
+        String lower = trimmed.toLowerCase(Locale.ROOT);
+        return switch (lower) {
+            case "commander", "comandante" -> "Commander";
+            case "land", "lands", "tierra", "tierras" -> CAT_LANDS;
+            case "creature", "creatures", "criatura", "criaturas" -> CAT_CREATURES;
+            default -> trimmed;
+        };
+    }
+
+    private String categorizeCardSmart(Card card) {
+        String typeLine = card.getTypeLine() != null ? card.getTypeLine().toLowerCase(Locale.ROOT) : "";
+        String oracle = card.getOracleText() != null ? card.getOracleText().toLowerCase(Locale.ROOT) : "";
+        if (typeLine.contains("land")) {
+            return CAT_LANDS;
+        }
+        if (oracle.contains("search your library for a basic land")
+                || oracle.contains("search your library for up to two basic land")
+                || oracle.contains("search your library for a land")
+                || oracle.contains("add {")
+                || oracle.contains("add one mana")
+                || oracle.contains("add two mana")
+                || oracle.contains("add three mana")) {
+            return "Ramp";
+        }
+        if (oracle.contains("destroy target")
+                || oracle.contains("exile target")
+                || oracle.contains("counter target")
+                || oracle.contains("each opponent sacrifices")
+                || oracle.contains("destroy all")) {
+            return "Removal";
+        }
+        if (oracle.contains("draw a card")
+                || oracle.contains("draw two cards")
+                || oracle.contains("draw three cards")
+                || oracle.contains("draw x cards")) {
+            return "Draw";
+        }
+        if (oracle.contains("creature token")
+                || oracle.contains("treasure token")
+                || oracle.contains("food token")
+                || oracle.contains("create a ")) {
+            return "Tokens";
+        }
+        if (oracle.contains("+1/+1 counter") || oracle.contains("proliferate")) {
+            return "Counters";
+        }
+        if (oracle.contains("hexproof") || oracle.contains("indestructible") || oracle.contains("protection from")) {
+            return "Protection";
+        }
+        return categorizeCard(card.getTypeLine());
+    }
+
     private String categorizeCard(String typeLine) {
         if (typeLine == null) {
             return CAT_ARTIFACTS_ENCHANTMENTS;
@@ -325,9 +596,6 @@ public class DeckService {
 
     private DeckDto toDeckDto(Deck deck, Map<Long, Integer> ownedByCardId) {
         Map<String, List<DeckCardDto>> grouped = new LinkedHashMap<>();
-        for (String cat : STANDARD_CATEGORIES) {
-            grouped.put(cat, new ArrayList<>());
-        }
 
         List<DeckCard> sortedCards = deck.getCards().stream()
                 .sorted(Comparator.comparing((DeckCard dc) -> dc.getCard().getCmc() != null ? dc.getCard().getCmc() : 0.0)
@@ -336,9 +604,9 @@ public class DeckService {
 
         for (DeckCard dc : sortedCards) {
             Card c = dc.getCard();
-            String cat = grouped.containsKey(dc.getCategory())
-                    ? dc.getCategory()
-                    : categorizeCard(c.getTypeLine());
+            String cat = (dc.getCategory() != null && !dc.getCategory().isBlank())
+                    ? dc.getCategory().trim()
+                    : categorizeCardSmart(c);
 
             DeckCardDto dto = new DeckCardDto(
                     dc.getId(),
@@ -354,16 +622,27 @@ public class DeckService {
                     c.getImageSmallUrl(),
                     dc.getQuantity(),
                     ownedByCardId.getOrDefault(c.getId(), 0),
-                    CardMapper.splitCsv(c.getFormats())
+                    CardMapper.splitCsv(c.getFormats()),
+                    cat
             );
-            grouped.get(cat).add(dto);
+            grouped.computeIfAbsent(cat, ignored -> new ArrayList<>()).add(dto);
         }
 
         List<DeckGroupDto> groups = grouped.entrySet().stream()
                 .filter(e -> !e.getValue().isEmpty())
+                .sorted((a, b) -> Integer.compare(categoryOrderWeight(a.getKey()), categoryOrderWeight(b.getKey())) != 0
+                        ? Integer.compare(categoryOrderWeight(a.getKey()), categoryOrderWeight(b.getKey()))
+                        : a.getKey().compareToIgnoreCase(b.getKey()))
                 .map(e -> new DeckGroupDto(e.getKey(), e.getValue()))
                 .toList();
 
-        return new DeckDto(deck.getId(), deck.getName(), deck.getFormat(), groups);
+        return new DeckDto(deck.getId(), deck.getName(), deck.getFormat(), deck.getCoverImageUrl(), groups);
+    }
+
+    private int categoryOrderWeight(String cat) {
+        if (cat == null) return 50;
+        if ("Commander".equalsIgnoreCase(cat)) return 0;
+        if (CAT_LANDS.equalsIgnoreCase(cat)) return 90;
+        return 10;
     }
 }

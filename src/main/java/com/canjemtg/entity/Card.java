@@ -18,7 +18,9 @@ import lombok.Setter;
 @Table(name = "cards", indexes = {
     @Index(name = "idx_card_name", columnList = "name"),
     @Index(name = "idx_card_set", columnList = "setCode"),
-    @Index(name = "idx_card_price", columnList = "priceEur")
+    @Index(name = "idx_card_price", columnList = "priceEur"),
+    @Index(name = "idx_card_edhrec", columnList = "edhrec_rank"),
+    @Index(name = "idx_card_trend", columnList = "trend7d")
 })
 @Getter
 @Setter
@@ -82,4 +84,7 @@ public class Card {
     private String seller = "MadridSingles";
 
     private String tags;
+
+    @Column(name = "edhrec_rank")
+    private Integer edhrecRank;
 }

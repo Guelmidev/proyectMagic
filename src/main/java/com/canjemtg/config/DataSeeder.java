@@ -4,12 +4,16 @@ import com.canjemtg.entity.AppUser;
 import com.canjemtg.entity.Card;
 import com.canjemtg.entity.Deck;
 import com.canjemtg.entity.DeckCard;
+import com.canjemtg.entity.DirectMessage;
+import com.canjemtg.entity.Friendship;
 import com.canjemtg.entity.InventoryItem;
 import com.canjemtg.entity.PortfolioSnapshot;
 import com.canjemtg.entity.WishlistItem;
 import com.canjemtg.repository.AppUserRepository;
 import com.canjemtg.repository.CardRepository;
 import com.canjemtg.repository.DeckRepository;
+import com.canjemtg.repository.DirectMessageRepository;
+import com.canjemtg.repository.FriendshipRepository;
 import com.canjemtg.repository.InventoryItemRepository;
 import com.canjemtg.repository.PortfolioSnapshotRepository;
 import com.canjemtg.repository.WishlistItemRepository;
@@ -42,6 +46,8 @@ public class DataSeeder implements CommandLineRunner {
     private final InventoryItemRepository inventoryItemRepository;
     private final WishlistItemRepository wishlistItemRepository;
     private final PortfolioSnapshotRepository portfolioSnapshotRepository;
+    private final FriendshipRepository friendshipRepository;
+    private final DirectMessageRepository directMessageRepository;
     private final PasswordEncoder passwordEncoder;
 
     @Override
@@ -49,6 +55,7 @@ public class DataSeeder implements CommandLineRunner {
     public void run(String... args) {
         if (appUserRepository.count() > 0 && cardRepository.count() > 0) {
             ensureSylvanTutor();
+            ensureSocialDemoData();
             return;
         }
 
@@ -85,6 +92,88 @@ public class DataSeeder implements CommandLineRunner {
             if (ring != null) {
                 wishlistItemRepository.save(new WishlistItem(demoUser, ring));
             }
+        }
+
+        ensureSocialDemoData();
+    }
+
+    private void ensureSocialDemoData() {
+        AppUser demoUser = appUserRepository.findByHandleIgnoreCase("@usuario_mtg").orElse(null);
+        if (demoUser == null) {
+            return;
+        }
+
+        AppUser iker = ensureUser("@iker_mtg", "iker@canje.gg", 99.4, 64);
+        AppUser lucia = ensureUser("@lucia_edh", "lucia@canje.gg", 99.9, 92);
+        AppUser marcos = ensureUser("@marcos_modern", "marcos@canje.gg", 98.7, 41);
+        AppUser sofia = ensureUser("@sofia_pauper", "sofia@canje.gg", 99.2, 29);
+
+        List<Card> sampleCards = cardRepository.findPopularCards(24);
+        if (sampleCards.size() < 6) {
+            sampleCards = cardRepository.findAll();
+        }
+        if (sampleCards.isEmpty()) {
+            return;
+        }
+
+        seedFriendCollectionAndDeck(iker, "Iker Commander", "Commander", sampleCards, 0, 7);
+        seedFriendCollectionAndDeck(lucia, "Lucía High Power EDH", "Commander", sampleCards, 2, 10);
+        seedFriendCollectionAndDeck(marcos, "Marcos Modern Brew", "Modern", sampleCards, 4, 6);
+        seedFriendCollectionAndDeck(sofia, "Sofía Pauper", "Pauper", sampleCards, 1, 5);
+
+        if (friendshipRepository.findBetween(demoUser, iker).isEmpty()) {
+            friendshipRepository.save(new Friendship(demoUser, iker, "ACCEPTED"));
+        }
+        if (friendshipRepository.findBetween(demoUser, lucia).isEmpty()) {
+            friendshipRepository.save(new Friendship(lucia, demoUser, "ACCEPTED"));
+        }
+        if (friendshipRepository.findBetween(demoUser, marcos).isEmpty()) {
+            friendshipRepository.save(new Friendship(marcos, demoUser, "PENDING"));
+        }
+
+        if (directMessageRepository.findConversation(demoUser, iker).isEmpty()) {
+            directMessageRepository.save(new DirectMessage(iker, demoUser, "¡Buenas! Acabo de subir mi carpeta nueva por si te interesa algún cambio."));
+            directMessageRepository.save(new DirectMessage(demoUser, iker, "¡Genial! Ahora mismo miro tu colección en el ranking."));
+        }
+        if (directMessageRepository.findConversation(demoUser, lucia).isEmpty()) {
+            directMessageRepository.save(new DirectMessage(lucia, demoUser, "Cuando quieras echamos una mesa de Commander con el mazo nuevo."));
+        }
+    }
+
+    private AppUser ensureUser(String handle, String email, double reputation, int shipments) {
+        return appUserRepository.findByHandleIgnoreCase(handle).orElseGet(() -> {
+            AppUser u = new AppUser(handle, email, passwordEncoder.encode("canje123"));
+            u.setReputation(reputation);
+            u.setShipmentsCount(shipments);
+            return appUserRepository.save(u);
+        });
+    }
+
+    private void seedFriendCollectionAndDeck(
+            AppUser owner,
+            String deckName,
+            String format,
+            List<Card> pool,
+            int offset,
+            int count) {
+        if (!inventoryItemRepository.findByOwnerOrderByIdAsc(owner).isEmpty()) {
+            return;
+        }
+        int total = Math.min(count, pool.size());
+        Deck deck = deckRepository.findByOwnerOrderByIdAsc(owner).isEmpty()
+                ? deckRepository.save(new Deck(owner, deckName, format))
+                : null;
+        for (int i = 0; i < total; i++) {
+            Card c = pool.get((offset + i) % pool.size());
+            int qty = (i % 3 == 0) ? 2 : 1;
+            BigDecimal price = c.getPriceEur() != null ? c.getPriceEur() : new BigDecimal("2.50");
+            inventoryItemRepository.save(new InventoryItem(owner, c, qty, i % 4 == 0 ? "EX" : "NM", price));
+            if (deck != null && i < Math.min(4, total)) {
+                deck.addCard(new DeckCard(deck, c, i == 0 && "Commander".equals(format) ? "Commander" : CAT_CREATURES, 1));
+            }
+        }
+        if (deck != null) {
+            deckRepository.save(deck);
         }
     }
 
