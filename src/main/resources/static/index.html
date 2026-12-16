@@ -33,7 +33,10 @@
     </div>
 
     <div class="flex items-center gap-2 shrink-0 ml-auto sm:ml-0">
-      <span class="hidden lg:inline mono-num text-[10px] text-mut" title="Atajos: / buscar · 1-4 módulos · Esc cerrar">Atajos: / · 1-4 · Esc</span>
+      <button id="cmd-palette-trigger-btn" type="button" data-action="open-cmd-palette" title="Paleta de comandos (Ctrl+K / ⌘K)" aria-label="Abrir paleta de comandos" class="px-2 py-0.5 rounded-[4px] bg-main border border-ui hover:border-[var(--accent)] mono-num text-[11px] font-medium text-mut hover:text-main flex items-center gap-1 cursor-pointer">
+        <span>⌘K</span>
+      </button>
+      <span class="hidden lg:inline mono-num text-[10px] text-mut" title="Atajos: ⌘K paleta · / buscar · 1-4 módulos · Esc cerrar">Atajos: ⌘K · / · 1-4 · Esc</span>
       <span class="lg:hidden px-2 py-0.5 rounded-[4px] bg-main border border-ui mono-num text-[11px] font-semibold text-acc" title="Valor de cartera">
         <span class="text-mut font-normal">Cartera</span> <span id="mobile-portfolio-val">€0,00</span>
       </span>
@@ -221,22 +224,36 @@
               <span>Buscar en Scryfall</span>
             </button>
           </div>
+          <div id="market-recent-searches" class="hidden flex flex-wrap items-center gap-1.5"></div>
           <div id="syntax-chips-row" class="flex flex-wrap items-center gap-1.5">
             <span class="mono-num text-[10px] uppercase text-mut mr-1">Filtros rápidos (combinables):</span>
           </div>
         </div>
 
-        <!-- Tabla de Mercado + Inspector Sticky 63:88 -->
+        <!-- Tabla / Galería 63:88 de Mercado + Inspector Sticky 63:88 -->
         <div class="market-split">
           <div class="bg-surf border border-ui rounded-[6px] overflow-hidden min-w-0">
-            <div class="px-3.5 py-2.5 bg-alt border-b border-ui flex items-center justify-between gap-2">
-              <span class="mono-num text-xs font-bold uppercase text-main">Catálogo de Singles</span>
-              <div class="flex items-center gap-2">
+            <div class="px-3.5 py-2.5 bg-alt border-b border-ui flex flex-wrap items-center justify-between gap-2">
+              <div class="flex flex-wrap items-center gap-2">
+                <span class="mono-num text-xs font-bold uppercase text-main">Catálogo de Singles</span>
+                <div class="flex items-center gap-1 bg-main p-0.5 rounded-[4px] border border-ui" role="group" aria-label="Vista de mercado">
+                  <button type="button" data-action="set-market-view" data-mview="table" aria-pressed="true" class="mview-btn is-active px-2 py-0.5 rounded-[3px] mono-num text-[10px] font-medium cursor-pointer">Tabla</button>
+                  <button type="button" data-action="set-market-view" data-mview="grid" aria-pressed="false" class="mview-btn px-2 py-0.5 rounded-[3px] mono-num text-[10px] font-medium cursor-pointer">Galería 63:88</button>
+                </div>
+              </div>
+              <div class="flex flex-wrap items-center gap-2">
+                <select id="market-sort-select" aria-label="Ordenar catálogo de mercado" onchange="handleMarketSortSelect(this.value)" class="h-6 px-2 rounded-[4px] bg-surf border border-ui mono-num text-[10px] text-main">
+                  <option value="price:desc">Orden: Precio ↓</option>
+                  <option value="price:asc">Orden: Precio ↑</option>
+                  <option value="trend:desc">Orden: 7D ↓</option>
+                  <option value="name:asc">Orden: Nombre A–Z</option>
+                  <option value="set:asc">Orden: Edición A–Z</option>
+                </select>
                 <button id="market-reshuffle-btn" data-action="reshuffle-catalog" title="Cargar una nueva muestra aleatoria del catálogo H2" class="px-2 py-0.5 rounded-[4px] bg-surf border border-ui hover:border-[var(--accent)] mono-num text-[10px] font-semibold text-main cursor-pointer">↻ Mezclar</button>
                 <span id="market-count-label" class="mono-num text-[11px] text-mut">Cargando...</span>
               </div>
             </div>
-            <div class="table-scroll-wrap">
+            <div id="market-table-wrap" class="table-scroll-wrap">
               <table class="data-table text-left">
                 <thead>
                   <tr class="border-b border-ui bg-main mono-num text-[11px] uppercase text-mut">
@@ -251,6 +268,9 @@
                 </thead>
                 <tbody id="market-table-body" class="divide-y divide-[var(--border)]"></tbody>
               </table>
+            </div>
+            <div id="market-grid-wrap" class="hidden p-3.5 bg-main">
+              <div id="market-grid-body" class="market-cards-grid"></div>
             </div>
           </div>
 
@@ -317,10 +337,14 @@
                   id="deck-card-search-input"
                   type="text"
                   autocomplete="off"
+                  role="combobox"
+                  aria-autocomplete="list"
+                  aria-expanded="false"
+                  aria-controls="deck-card-search-results"
                   placeholder="Buscar carta para añadir al mazo..."
                   class="w-full h-8 px-2.5 rounded-[4px] bg-main border border-ui focus:border-[var(--accent)] text-xs text-main"
                 />
-                <div id="deck-card-search-results" class="live-search-dropdown hidden"></div>
+                <div id="deck-card-search-results" role="listbox" class="live-search-dropdown hidden"></div>
               </div>
               <button onclick="openScryfallModal('deck')" class="h-8 px-2.5 rounded-[4px] bg-alt border border-ui hover:border-[var(--accent)] mono-num text-[11px] font-semibold text-main shrink-0 cursor-pointer">
                 + Scryfall
@@ -338,7 +362,14 @@
               </div>
               <div class="flex flex-wrap items-center gap-2">
                 <h1 id="deck-title-line" class="text-base font-bold text-main">Cargando mazo...</h1>
+                <button id="deck-rename-btn" type="button" data-action="start-deck-rename" title="Renombrar mazo" aria-label="Renombrar mazo" class="px-1.5 py-0.5 rounded-[4px] bg-main border border-ui hover:border-[var(--accent)] mono-num text-[11px] text-mut hover:text-main cursor-pointer">✎</button>
+                <div id="deck-rename-form" class="hidden flex flex-wrap items-center gap-1.5">
+                  <input id="deck-rename-input" type="text" aria-label="Nuevo nombre del mazo" class="h-7 px-2 rounded-[4px] bg-main border border-[var(--accent)] text-xs font-semibold text-main w-48" />
+                  <button type="button" data-action="save-deck-rename" class="h-7 px-2.5 rounded-[4px] btn-acc mono-num text-[11px] font-semibold cursor-pointer">Guardar</button>
+                  <button type="button" data-action="cancel-deck-rename" class="h-7 px-2 rounded-[4px] bg-main border border-ui mono-num text-[11px] text-mut hover:text-main cursor-pointer">Cancelar</button>
+                </div>
                 <span id="deck-value-badge" class="mono-num text-[11px] font-bold px-2 py-0.5 rounded-[4px] solid-badge text-acc">€0,00</span>
+                <button type="button" data-action="copy-deck-link" title="Copiar enlace directo al mazo" class="px-2 py-0.5 rounded-[4px] bg-main border border-ui hover:border-[var(--accent)] mono-num text-[10px] text-mut hover:text-main cursor-pointer">Copiar enlace</button>
               </div>
               <div id="deck-validation-strip" class="flex flex-wrap items-center gap-1.5"></div>
             </div>
@@ -405,6 +436,48 @@
               </div>
             </div>
 
+            <!-- Composición del mazo + Calculadora Hipergeométrica (IMP-02) -->
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+              <div id="deck-composition-panel" class="bg-surf border border-ui rounded-[6px] p-3.5 space-y-2.5">
+                <div class="flex items-center justify-between border-b border-ui pb-2">
+                  <h2 class="text-xs font-bold uppercase tracking-wider text-main">Composición del Mazo</h2>
+                  <span id="deck-avg-cmc" class="mono-num text-[11px] font-semibold text-acc">CMC medio: 0.00</span>
+                </div>
+                <div id="deck-lands-ratio" class="mono-num text-[11px] text-main">Tierras: 0 · Hechizos: 0</div>
+                <div id="deck-type-breakdown" class="flex flex-wrap gap-1.5"></div>
+              </div>
+
+              <div id="deck-hypergeom-panel" class="bg-surf border border-ui rounded-[6px] p-3.5 space-y-2.5">
+                <div class="flex items-center justify-between border-b border-ui pb-2">
+                  <h2 class="text-xs font-bold uppercase tracking-wider text-main">Calculadora Hipergeométrica</h2>
+                  <span id="hyper-deck-n" class="mono-num text-[10px] text-mut">N = 0 cartas</span>
+                </div>
+                <div class="flex flex-wrap items-center gap-1.5">
+                  <div class="flex items-center gap-1">
+                    <label for="hyper-k-copies" class="mono-num text-[10px] text-mut" title="Copias en el mazo (K)">Copias K</label>
+                    <input id="hyper-k-copies" type="number" min="0" max="100" value="4" oninput="renderHypergeomWidget()" class="w-12 h-7 px-1.5 rounded-[4px] bg-main border border-ui mono-num text-xs text-main text-center" />
+                  </div>
+                  <div class="flex items-center gap-1">
+                    <label for="hyper-n-drawn" class="mono-num text-[10px] text-mut" title="Cartas robadas (n)">Robadas n</label>
+                    <input id="hyper-n-drawn" type="number" min="1" max="100" value="7" oninput="renderHypergeomWidget()" class="w-12 h-7 px-1.5 rounded-[4px] bg-main border border-ui mono-num text-xs text-main text-center" />
+                  </div>
+                  <div class="flex items-center gap-1">
+                    <label for="hyper-k-wanted" class="mono-num text-[10px] text-mut" title="Al menos k copias">Al menos k</label>
+                    <input id="hyper-k-wanted" type="number" min="1" max="10" value="1" oninput="renderHypergeomWidget()" class="w-12 h-7 px-1.5 rounded-[4px] bg-main border border-ui mono-num text-xs text-main text-center" />
+                  </div>
+                </div>
+                <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
+                  <div class="flex flex-wrap items-center gap-1">
+                    <button type="button" data-action="hyper-preset" data-drawn="7" class="hyper-preset-btn is-active px-2 py-0.5 rounded-[3px] border mono-num text-[10px] cursor-pointer">Mano (7)</button>
+                    <button type="button" data-action="hyper-preset" data-drawn="8" class="hyper-preset-btn px-2 py-0.5 rounded-[3px] border mono-num text-[10px] cursor-pointer">T2 (8)</button>
+                    <button type="button" data-action="hyper-preset" data-drawn="9" class="hyper-preset-btn px-2 py-0.5 rounded-[3px] border mono-num text-[10px] cursor-pointer">T3 (9)</button>
+                    <button type="button" data-action="hyper-preset" data-drawn="10" class="hyper-preset-btn px-2 py-0.5 rounded-[3px] border mono-num text-[10px] cursor-pointer">T4 (10)</button>
+                  </div>
+                  <span id="hyper-result-pct" class="mono-num text-sm font-bold text-acc">0,0%</span>
+                </div>
+              </div>
+            </div>
+
             <div id="deck-cards-container"></div>
           </div>
 
@@ -420,7 +493,14 @@
                 <div id="deck-preview-mana" class="flex items-center gap-0.5 shrink-0"></div>
               </div>
               <div id="deck-preview-type" class="mono-num text-[10px] text-mut">—</div>
+              <div id="deck-preview-prob" class="mono-num text-[10px] text-acc pt-0.5">Mano inicial (7): — · Turno 4 (10): —</div>
               <p id="deck-preview-text" class="oracle-text text-[11px] text-main leading-relaxed pt-1 border-t border-ui"></p>
+            </div>
+            <div class="grid grid-cols-4 gap-1 pt-1 border-t border-ui">
+              <button id="deck-insp-dec-btn" type="button" data-action="deck-qty" data-card-id="" data-delta="-1" disabled class="py-1 rounded-[4px] bg-main border border-ui hover:border-[var(--accent)] mono-num text-[11px] font-semibold text-main cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed">−1</button>
+              <button id="deck-insp-inc-btn" type="button" data-action="deck-qty" data-card-id="" data-delta="1" disabled class="py-1 rounded-[4px] bg-main border border-ui hover:border-[var(--accent)] mono-num text-[11px] font-semibold text-main cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed">+1</button>
+              <button id="deck-insp-cart-btn" type="button" data-action="add-cart" data-card-id="" disabled class="py-1 rounded-[4px] btn-acc mono-num text-[10px] font-semibold cursor-pointer">+ Cesta</button>
+              <button id="deck-insp-detail-btn" type="button" data-action="open-card-page" data-card-id="" disabled class="py-1 rounded-[4px] bg-alt border border-ui hover:border-[var(--accent)] mono-num text-[10px] font-medium text-main cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed">Ficha</button>
             </div>
           </aside>
         </div>
@@ -436,8 +516,9 @@
               <span class="mono-num text-[10px] uppercase text-mut">Mesa de Trueque Verificado</span>
               <h1 class="text-base font-bold text-main">Intercambio activo con <span id="trade-partner-title" class="text-acc">@iker_mtg</span></h1>
             </div>
-            <div class="flex items-center gap-2">
-              <span id="trade-diff-badge" class="mono-num text-xs font-bold px-2.5 py-1 rounded-[4px] solid-badge">Diferencia: €0,00</span>
+            <div class="flex flex-wrap items-center gap-2">
+              <span id="trade-diff-badge" class="mono-num text-xs font-bold px-2.5 py-1 rounded-[4px] solid-badge">Diferencia: €0,00 · Equilibrado</span>
+              <button id="auto-balance-trade-btn" type="button" data-action="auto-balance-trade" class="px-3 py-1.5 rounded-[4px] bg-alt border border-ui hover:border-[var(--accent)] mono-num text-xs font-semibold text-main cursor-pointer">⚖ Auto-equilibrar mi oferta</button>
               <button id="propose-trade-btn" onclick="proposeTrade()" class="px-3 py-1.5 rounded-[4px] btn-acc mono-num text-xs font-semibold cursor-pointer">Enviar propuesta</button>
             </div>
           </div>
@@ -458,9 +539,13 @@
             <div class="px-3.5 py-2.5 bg-alt border-b border-ui space-y-2">
               <div class="flex items-center justify-between gap-2">
                 <span class="mono-num text-xs font-bold uppercase text-main">Tus cartas seleccionadas</span>
-                <span id="trade-my-count" class="mono-num text-[11px] text-mut">0 activas</span>
+                <div class="flex items-center gap-2">
+                  <button type="button" data-action="clear-trade-side" data-side="my" class="px-2 py-0.5 rounded-[4px] bg-surf border border-ui hover:border-[var(--accent)] mono-num text-[10px] text-mut hover:text-main cursor-pointer">Limpiar</button>
+                  <span id="trade-my-count" class="mono-num text-[11px] text-mut">0 activas</span>
+                </div>
               </div>
               <input id="trade-my-filter" type="text" oninput="renderTradeWorkbench()" placeholder="Filtrar tus cartas..." class="w-full h-7 px-2.5 rounded-[4px] bg-surf border border-ui focus:border-[var(--accent)] mono-num text-xs text-main" />
+              <div id="trade-my-selected-chips" class="hidden flex flex-wrap gap-1 pt-0.5"></div>
             </div>
             <div id="trade-my-list" class="divide-y divide-[var(--border)]"></div>
           </div>
@@ -469,12 +554,15 @@
             <div class="px-3.5 py-2.5 bg-alt border-b border-ui space-y-2">
               <div class="flex flex-wrap items-center justify-between gap-2">
                 <span class="mono-num text-xs font-bold uppercase text-main">Carpeta de <span id="trade-partner-folder">@iker_mtg</span></span>
-                <div class="flex items-center gap-2">
+                <div class="flex flex-wrap items-center gap-1.5">
+                  <button id="trade-only-missing-btn" type="button" data-action="toggle-trade-only-missing" aria-pressed="false" class="trade-filter-toggle px-2 py-0.5 rounded-[4px] border mono-num text-[10px] font-semibold cursor-pointer">Solo faltantes</button>
                   <button onclick="selectMissingPartnerTradeCards()" class="px-2 py-0.5 rounded-[4px] bg-surf border border-ui hover:border-[var(--accent)] mono-num text-[10px] font-semibold text-acc cursor-pointer">Seleccionar faltantes</button>
+                  <button type="button" data-action="clear-trade-side" data-side="their" class="px-2 py-0.5 rounded-[4px] bg-surf border border-ui hover:border-[var(--accent)] mono-num text-[10px] text-mut hover:text-main cursor-pointer">Limpiar</button>
                   <span id="trade-their-count" class="mono-num text-[11px] text-mut">0 activas</span>
                 </div>
               </div>
               <input id="trade-their-filter" type="text" oninput="renderTradeWorkbench()" placeholder="Filtrar carpeta de @iker_mtg..." class="w-full h-7 px-2.5 rounded-[4px] bg-surf border border-ui focus:border-[var(--accent)] mono-num text-xs text-main" />
+              <div id="trade-their-selected-chips" class="hidden flex flex-wrap gap-1 pt-0.5"></div>
             </div>
             <div id="trade-their-list" class="divide-y divide-[var(--border)]"></div>
           </div>
@@ -585,6 +673,14 @@
                   <button type="button" data-action="open-import-csv" class="h-7 px-2.5 rounded-[4px] bg-surf border border-ui hover:border-[var(--accent)] mono-num text-[11px] font-medium text-main cursor-pointer">
                     Importar CSV
                   </button>
+                  <select id="inv-sort-select" aria-label="Ordenar inventario" onchange="handleInventorySortSelect(this.value)" class="h-7 px-2 rounded-[4px] bg-surf border border-ui mono-num text-[11px] text-main">
+                    <option value="total:desc">Orden: Total ↓</option>
+                    <option value="unitPrice:desc">Orden: Valor Unit. ↓</option>
+                    <option value="name:asc">Orden: Nombre A–Z</option>
+                    <option value="quantity:desc">Orden: Cantidad ↓</option>
+                    <option value="setCode:asc">Orden: Edición A–Z</option>
+                    <option value="rarity:asc">Orden: Rareza A–Z</option>
+                  </select>
                   <select id="inv-rarity-filter" onchange="renderInventoryTable()" class="h-7 px-2 rounded-[4px] bg-surf border border-ui mono-num text-[11px] text-main">
                     <option value="ALL">Rareza: Todas</option>
                     <option value="Mítica">Mítica</option>
@@ -592,10 +688,24 @@
                     <option value="Infrecuente">Infrecuente</option>
                     <option value="Común">Común</option>
                   </select>
+                  <select id="inv-cond-filter" aria-label="Filtrar por estado" onchange="renderInventoryTable()" class="h-7 px-2 rounded-[4px] bg-surf border border-ui mono-num text-[11px] text-main">
+                    <option value="ALL">Estado: Todos</option>
+                    <option value="NM">NM</option>
+                    <option value="EX">EX</option>
+                    <option value="GD">GD</option>
+                  </select>
+                  <select id="inv-pnl-filter" aria-label="Filtrar por ganancia o pérdida" onchange="renderInventoryTable()" class="h-7 px-2 rounded-[4px] bg-surf border border-ui mono-num text-[11px] text-main">
+                    <option value="ALL">P&amp;L: Todos</option>
+                    <option value="GAIN">En ganancia (+)</option>
+                    <option value="LOSS">En pérdida (−)</option>
+                  </select>
                   <input id="inv-text-filter" type="text" oninput="renderInventoryTable()" placeholder="Filtrar carta..." class="h-7 px-2.5 rounded-[4px] bg-surf border border-ui mono-num text-xs text-main flex-1 sm:w-44" />
                 </div>
               </div>
             </div>
+
+            <!-- Franja de filtros activos (cross-filtering analítica + rápidos) -->
+            <div id="inv-active-filters-bar" class="hidden px-3 py-2 bg-main border-b border-ui flex flex-wrap items-center gap-1.5"></div>
 
             <!-- Sección 2: Añadir cartas a la colección -->
             <div class="p-3 bg-surf border-b border-ui flex flex-wrap items-center gap-2">
@@ -605,11 +715,15 @@
                   id="inv-card-search-input"
                   type="text"
                   autocomplete="off"
+                  role="combobox"
+                  aria-autocomplete="list"
+                  aria-expanded="false"
+                  aria-controls="inv-card-search-results"
                   placeholder="Buscar carta para añadir a colección..."
                   class="w-full h-7 px-2.5 rounded-[4px] bg-main border border-ui focus:border-[var(--accent)] text-xs text-main"
                 />
                 <input id="inv-selected-card-key" type="hidden" value="" />
-                <div id="inv-card-search-results" class="live-search-dropdown hidden"></div>
+                <div id="inv-card-search-results" role="listbox" class="live-search-dropdown hidden"></div>
               </div>
               <div class="flex items-center gap-1">
                 <label for="inv-add-qty" class="mono-num text-[10px] text-mut">Cant.</label>
@@ -686,7 +800,12 @@
               <span id="card-page-breadcrumb">Mercado / —</span>
             </nav>
           </div>
-          <span class="mono-num text-[10px] uppercase text-mut hidden sm:inline">Esc para volver</span>
+          <div class="flex items-center gap-2 shrink-0">
+            <button type="button" data-action="copy-card-link" class="px-2.5 py-1 rounded-[4px] bg-main border border-ui hover:border-[var(--accent)] mono-num text-[11px] font-medium text-main cursor-pointer">
+              Copiar enlace
+            </button>
+            <span class="mono-num text-[10px] uppercase text-mut hidden sm:inline">Esc para volver</span>
+          </div>
         </div>
 
         <div id="card-page-body" class="bg-surf border border-ui rounded-[6px] p-4 sm:p-5"></div>
@@ -956,6 +1075,35 @@
           Tramitar pedido → Mi Colección
         </button>
       </div>
+    </div>
+  </div>
+
+  <!-- ========================================================================
+       PALETA DE COMANDOS (Ctrl+K / Cmd+K)
+       ======================================================================== -->
+  <div id="cmd-palette-modal" role="dialog" aria-modal="true" aria-labelledby="cmd-palette-title" onclick="if (event.target === this) closeCommandPalette()" class="fixed inset-0 z-[55] hidden items-start justify-center bg-black/55 p-3 pt-[10vh]">
+    <div class="bg-surf border border-ui rounded-[6px] w-full max-w-xl overflow-hidden shadow-xl flex flex-col max-h-[75vh]">
+      <div class="px-3.5 py-2.5 border-b border-ui bg-alt flex items-center justify-between gap-2">
+        <span id="cmd-palette-title" class="mono-num text-xs font-bold uppercase text-main">Paleta de Comandos</span>
+        <div class="flex items-center gap-2">
+          <span class="mono-num text-[10px] text-mut hidden sm:inline">↑↓ navegar · Enter abrir · Esc cerrar</span>
+          <button type="button" onclick="closeCommandPalette()" class="px-2 py-0.5 rounded-[4px] bg-surf border border-ui mono-num text-[11px] text-mut hover:text-main cursor-pointer">Cerrar</button>
+        </div>
+      </div>
+      <div class="p-3 border-b border-ui bg-main">
+        <input
+          id="cmd-palette-input"
+          type="text"
+          autocomplete="off"
+          role="combobox"
+          aria-autocomplete="list"
+          aria-expanded="true"
+          aria-controls="cmd-palette-list"
+          placeholder="Buscar acción, mazo o carta (ej: Mazos, Tema, Lightning Bolt)..."
+          class="w-full h-9 px-3 rounded-[4px] bg-surf border border-ui focus:border-[var(--accent)] mono-num text-xs text-main"
+        />
+      </div>
+      <div id="cmd-palette-list" role="listbox" class="flex-1 overflow-y-auto p-2 space-y-1"></div>
     </div>
   </div>
 

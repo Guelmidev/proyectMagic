@@ -12,6 +12,7 @@
   --accent-ink: #FFFFFF;
   --pos: #15803D;
   --neg: #B91C1C;
+  --warn: #B45309;
   --neg-ink: #FFFFFF;
   --btn-badge-bg: rgba(0, 0, 0, 0.20);
 }
@@ -29,6 +30,7 @@
   --accent-ink: #0E1312;
   --pos: #34D399;
   --neg: #F87171;
+  --warn: #FBBF24;
   --neg-ink: #121415;
   --btn-badge-bg: rgba(255, 255, 255, 0.24);
 }
@@ -117,6 +119,7 @@ html, body {
 }
 .dview-btn,
 .iview-btn,
+.mview-btn,
 .authtab-btn {
   background-color: transparent;
   color: var(--muted);
@@ -124,6 +127,7 @@ html, body {
 }
 .dview-btn.is-active,
 .iview-btn.is-active,
+.mview-btn.is-active,
 .authtab-btn.is-active {
   background-color: var(--surface);
   color: var(--ink);
@@ -137,12 +141,16 @@ html, body {
   background-color: var(--accent);
   color: var(--accent-ink);
 }
-.syntax-chip-btn {
+.syntax-chip-btn,
+.hyper-preset-btn,
+.trade-filter-toggle {
   background-color: var(--bg);
   color: var(--ink);
   border-color: var(--border);
 }
-.syntax-chip-btn.is-active {
+.syntax-chip-btn.is-active,
+.hyper-preset-btn.is-active,
+.trade-filter-toggle.is-active {
   background-color: var(--accent);
   color: var(--accent-ink);
   border-color: var(--accent);
@@ -350,6 +358,30 @@ html, body {
 .mana-G { background: #C8E6CE; color: #164723; }
 .mana-C { background: #E2E5E7; color: #32373B; }
 .mana-T { background: #DCDFD9; color: #24292E; font-size: 11px; }
+.mana-Q { background: #2A2E33; color: #F5F5F3; font-size: 11px; }
+.mana-S { background: #DDECF5; color: #1E3A5F; font-size: 10px; }
+.mana-E { background: #FCE7B2; color: #6B3F00; font-size: 10px; }
+.mana-hybrid {
+  width: 20px;
+  height: 20px;
+  font-size: 8px;
+  letter-spacing: -0.05em;
+  background: linear-gradient(135deg, var(--mana-c1, #E2E5E7) 50%, var(--mana-c2, #E2E5E7) 50%);
+  color: #1A1D1F;
+}
+.mana-phyrexian {
+  font-size: 11px;
+  box-shadow: inset 0 0 0 1.5px rgba(0, 0, 0, 0.35);
+}
+[data-theme="carbon"] .mana-phyrexian {
+  box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, 0.45);
+}
+.mana-wide {
+  width: auto;
+  min-width: 19px;
+  padding: 0 3px;
+  font-size: 9px;
+}
 
 .oracle-text .mana-pip {
   width: 15px;
@@ -357,6 +389,16 @@ html, body {
   font-size: 9px;
   vertical-align: -2px;
   margin: 0 1px;
+}
+.oracle-text .mana-pip.mana-hybrid {
+  width: 18px;
+  height: 18px;
+  font-size: 7.5px;
+}
+.oracle-text .mana-pip.mana-wide {
+  width: auto;
+  min-width: 17px;
+  padding: 0 3px;
 }
 
 /* Fila activa en tabla de Mercado */
@@ -518,6 +560,11 @@ html, body {
   grid-template-columns: repeat(auto-fill, minmax(172px, 1fr));
   gap: 12px;
 }
+.market-cards-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(182px, 1fr));
+  gap: 12px;
+}
 .scryfall-results-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(185px, 1fr));
@@ -657,8 +704,54 @@ html, body {
 .live-search-item:last-child {
   border-bottom: none;
 }
-.live-search-item:hover {
+.live-search-item:hover,
+.live-search-item.is-selected,
+.live-search-item[aria-selected="true"] {
   background-color: var(--accent-soft);
+}
+
+/* Paleta de Comandos (Ctrl+K / Cmd+K) */
+.cmd-palette-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 7px 10px;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--ink);
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 0.1s ease, border-color 0.1s ease;
+}
+.cmd-palette-item:hover,
+.cmd-palette-item.is-selected,
+.cmd-palette-item[aria-selected="true"] {
+  background-color: var(--accent-soft);
+  border-color: var(--accent);
+}
+
+/* Cross-filtering clicable en analítica de cartera */
+.analytics-filter-btn {
+  width: 100%;
+  display: block;
+  text-align: left;
+  padding: 5px 6px;
+  margin: 0 -6px;
+  border-radius: 4px;
+  border: 1px solid transparent;
+  background: transparent;
+  cursor: pointer;
+  transition: background-color 0.12s ease, border-color 0.12s ease;
+}
+.analytics-filter-btn:hover {
+  background-color: var(--surface-2);
+}
+.analytics-filter-btn.is-active {
+  background-color: var(--accent-soft);
+  border-color: var(--accent);
 }
 .live-search-thumb {
   width: 24px;
