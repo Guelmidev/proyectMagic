@@ -22,17 +22,24 @@ public final class TradeDtos {
 
     public record TradeProposalDto(
             Long id,
+            String proposerHandle,
             String partnerHandle,
+            String direction,
             String status,
             BigDecimal myTotal,
             BigDecimal theirTotal,
             LocalDateTime createdAt,
             Integer myItemsCount,
-            Integer theirItemsCount) {
+            Integer theirItemsCount,
+            List<String> myCardNames,
+            List<String> theirCardNames,
+            boolean canAccept,
+            boolean canReject) {
     }
 
     public record TradeWorkbenchResponse(
             String partnerHandle,
+            List<String> availablePartners,
             List<TradeCardDto> myCards,
             List<TradeCardDto> theirCards,
             List<TradeProposalDto> proposals) {

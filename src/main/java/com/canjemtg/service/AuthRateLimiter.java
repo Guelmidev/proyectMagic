@@ -17,6 +17,9 @@ public class AuthRateLimiter {
     private static final int MAX_REGISTER_ATTEMPTS = 8;
     private static final long REGISTER_WINDOW_MS = 15 * 60 * 1000L;
 
+    private static final int MAX_RESET_ATTEMPTS = 6;
+    private static final long RESET_WINDOW_MS = 15 * 60 * 1000L;
+
     private static final int MAX_TRACKED_KEYS = 2000;
 
     private final boolean enabled;
@@ -34,6 +37,11 @@ public class AuthRateLimiter {
     public void checkRegister(String clientIp) {
         check("register:" + normalizeIp(clientIp), MAX_REGISTER_ATTEMPTS, REGISTER_WINDOW_MS,
                 "Demasiados registros desde esta dirección. Espera unos minutos.");
+    }
+
+    public void checkPasswordReset(String clientIp) {
+        check("reset:" + normalizeIp(clientIp), MAX_RESET_ATTEMPTS, RESET_WINDOW_MS,
+                "Demasiadas solicitudes de recuperación. Espera unos minutos.");
     }
 
     private void check(String key, int maxAttempts, long windowMs, String message) {

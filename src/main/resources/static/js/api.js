@@ -196,6 +196,19 @@ const Api = (() => {
         } finally {
           setToken('');
         }
+      },
+      forgotPassword: (email) =>
+        request('/api/auth/forgot-password', {
+          method: 'POST',
+          body: { email }
+        }),
+      resetPassword: async (token, newPassword) => {
+        const data = await request('/api/auth/reset-password', {
+          method: 'POST',
+          body: { token, newPassword }
+        });
+        if (data && data.token) setToken(data.token);
+        return data;
       }
     },
 
@@ -369,7 +382,7 @@ const Api = (() => {
 
     // --- Trades ---
     trades: {
-      workbench: () => request('/api/trades/workbench'),
+      workbench: (partner = '') => request(`/api/trades/workbench${buildQuery({ partner })}`),
       create: ({ partnerHandle, myCardIds, theirCardIds }) =>
         request('/api/trades', {
           method: 'POST',

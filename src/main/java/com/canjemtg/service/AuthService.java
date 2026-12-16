@@ -2,13 +2,18 @@ package com.canjemtg.service;
 
 import com.canjemtg.dto.AuthDtos.AuthResponse;
 import com.canjemtg.dto.AuthDtos.ChangePasswordRequest;
+import com.canjemtg.dto.AuthDtos.ForgotPasswordRequest;
 import com.canjemtg.dto.AuthDtos.LoginRequest;
 import com.canjemtg.dto.AuthDtos.MeResponse;
+import com.canjemtg.dto.AuthDtos.MessageResponse;
 import com.canjemtg.dto.AuthDtos.RegisterRequest;
+import com.canjemtg.dto.AuthDtos.ResetPasswordRequest;
 import com.canjemtg.entity.AppUser;
 import com.canjemtg.entity.Deck;
+import com.canjemtg.entity.PasswordResetToken;
 import com.canjemtg.repository.AppUserRepository;
 import com.canjemtg.repository.DeckRepository;
+import com.canjemtg.repository.PasswordResetTokenRepository;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -29,11 +34,14 @@ import org.springframework.web.server.ResponseStatusException;
 public class AuthService {
 
     private static final int TOKEN_TTL_DAYS = 14;
+    private static final int RESET_TOKEN_TTL_MINUTES = 30;
     private static final SecureRandom SECURE_RANDOM = new SecureRandom();
 
     private final AppUserRepository appUserRepository;
     private final DeckRepository deckRepository;
+    private final PasswordResetTokenRepository passwordResetTokenRepository;
     private final PasswordEncoder passwordEncoder;
+    private final EmailService emailService;
 
     @Transactional(readOnly = true)
     public Optional<AppUser> resolveOptionalUser(String token) {
@@ -220,6 +228,67 @@ public class AuthService {
             user.setAuthTokenExpiresAt(null);
             appUserRepository.save(user);
         });
+    }
+
+    @Transactional
+    public MessageResponse requestPasswordReset(ForgotPasswordRequest req) {
+        String normalizedEmail = req.email().trim().toLowerCase();
+        Optional<AppUser> userOpt = appUserRepository.findByEmailIgnoreCase(normalizedEmail);
+        if (userOpt.isPresent() && userOpt.get().isActiveAccount()) {
+            AppUser user = userOpt.get();
+            passwordResetTokenRepository.deleteByUser(user);
+            String rawToken = generateRawToken();
+            PasswordResetToken resetToken = PasswordResetToken.builder()
+                    .user(user)
+                    .tokenHash(hashToken(rawToken))
+                    .expiresAt(LocalDateTime.now().plusMinutes(RESET_TOKEN_TTL_MINUTES))
+                    .used(false)
+                    .build();
+            passwordResetTokenRepository.save(resetToken);
+            emailService.sendPasswordResetEmail(user.getEmail(), user.getHandle(), rawToken);
+        }
+        return new MessageResponse(
+                "Si existe una cuenta con ese correo, te hemos enviado instrucciones de recuperación (válidas 30 minutos).");
+    }
+
+    @Transactional
+    public AuthResponse resetPassword(ResetPasswordRequest req) {
+        String raw = req.token().trim();
+        PasswordResetToken resetToken = passwordResetTokenRepository.findByTokenHash(hashToken(raw))
+                .orElseThrow(() -> new ResponseStatusException(
+                        HttpStatus.BAD_REQUEST,
+                        "El código de recuperación no es válido o ya fue usado"));
+
+        if (resetToken.isUsed() || resetToken.isExpired()) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "El código de recuperación ha caducado o ya fue utilizado");
+        }
+
+        AppUser user = resetToken.getUser();
+        if (!user.isActiveAccount()) {
+            throw new ResponseStatusException(
+                    HttpStatus.FORBIDDEN,
+                    "Esta cuenta ha sido desactivada por un administrador");
+        }
+
+        resetToken.setUsed(true);
+        passwordResetTokenRepository.save(resetToken);
+
+        String newSessionToken = generateRawToken();
+        user.setPasswordHash(passwordEncoder.encode(req.newPassword()));
+        user.setAuthToken(hashToken(newSessionToken));
+        user.setAuthTokenExpiresAt(LocalDateTime.now().plusDays(TOKEN_TTL_DAYS));
+        AppUser saved = appUserRepository.save(user);
+
+        return new AuthResponse(
+                newSessionToken,
+                saved.getHandle(),
+                saved.getEmail(),
+                saved.getReputation(),
+                saved.getShipmentsCount(),
+                saved.getEffectiveRole()
+        );
     }
 
     private String generateRawToken() {

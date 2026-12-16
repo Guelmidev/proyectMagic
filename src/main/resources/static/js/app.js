@@ -871,6 +871,16 @@ async function applyHashRoute(rawHash) {
     return;
   }
 
+  if (root === 'reset-password') {
+    await switchModule('mercado', { skipHash: true });
+    if (!currentUser.loggedIn) {
+      openAuthModal('reset');
+      const tokInput = document.getElementById('reset-token-input');
+      if (tokInput && param) tokInput.value = decodeURIComponent(param);
+    }
+    return;
+  }
+
   // Por defecto: #mercado o #mercado?q=...
   const sp = new URLSearchParams(queryPart || '');
   const qVal = sp.get('q') || '';
@@ -1001,14 +1011,18 @@ function renderAuthUI() {
 function setAuthTab(tab) {
   const loginForm = document.getElementById('auth-login-form');
   const regForm = document.getElementById('auth-register-form');
+  const forgotForm = document.getElementById('auth-forgot-form');
+  const resetForm = document.getElementById('auth-reset-form');
   const errBox = document.getElementById('auth-error-msg');
   if (errBox) {
     errBox.textContent = '';
     errBox.classList.add('hidden');
   }
 
-  loginForm.classList.toggle('hidden', tab !== 'login');
-  regForm.classList.toggle('hidden', tab !== 'register');
+  if (loginForm) loginForm.classList.toggle('hidden', tab !== 'login');
+  if (regForm) regForm.classList.toggle('hidden', tab !== 'register');
+  if (forgotForm) forgotForm.classList.toggle('hidden', tab !== 'forgot');
+  if (resetForm) resetForm.classList.toggle('hidden', tab !== 'reset');
 
   document.querySelectorAll('.authtab-btn').forEach(btn => {
     const act = btn.getAttribute('data-authtab') === tab;
@@ -1069,6 +1083,58 @@ function closeAuthModal() {
   modal.classList.add('hidden');
   modal.classList.remove('flex');
   closeOverlayFocus(modal);
+}
+
+async function submitForgotPassword() {
+  const email = (document.getElementById('forgot-email-input')?.value || '').trim();
+  if (!email) {
+    showAuthError('Introduce el correo electrónico de tu cuenta.');
+    return;
+  }
+  const btn = document.getElementById('forgot-submit-btn');
+  await withButtonLock(btn, 'Enviando...', async () => {
+    try {
+      const res = await Api.auth.forgotPassword(email);
+      showToast(res?.message || 'Si existe una cuenta con ese correo, te enviamos instrucciones.', 'success');
+      setAuthTab('reset');
+    } catch (err) {
+      showAuthError(err.message || 'No se pudo solicitar la recuperación.');
+    }
+  });
+}
+
+async function submitResetPassword() {
+  const token = (document.getElementById('reset-token-input')?.value || '').trim();
+  const newPassword = document.getElementById('reset-pass-input')?.value || '';
+  if (!token || newPassword.length < 6) {
+    showAuthError('Introduce el código y una nueva contraseña de al menos 6 caracteres.');
+    return;
+  }
+  const btn = document.getElementById('reset-submit-btn');
+  await withButtonLock(btn, 'Guardando...', async () => {
+    try {
+      const res = await Api.auth.resetPassword(token, newPassword);
+      currentUser = {
+        loggedIn: true,
+        handle: res.handle,
+        email: res.email,
+        reputation: res.reputation ?? 100.0,
+        shipmentsCount: res.shipmentsCount ?? 0,
+        role: res.role || 'USER'
+      };
+      document.getElementById('reset-token-input').value = '';
+      document.getElementById('reset-pass-input').value = '';
+      renderAuthUI();
+      closeAuthModal();
+      await refreshUserScopedData();
+      showToast(`Contraseña actualizada · Sesión iniciada como ${res.handle}`, 'success');
+      if (window.location.hash.startsWith('#reset-password')) {
+        syncHashUrl('#mercado', true);
+      }
+    } catch (err) {
+      showAuthError(err.message || 'No se pudo restablecer la contraseña.');
+    }
+  });
 }
 
 async function submitLogin() {
@@ -1194,6 +1260,7 @@ async function logoutUser() {
   currentUser = { loggedIn: false, handle: '@invitado', email: '', reputation: '—', shipmentsCount: 0, role: 'GUEST' };
   pendingPostLoginModule = null;
   adminOverview = null;
+  disconnectSocialWebSocket();
   clearUserScopedState();
   renderAuthUI();
   closeAuthModal();
@@ -1210,9 +1277,11 @@ async function refreshUserScopedData() {
   invAnalyticsFilter = { color: null, rarity: null, set: null };
   resetSocialViewState();
   if (!currentUser.loggedIn) {
+    disconnectSocialWebSocket();
     clearUserScopedState();
     return;
   }
+  connectSocialWebSocket();
   await Promise.all([
     loadInventory(),
     loadCart(),
@@ -4332,17 +4401,22 @@ function renderHandSim() {
 // ============================================================================
 // 7. MÓDULO 3 — INTERCAMBIOS (WORKBENCH + HISTORIAL DE PROPUESTAS)
 // ============================================================================
-async function loadTradeWorkbench() {
+async function loadTradeWorkbench(requestedPartner) {
   try {
-    const data = await Api.trades.workbench();
+    const partnerArg = requestedPartner !== undefined
+      ? requestedPartner
+      : (tradeWorkbench?.partnerHandle || '');
+    const data = await Api.trades.workbench(partnerArg);
+    const prevPartner = tradeWorkbench?.partnerHandle;
     tradeWorkbench = {
       partnerHandle: data?.partnerHandle || '@iker_mtg',
+      availablePartners: Array.isArray(data?.availablePartners) ? data.availablePartners : [],
       myCards: Array.isArray(data?.myCards) ? data.myCards : [],
       theirCards: Array.isArray(data?.theirCards) ? data.theirCards : [],
       proposals: Array.isArray(data?.proposals) ? data.proposals : []
     };
 
-    if (!tradeSelectionInitialized) {
+    if (!tradeSelectionInitialized || (requestedPartner !== undefined && prevPartner !== tradeWorkbench.partnerHandle)) {
       selectedMyTradeIds = new Set(tradeWorkbench.myCards.slice(0, 2).map(c => String(c.cardId)));
       selectedTheirTradeIds = new Set(tradeWorkbench.theirCards.slice(0, 1).map(c => String(c.cardId)));
       tradeSelectionInitialized = true;
@@ -4351,6 +4425,10 @@ async function loadTradeWorkbench() {
     showToast('Error al cargar mesa de intercambios.');
   }
   renderTradeWorkbench();
+}
+
+async function changeTradePartner(partnerHandle) {
+  await loadTradeWorkbench(partnerHandle);
 }
 
 function toggleTradeCard(side, cardId) {
@@ -4482,6 +4560,20 @@ function renderTradeWorkbench() {
   document.getElementById('trade-partner-offer').textContent = partner;
   document.getElementById('trade-partner-folder').textContent = partner;
 
+  const partnerSelect = document.getElementById('trade-partner-select');
+  if (partnerSelect) {
+    const partners = Array.isArray(tradeWorkbench.availablePartners) ? tradeWorkbench.availablePartners : [];
+    if (partners.length > 0) {
+      const list = partners.includes(partner) ? partners : [partner, ...partners];
+      partnerSelect.innerHTML = list.map(h =>
+        `<option value="${escapeHtml(h)}" ${h === partner ? 'selected' : ''}>${escapeHtml(h)}</option>`
+      ).join('');
+      partnerSelect.classList.remove('hidden');
+    } else {
+      partnerSelect.classList.add('hidden');
+    }
+  }
+
   const theirFilterInput = document.getElementById('trade-their-filter');
   if (theirFilterInput) {
     theirFilterInput.placeholder = `Filtrar carpeta de ${partner}...`;
@@ -4599,31 +4691,43 @@ function renderTradeProposals() {
 
   const listEl = document.getElementById('trade-proposals-list');
   if (!proposals.length) {
-    listEl.innerHTML = `<div class="p-6 text-center text-xs text-mut">Aún no has enviado ninguna propuesta de intercambio.</div>`;
+    listEl.innerHTML = `<div class="p-6 text-center text-xs text-mut">Aún no tienes propuestas enviadas ni recibidas.</div>`;
     return;
   }
 
   listEl.innerHTML = proposals.map(p => {
     const status = String(p.status || 'PENDIENTE').toUpperCase();
+    const isReceived = String(p.direction || 'SENT').toUpperCase() === 'RECEIVED';
     const statusCls = status === 'ACEPTADO'
       ? 'status-aceptado'
       : (status === 'RECHAZADO' ? 'status-rechazado' : 'status-pendiente');
+    const dirBadge = isReceived
+      ? '<span class="mono-num text-[9px] font-bold uppercase px-1.5 py-0.5 rounded-[3px] bg-acc-soft text-acc">Recibida</span>'
+      : '<span class="mono-num text-[9px] font-bold uppercase px-1.5 py-0.5 rounded-[3px] bg-alt border border-ui text-mut">Enviada</span>';
+    const counterpart = isReceived ? (p.proposerHandle || '@jugador') : (p.partnerHandle || '@jugador');
+    const myList = Array.isArray(p.myCardNames) ? p.myCardNames : [];
+    const theirList = Array.isArray(p.theirCardNames) ? p.theirCardNames : [];
+    const offerSummary = isReceived
+      ? `${escapeHtml(counterpart)} ofrece: <strong class="text-main">${p.myItemsCount ?? 0} cartas (${formatEur(p.myTotal)})</strong> · Pide tuyas: <strong class="text-main">${p.theirItemsCount ?? 0} cartas (${formatEur(p.theirTotal)})</strong>`
+      : `Tu oferta: <strong class="text-main">${p.myItemsCount ?? 0} cartas (${formatEur(p.myTotal)})</strong> · Pides de ${escapeHtml(counterpart)}: <strong class="text-main">${p.theirItemsCount ?? 0} cartas (${formatEur(p.theirTotal)})</strong>`;
+    const namesDetail = (myList.length || theirList.length)
+      ? `<div class="mono-num text-[10px] text-mut truncate">${escapeHtml(myList.slice(0, 3).join(', '))}${myList.length > 3 ? '…' : ''} ⇄ ${escapeHtml(theirList.slice(0, 3).join(', '))}${theirList.length > 3 ? '…' : ''}</div>`
+      : '';
     return `
       <div class="px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 bg-surf">
-        <div class="space-y-0.5 min-w-0">
+        <div class="space-y-0.5 min-w-0 flex-1">
           <div class="flex items-center gap-2 flex-wrap">
-            <span class="mono-num text-xs font-bold text-main">#${escapeHtml(p.id)} · ${escapeHtml(p.partnerHandle)}</span>
+            <span class="mono-num text-xs font-bold text-main">#${escapeHtml(p.id)} · ${isReceived ? `De ${escapeHtml(counterpart)}` : `Para ${escapeHtml(counterpart)}`}</span>
+            ${dirBadge}
             <span class="status-badge ${statusCls}">${escapeHtml(status)}</span>
             <span class="mono-num text-[10px] text-mut">${formatDateShort(p.createdAt)}</span>
           </div>
-          <div class="mono-num text-[11px] text-mut">
-            Tu oferta: <strong class="text-main">${p.myItemsCount ?? 0} cartas (${formatEur(p.myTotal)})</strong>
-            · Suya: <strong class="text-main">${p.theirItemsCount ?? 0} cartas (${formatEur(p.theirTotal)})</strong>
-          </div>
+          <div class="mono-num text-[11px] text-mut">${offerSummary}</div>
+          ${namesDetail}
         </div>
         <div class="flex items-center gap-1.5 shrink-0">
-          ${status === 'PENDIENTE' ? `<button data-action="trade-status" data-proposal-id="${Number(p.id)}" data-status="ACEPTADO" class="px-2.5 py-1 rounded-[4px] btn-acc mono-num text-[10px] font-semibold cursor-pointer">Aceptar</button>` : ''}
-          ${status === 'PENDIENTE' ? `<button data-action="trade-status" data-proposal-id="${Number(p.id)}" data-status="RECHAZADO" class="px-2.5 py-1 rounded-[4px] bg-main border border-ui hover:border-[var(--neg)] mono-num text-[10px] text-mut hover:text-[var(--neg)] cursor-pointer">Rechazar</button>` : ''}
+          ${p.canAccept ? `<button data-action="trade-status" data-proposal-id="${Number(p.id)}" data-status="ACEPTADO" class="px-2.5 py-1 rounded-[4px] btn-acc mono-num text-[10px] font-semibold cursor-pointer">Aceptar e intercambiar</button>` : ''}
+          ${p.canReject ? `<button data-action="trade-status" data-proposal-id="${Number(p.id)}" data-status="RECHAZADO" class="px-2.5 py-1 rounded-[4px] bg-main border border-ui hover:border-[var(--neg)] mono-num text-[10px] text-mut hover:text-[var(--neg)] cursor-pointer">${isReceived ? 'Rechazar' : 'Cancelar'}</button>` : ''}
         </div>
       </div>
     `;
@@ -4657,8 +4761,13 @@ async function proposeTrade() {
 async function updateTradeStatus(proposalId, status) {
   try {
     await Api.trades.updateStatus(proposalId, status);
-    showToast(`Propuesta #${proposalId} marcada como ${status}.`);
+    showToast(status === 'ACEPTADO'
+      ? `Intercambio #${proposalId} aceptado · Cartas transferidas entre colecciones.`
+      : `Propuesta #${proposalId} marcada como ${status}.`);
     await loadTradeWorkbench();
+    if (status === 'ACEPTADO' && typeof loadInventory === 'function') {
+      loadInventory().catch(() => {});
+    }
   } catch (err) {
     showToast(err.message || 'No se pudo actualizar el estado.');
   }
@@ -6608,6 +6717,174 @@ let activeFriendDeckId = null;
 let friendDeckViewMode = 'list';
 let socialSearchTimer = null;
 let socialChatSeq = 0;
+let socialWs = null;
+let socialWsReconnectTimer = null;
+let socialWsHeartbeatTimer = null;
+let socialWsReconnectDelay = 2000;
+let onlineFriendIds = new Set();
+let typingFriendTimers = new Map();
+let unreadChatByFriend = new Map();
+let activeChatMessages = [];
+let lastTypingSentAt = 0;
+let stopTypingTimer = null;
+
+function disconnectSocialWebSocket() {
+  clearTimeout(socialWsReconnectTimer);
+  clearInterval(socialWsHeartbeatTimer);
+  clearTimeout(stopTypingTimer);
+  socialWsReconnectTimer = null;
+  socialWsHeartbeatTimer = null;
+  socialWsReconnectDelay = 2000;
+  onlineFriendIds.clear();
+  typingFriendTimers.forEach(t => clearTimeout(t));
+  typingFriendTimers.clear();
+  unreadChatByFriend.clear();
+  activeChatMessages = [];
+  if (socialWs) {
+    try {
+      socialWs.onclose = null;
+      socialWs.onerror = null;
+      socialWs.onmessage = null;
+      socialWs.close();
+    } catch (e) {}
+    socialWs = null;
+  }
+}
+
+function connectSocialWebSocket() {
+  if (!currentUser.loggedIn) return;
+  const token = Api.getToken();
+  if (!token) return;
+  if (socialWs && (socialWs.readyState === WebSocket.OPEN || socialWs.readyState === WebSocket.CONNECTING)) {
+    return;
+  }
+
+  const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+  const wsUrl = `${proto}//${window.location.host}/ws/social?token=${encodeURIComponent(token)}`;
+  try {
+    const ws = new WebSocket(wsUrl);
+    socialWs = ws;
+
+    ws.onopen = () => {
+      socialWsReconnectDelay = 2000;
+      clearInterval(socialWsHeartbeatTimer);
+      socialWsHeartbeatTimer = setInterval(() => {
+        if (ws.readyState === WebSocket.OPEN) {
+          ws.send(JSON.stringify({ type: 'ping' }));
+        }
+      }, 25000);
+    };
+
+    ws.onmessage = (event) => {
+      let data = null;
+      try { data = JSON.parse(event.data); } catch (e) { return; }
+      if (!data || !data.type) return;
+
+      if (data.type === 'presence_snapshot') {
+        onlineFriendIds = new Set((data.onlineUserIds || []).map(String));
+        renderSocialOverview();
+        updateActiveChatHeaderStatus();
+      } else if (data.type === 'presence') {
+        const uid = String(data.userId);
+        if (data.online) onlineFriendIds.add(uid);
+        else onlineFriendIds.delete(uid);
+        renderSocialOverview();
+        updateActiveChatHeaderStatus();
+      } else if (data.type === 'typing') {
+        const fid = String(data.fromUserId);
+        const existing = typingFriendTimers.get(fid);
+        if (existing) clearTimeout(existing);
+        if (data.typing) {
+          typingFriendTimers.set(fid, setTimeout(() => {
+            typingFriendTimers.delete(fid);
+            updateActiveChatHeaderStatus();
+          }, 3500));
+        } else {
+          typingFriendTimers.delete(fid);
+        }
+        updateActiveChatHeaderStatus();
+      } else if (data.type === 'chat_message' && data.message) {
+        const msg = data.message;
+        const senderKey = String(msg.senderId);
+        const existingTyping = typingFriendTimers.get(senderKey);
+        if (existingTyping) {
+          clearTimeout(existingTyping);
+          typingFriendTimers.delete(senderKey);
+        }
+        if (activeModule === 'amigos' && String(activeChatFriendId) === senderKey && !activeFriendCollection) {
+          if (!activeChatMessages.some(m => String(m.id) === String(msg.id))) {
+            activeChatMessages.push(msg);
+            renderSocialChatMessages(activeChatMessages);
+          }
+          updateActiveChatHeaderStatus();
+        } else {
+          unreadChatByFriend.set(senderKey, (unreadChatByFriend.get(senderKey) || 0) + 1);
+          updateFriendsNavBadge();
+          renderSocialOverview();
+          showToast(`Nuevo mensaje de ${msg.senderHandle}`, 'info');
+        }
+      } else if (data.type === 'social_update') {
+        loadSocialOverview();
+      }
+    };
+
+    ws.onclose = () => {
+      clearInterval(socialWsHeartbeatTimer);
+      socialWsHeartbeatTimer = null;
+      if (socialWs === ws) socialWs = null;
+      if (currentUser.loggedIn && Api.getToken()) {
+        clearTimeout(socialWsReconnectTimer);
+        socialWsReconnectTimer = setTimeout(() => {
+          socialWsReconnectDelay = Math.min(30000, socialWsReconnectDelay * 2);
+          connectSocialWebSocket();
+        }, socialWsReconnectDelay);
+      }
+    };
+
+    ws.onerror = () => {
+      try { ws.close(); } catch (e) {}
+    };
+  } catch (e) {
+    // ignore WS init errors on restricted environments
+  }
+}
+
+function sendTypingSignal(isTyping) {
+  if (!socialWs || socialWs.readyState !== WebSocket.OPEN || !activeChatFriendId) return;
+  try {
+    socialWs.send(JSON.stringify({
+      type: 'typing',
+      toUserId: Number(activeChatFriendId),
+      typing: Boolean(isTyping)
+    }));
+  } catch (e) {}
+}
+
+function handleSocialChatInputTyping() {
+  if (!activeChatFriendId) return;
+  const now = Date.now();
+  if (now - lastTypingSentAt > 1500) {
+    lastTypingSentAt = now;
+    sendTypingSignal(true);
+  }
+  clearTimeout(stopTypingTimer);
+  stopTypingTimer = setTimeout(() => {
+    sendTypingSignal(false);
+  }, 2000);
+}
+
+function updateActiveChatHeaderStatus() {
+  const statusEl = document.getElementById('social-chat-live-status');
+  if (!statusEl || !activeChatFriendId) return;
+  const fid = String(activeChatFriendId);
+  if (typingFriendTimers.has(fid)) {
+    statusEl.innerHTML = '<span class="text-acc font-semibold">escribiendo...</span>';
+  } else if (onlineFriendIds.has(fid)) {
+    statusEl.innerHTML = '<span style="color:var(--pos);">● En línea</span>';
+  } else {
+    statusEl.innerHTML = '<span class="text-mut">○ Desconectado</span>';
+  }
+}
 
 function resetSocialViewState() {
   socialChatSeq++;
@@ -6640,7 +6917,9 @@ function resetSocialViewState() {
 function updateFriendsNavBadge() {
   const badge = document.getElementById('nav-friends-badge');
   if (!badge) return;
-  const count = (socialOverview.incomingRequests || []).length;
+  let unreadTotal = 0;
+  unreadChatByFriend.forEach(v => { unreadTotal += Number(v || 0); });
+  const count = (socialOverview.incomingRequests || []).length + unreadTotal;
   badge.textContent = String(count);
   badge.classList.toggle('hidden', count === 0);
 }
@@ -6764,11 +7043,24 @@ function renderSocialOverview() {
       friendsList.innerHTML = '<div class="p-6 text-center text-xs text-mut">Todavía no tienes amigos añadidos. Busca un @handle arriba para enviar una solicitud.</div>';
     } else {
       friendsList.innerHTML = friends.map(f => {
-        const isSel = String(activeChatFriendId) === String(f.userId);
+        const fid = String(f.userId);
+        const isSel = String(activeChatFriendId) === fid;
+        const isOnline = onlineFriendIds.has(fid);
+        const unread = unreadChatByFriend.get(fid) || 0;
+        const onlineDot = isOnline
+          ? '<span title="En línea" class="inline-block w-2 h-2 rounded-full shrink-0" style="background:var(--pos);"></span>'
+          : '<span title="Desconectado" class="inline-block w-2 h-2 rounded-full shrink-0 bg-[var(--border)]"></span>';
+        const unreadPill = unread > 0
+          ? `<span class="mono-num text-[9px] font-bold px-1.5 py-0.5 rounded-full btn-acc">${unread}</span>`
+          : '';
         return `
           <div class="p-3 flex items-center justify-between gap-2 ${isSel ? 'bg-acc-soft' : 'hover:bg-[var(--surface-2)]/60'}">
             <button type="button" data-action="open-friend-chat" data-friend-id="${Number(f.userId)}" class="text-left min-w-0 flex-1 cursor-pointer">
-              <div class="text-xs font-bold ${isSel ? 'text-acc' : 'text-main'} truncate">${escapeHtml(f.handle)}</div>
+              <div class="flex items-center gap-1.5">
+                ${onlineDot}
+                <span class="text-xs font-bold ${isSel ? 'text-acc' : 'text-main'} truncate">${escapeHtml(f.handle)}</span>
+                ${unreadPill}
+              </div>
               <div class="mono-num text-[10px] text-mut">${formatEur(f.collectionValueEur)} · ${f.totalCopies} copias</div>
             </button>
             <div class="flex items-center gap-1 shrink-0">
@@ -6905,6 +7197,8 @@ async function removeFriendshipById(friendshipId, modeLabel = 'eliminar') {
 async function openSocialChat(friendId) {
   const seq = ++socialChatSeq;
   activeChatFriendId = friendId;
+  unreadChatByFriend.delete(String(friendId));
+  updateFriendsNavBadge();
   closeFriendCollection({ skipHash: true });
   setSocialTab('friends');
   renderSocialOverview();
@@ -6917,21 +7211,33 @@ async function openSocialChat(friendId) {
 
   if (header && friend) {
     header.innerHTML = `
-      <div>
-        <span class="text-xs font-bold text-main">${escapeHtml(friend.handle)}</span>
-        <span class="mono-num text-[10px] text-mut ml-2">Colección: ${formatEur(friend.collectionValueEur)}</span>
+      <div class="min-w-0">
+        <div class="flex items-center gap-2">
+          <span class="text-xs font-bold text-main truncate">${escapeHtml(friend.handle)}</span>
+          <span id="social-chat-live-status" class="mono-num text-[10px]"></span>
+        </div>
+        <span class="mono-num text-[10px] text-mut">Colección: ${formatEur(friend.collectionValueEur)}</span>
       </div>
-      <button type="button" data-action="open-friend-collection" data-friend-id="${Number(friend.userId)}" class="px-2.5 py-1 rounded-[4px] bg-surf border border-ui hover:border-[var(--accent)] mono-num text-[10px] font-semibold text-main cursor-pointer">Ver colección</button>
+      <div class="flex items-center gap-1.5 shrink-0">
+        <button type="button" data-action="open-friend-collection" data-friend-id="${Number(friend.userId)}" data-initial-tab="collection" class="px-2.5 py-1 rounded-[4px] bg-surf border border-ui hover:border-[var(--accent)] mono-num text-[10px] font-semibold text-main cursor-pointer">Colección</button>
+        <button type="button" data-action="open-friend-collection" data-friend-id="${Number(friend.userId)}" data-initial-tab="decks" class="px-2.5 py-1 rounded-[4px] bg-surf border border-ui hover:border-[var(--accent)] mono-num text-[10px] font-semibold text-acc cursor-pointer">Mazos</button>
+      </div>
     `;
+    updateActiveChatHeaderStatus();
   }
-  if (input) { input.disabled = false; input.focus(); }
+  if (input) {
+    input.disabled = false;
+    input.oninput = handleSocialChatInputTyping;
+    input.focus();
+  }
   if (sendBtn) sendBtn.disabled = false;
   if (box) box.innerHTML = '<div class="py-8 text-center mono-num text-[11px] text-mut">Cargando mensajes...</div>';
 
   try {
     const msgs = await Api.social.getMessages(friendId);
     if (seq !== socialChatSeq || String(activeChatFriendId) !== String(friendId)) return;
-    renderSocialChatMessages(Array.isArray(msgs) ? msgs : []);
+    activeChatMessages = Array.isArray(msgs) ? msgs : [];
+    renderSocialChatMessages(activeChatMessages);
   } catch (err) {
     if (seq !== socialChatSeq || String(activeChatFriendId) !== String(friendId)) return;
     if (box) box.innerHTML = `<div class="py-8 text-center text-xs" style="color:var(--neg);">${escapeHtml(err.message || 'No se pudo cargar el chat')}</div>`;
@@ -6968,11 +7274,21 @@ async function sendSocialChatMessage() {
   const friendIdAtSend = activeChatFriendId;
   await withButtonLock(sendBtn, 'Enviando...', async () => {
     try {
-      await Api.social.sendMessage(friendIdAtSend, content);
+      clearTimeout(stopTypingTimer);
+      sendTypingSignal(false);
+      const saved = await Api.social.sendMessage(friendIdAtSend, content);
       if (input) input.value = '';
-      const msgs = await Api.social.getMessages(friendIdAtSend);
       if (String(activeChatFriendId) === String(friendIdAtSend)) {
-        renderSocialChatMessages(Array.isArray(msgs) ? msgs : []);
+        if (saved && saved.id) {
+          if (!activeChatMessages.some(m => String(m.id) === String(saved.id))) {
+            activeChatMessages.push(saved);
+          }
+          renderSocialChatMessages(activeChatMessages);
+        } else {
+          const msgs = await Api.social.getMessages(friendIdAtSend);
+          activeChatMessages = Array.isArray(msgs) ? msgs : [];
+          renderSocialChatMessages(activeChatMessages);
+        }
       }
     } catch (err) {
       showToast(err.message || 'No se pudo enviar el mensaje.', 'error');
@@ -7822,4 +8138,13 @@ async function deleteAdminNews(id) {
   } catch (err) {
     showToast(err.message || 'No se pudo eliminar la noticia.', 'error');
   }
+}
+
+// ============================================================================
+// 13. SERVICE WORKER (CACHÉ PERSISTENTE DE IMÁGENES SCRYFALL)
+// ============================================================================
+if ('serviceWorker' in navigator && (window.location.protocol === 'https:' || window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1')) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('/sw.js').catch(() => {});
+  });
 }

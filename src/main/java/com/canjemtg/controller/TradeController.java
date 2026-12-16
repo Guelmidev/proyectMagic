@@ -21,10 +21,11 @@ public class TradeController {
     private final TradeService tradeService;
 
     @GetMapping("/workbench")
-    @Operation(summary = "Cargar mesa de intercambio y propuestas")
+    @Operation(summary = "Cargar mesa de intercambio y propuestas (enviadas y recibidas)")
     public TradeWorkbenchResponse getWorkbench(
+            @RequestParam(required = false) String partner,
             @RequestHeader(value = "X-Auth-Token", required = false) String token) {
-        return tradeService.getWorkbench(token);
+        return tradeService.getWorkbench(token, partner);
     }
 
     @PostMapping

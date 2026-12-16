@@ -7,10 +7,13 @@ import com.canjemtg.dto.TradeDtos.TradeWorkbenchResponse;
 import com.canjemtg.dto.TradeDtos.UpdateTradeStatusRequest;
 import com.canjemtg.entity.AppUser;
 import com.canjemtg.entity.Card;
+import com.canjemtg.entity.Friendship;
 import com.canjemtg.entity.InventoryItem;
 import com.canjemtg.entity.TradeItem;
 import com.canjemtg.entity.TradeProposal;
+import com.canjemtg.repository.AppUserRepository;
 import com.canjemtg.repository.CardRepository;
+import com.canjemtg.repository.FriendshipRepository;
 import com.canjemtg.repository.InventoryItemRepository;
 import com.canjemtg.repository.TradeProposalRepository;
 import java.math.BigDecimal;
@@ -46,16 +49,37 @@ public class TradeService {
     private final TradeProposalRepository tradeProposalRepository;
     private final InventoryItemRepository inventoryItemRepository;
     private final CardRepository cardRepository;
+    private final AppUserRepository appUserRepository;
+    private final FriendshipRepository friendshipRepository;
     private final AuthService authService;
 
     @Transactional(readOnly = true)
     public TradeWorkbenchResponse getWorkbench(String token) {
+        return getWorkbench(token, null);
+    }
+
+    @Transactional(readOnly = true)
+    public TradeWorkbenchResponse getWorkbench(String token, String requestedPartner) {
         AppUser user = authService.resolveUser(token);
+
+        List<String> availablePartners = friendshipRepository.findAllInvolving(user).stream()
+                .filter(f -> "ACCEPTED".equalsIgnoreCase(f.getStatus()))
+                .map(f -> f.getRequester().getId().equals(user.getId()) ? f.getAddressee() : f.getRequester())
+                .map(AppUser::getHandle)
+                .filter(Objects::nonNull)
+                .sorted(String.CASE_INSENSITIVE_ORDER)
+                .toList();
+
+        String activePartner = normalizeHandle(requestedPartner);
+        if (activePartner == null || activePartner.equalsIgnoreCase(user.getHandle())) {
+            activePartner = !availablePartners.isEmpty() ? availablePartners.get(0) : DEFAULT_PARTNER;
+        }
 
         List<InventoryItem> inventory = inventoryItemRepository.findByOwnerOrderByIdAsc(user);
         List<TradeCardDto> myCards;
         if (!inventory.isEmpty()) {
             myCards = inventory.stream()
+                    .filter(inv -> inv.getCard() != null && inv.getQuantity() != null && inv.getQuantity() > 0)
                     .map(inv -> toTradeCardDto(inv.getCard(), inv.getConditionGrade(), inv.getUnitPrice()))
                     .toList();
         } else {
@@ -66,10 +90,21 @@ public class TradeService {
         }
 
         List<TradeCardDto> theirCards = new ArrayList<>();
-        for (String cardName : PARTNER_SHOWCASE_NAMES) {
-            Optional<Card> found = cardRepository.findFirstByNameIgnoreCase(cardName);
-            found.ifPresent(card -> theirCards.add(
-                    toTradeCardDto(card, card.getConditionGrade(), card.getPriceEur())));
+        Optional<AppUser> partnerUserOpt = appUserRepository.findByHandleIgnoreCase(activePartner);
+        if (partnerUserOpt.isPresent()) {
+            List<InventoryItem> partnerInv = inventoryItemRepository.findByOwnerOrderByIdAsc(partnerUserOpt.get());
+            for (InventoryItem inv : partnerInv) {
+                if (inv.getCard() != null && inv.getQuantity() != null && inv.getQuantity() > 0) {
+                    theirCards.add(toTradeCardDto(inv.getCard(), inv.getConditionGrade(), inv.getUnitPrice()));
+                }
+            }
+        }
+        if (theirCards.isEmpty()) {
+            for (String cardName : PARTNER_SHOWCASE_NAMES) {
+                Optional<Card> found = cardRepository.findFirstByNameIgnoreCase(cardName);
+                found.ifPresent(card -> theirCards.add(
+                        toTradeCardDto(card, card.getConditionGrade(), card.getPriceEur())));
+            }
         }
         if (theirCards.isEmpty()) {
             cardRepository.findAll().stream()
@@ -78,11 +113,13 @@ public class TradeService {
                             toTradeCardDto(card, card.getConditionGrade(), card.getPriceEur())));
         }
 
-        List<TradeProposalDto> proposals = tradeProposalRepository.findByProposerOrderByCreatedAtDesc(user).stream()
-                .map(this::toProposalDto)
+        List<TradeProposalDto> proposals = tradeProposalRepository
+                .findByProposerOrPartnerHandleIgnoreCaseOrderByCreatedAtDesc(user, user.getHandle())
+                .stream()
+                .map(p -> toProposalDto(p, user))
                 .toList();
 
-        return new TradeWorkbenchResponse(DEFAULT_PARTNER, myCards, theirCards, proposals);
+        return new TradeWorkbenchResponse(activePartner, availablePartners, myCards, theirCards, proposals);
     }
 
     @Transactional
@@ -104,9 +141,15 @@ public class TradeService {
         }
 
         AppUser user = authService.resolveUser(token);
-        String partner = (req != null && req.partnerHandle() != null && !req.partnerHandle().isBlank())
-                ? req.partnerHandle().trim()
-                : DEFAULT_PARTNER;
+        String partner = normalizeHandle(req != null ? req.partnerHandle() : null);
+        if (partner == null) {
+            partner = DEFAULT_PARTNER;
+        }
+        if (partner.equalsIgnoreCase(user.getHandle())) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "No puedes enviarte una propuesta de intercambio a ti mismo");
+        }
 
         TradeProposal proposal = new TradeProposal();
         proposal.setProposer(user);
@@ -135,7 +178,7 @@ public class TradeService {
         proposal.setTheirTotal(theirTotal.setScale(2, RoundingMode.HALF_UP));
 
         TradeProposal saved = tradeProposalRepository.save(proposal);
-        return toProposalDto(saved);
+        return toProposalDto(saved, user);
     }
 
     @Transactional
@@ -152,8 +195,16 @@ public class TradeService {
         }
 
         AppUser user = authService.resolveUser(token);
-        TradeProposal proposal = tradeProposalRepository.findByIdAndProposer(proposalId, user)
+        TradeProposal proposal = tradeProposalRepository.findById(proposalId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Propuesta de cambio no encontrada"));
+
+        boolean isProposer = proposal.getProposer() != null && proposal.getProposer().getId().equals(user.getId());
+        boolean isPartner = proposal.getPartnerHandle() != null
+                && proposal.getPartnerHandle().equalsIgnoreCase(user.getHandle());
+
+        if (!isProposer && !isPartner) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Propuesta de cambio no encontrada");
+        }
 
         if ("ACEPTADO".equalsIgnoreCase(proposal.getStatus())
                 || "RECHAZADO".equalsIgnoreCase(proposal.getStatus())) {
@@ -162,9 +213,103 @@ public class TradeService {
                     "No se puede modificar una propuesta ya cerrada");
         }
 
+        Optional<AppUser> partnerUserOpt = appUserRepository.findByHandleIgnoreCase(proposal.getPartnerHandle());
+        boolean hasRealPartner = partnerUserOpt.isPresent()
+                && !partnerUserOpt.get().getId().equals(proposal.getProposer().getId());
+
+        if ("ACEPTADO".equals(normalized) && hasRealPartner) {
+            if (!isPartner) {
+                throw new ResponseStatusException(
+                        HttpStatus.FORBIDDEN,
+                        "Solo " + proposal.getPartnerHandle() + " puede aceptar esta propuesta de intercambio");
+            }
+            transferInventoryForTrade(proposal, proposal.getProposer(), partnerUserOpt.get());
+        }
+
         proposal.setStatus(normalized);
         TradeProposal saved = tradeProposalRepository.save(proposal);
-        return toProposalDto(saved);
+        return toProposalDto(saved, user);
+    }
+
+    private void transferInventoryForTrade(TradeProposal proposal, AppUser proposer, AppUser partner) {
+        List<TradeItem> proposerCards = new ArrayList<>();
+        List<TradeItem> partnerCards = new ArrayList<>();
+        for (TradeItem item : proposal.getItems()) {
+            if ("MINE".equalsIgnoreCase(item.getSide())) {
+                proposerCards.add(item);
+            } else if ("THEIRS".equalsIgnoreCase(item.getSide())) {
+                partnerCards.add(item);
+            }
+        }
+
+        // 1. Validate both sides have the cards in their inventories
+        for (TradeItem item : proposerCards) {
+            requireInventoryCopy(proposer, item.getCard());
+        }
+        for (TradeItem item : partnerCards) {
+            requireInventoryCopy(partner, item.getCard());
+        }
+
+        // 2. Execute atomic transfers
+        for (TradeItem item : proposerCards) {
+            transferSingleCard(proposer, partner, item.getCard(), item.getConditionGrade(), item.getPriceEur());
+        }
+        for (TradeItem item : partnerCards) {
+            transferSingleCard(partner, proposer, item.getCard(), item.getConditionGrade(), item.getPriceEur());
+        }
+
+        proposer.setShipmentsCount((proposer.getShipmentsCount() != null ? proposer.getShipmentsCount() : 0) + 1);
+        partner.setShipmentsCount((partner.getShipmentsCount() != null ? partner.getShipmentsCount() : 0) + 1);
+        appUserRepository.save(proposer);
+        appUserRepository.save(partner);
+    }
+
+    private InventoryItem requireInventoryCopy(AppUser owner, Card card) {
+        return inventoryItemRepository.findByOwnerOrderByIdAsc(owner).stream()
+                .filter(inv -> inv.getCard() != null
+                        && inv.getCard().getId().equals(card.getId())
+                        && inv.getQuantity() != null
+                        && inv.getQuantity() > 0)
+                .findFirst()
+                .orElseThrow(() -> new ResponseStatusException(
+                        HttpStatus.CONFLICT,
+                        owner.getHandle() + " ya no dispone de " + card.getName() + " en su colección"));
+    }
+
+    private void transferSingleCard(AppUser from, AppUser to, Card card, String conditionGrade, BigDecimal unitPrice) {
+        InventoryItem source = requireInventoryCopy(from, card);
+        String effectiveCondition = source.getConditionGrade() != null
+                ? source.getConditionGrade()
+                : (conditionGrade != null ? conditionGrade : "NM");
+        BigDecimal effectivePrice = unitPrice != null
+                ? unitPrice
+                : (card.getPriceEur() != null ? card.getPriceEur() : BigDecimal.ZERO);
+
+        int remaining = source.getQuantity() - 1;
+        if (remaining <= 0) {
+            inventoryItemRepository.delete(source);
+        } else {
+            source.setQuantity(remaining);
+            inventoryItemRepository.save(source);
+        }
+
+        Optional<InventoryItem> destOpt = inventoryItemRepository
+                .findFirstByOwnerAndCardAndConditionGradeOrderByIdAsc(to, card, effectiveCondition);
+        if (destOpt.isPresent()) {
+            InventoryItem dest = destOpt.get();
+            dest.setQuantity(Math.min(999, (dest.getQuantity() != null ? dest.getQuantity() : 0) + 1));
+            inventoryItemRepository.save(dest);
+        } else {
+            inventoryItemRepository.save(new InventoryItem(to, card, 1, effectiveCondition, effectivePrice));
+        }
+    }
+
+    private String normalizeHandle(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return null;
+        }
+        String trimmed = raw.trim();
+        return trimmed.startsWith("@") ? trimmed : "@" + trimmed;
     }
 
     private TradeCardDto toTradeCardDto(Card card, String conditionGrade, BigDecimal priceEur) {
@@ -179,25 +324,45 @@ public class TradeService {
         );
     }
 
-    private TradeProposalDto toProposalDto(TradeProposal proposal) {
-        int myCount = 0;
-        int theirCount = 0;
+    private TradeProposalDto toProposalDto(TradeProposal proposal, AppUser viewer) {
+        List<String> proposerCardNames = new ArrayList<>();
+        List<String> partnerCardNames = new ArrayList<>();
         for (TradeItem item : proposal.getItems()) {
+            String cardName = item.getCard() != null ? item.getCard().getName() : "Carta";
             if ("MINE".equalsIgnoreCase(item.getSide())) {
-                myCount++;
+                proposerCardNames.add(cardName);
             } else if ("THEIRS".equalsIgnoreCase(item.getSide())) {
-                theirCount++;
+                partnerCardNames.add(cardName);
             }
         }
+
+        boolean isProposer = proposal.getProposer() != null && proposal.getProposer().getId().equals(viewer.getId());
+        String direction = isProposer ? "SENT" : "RECEIVED";
+        boolean isPending = "PENDIENTE".equalsIgnoreCase(proposal.getStatus());
+
+        Optional<AppUser> partnerUserOpt = appUserRepository.findByHandleIgnoreCase(proposal.getPartnerHandle());
+        boolean hasRealPartner = partnerUserOpt.isPresent()
+                && proposal.getProposer() != null
+                && !partnerUserOpt.get().getId().equals(proposal.getProposer().getId());
+
+        boolean canAccept = isPending && (!isProposer || !hasRealPartner);
+        boolean canReject = isPending;
+
         return new TradeProposalDto(
                 proposal.getId(),
+                proposal.getProposer() != null ? proposal.getProposer().getHandle() : "",
                 proposal.getPartnerHandle(),
+                direction,
                 proposal.getStatus(),
                 proposal.getMyTotal() != null ? proposal.getMyTotal().setScale(2, RoundingMode.HALF_UP) : BigDecimal.ZERO,
                 proposal.getTheirTotal() != null ? proposal.getTheirTotal().setScale(2, RoundingMode.HALF_UP) : BigDecimal.ZERO,
                 proposal.getCreatedAt(),
-                myCount,
-                theirCount
+                proposerCardNames.size(),
+                partnerCardNames.size(),
+                proposerCardNames,
+                partnerCardNames,
+                canAccept,
+                canReject
         );
     }
 }

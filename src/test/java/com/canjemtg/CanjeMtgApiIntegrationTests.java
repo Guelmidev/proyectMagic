@@ -712,11 +712,11 @@ class CanjeMtgApiIntegrationTests {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {
-                                  "status": "ACEPTADO"
+                                  "status": "RECHAZADO"
                                 }
                                 """))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.status", is("ACEPTADO")));
+                .andExpect(jsonPath("$.status", is("RECHAZADO")));
 
         mockMvc.perform(patch("/api/trades/{id}/status", proposalId.longValue())
                         .header("X-Auth-Token", token)
@@ -1204,5 +1204,123 @@ class CanjeMtgApiIntegrationTests {
                         .header("X-Auth-Token", tokenB))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.user.isMe", is(true)));
+    }
+
+    @Test
+    void twoUserTradeTransfersCardsBetweenInventories() throws Exception {
+        String tokenA = registerFreshUser("trader_a");
+        String tokenB = registerFreshUser("trader_b");
+
+        MvcResult ovB = mockMvc.perform(get("/api/social/overview").header("X-Auth-Token", tokenB))
+                .andExpect(status().isOk())
+                .andReturn();
+        String handleB = JsonPath.read(ovB.getResponse().getContentAsString(), "$.ranking[0].handle");
+
+        Card cardA = findSeededCard("ring");
+        Card cardB = findSeededCard("rhystic");
+
+        // A owns cardA; B owns cardB
+        mockMvc.perform(post("/api/inventory")
+                        .header("X-Auth-Token", tokenA)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                { "cardId": %d, "quantity": 1, "conditionGrade": "NM" }
+                                """.formatted(cardA.getId())))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(post("/api/inventory")
+                        .header("X-Auth-Token", tokenB)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                { "cardId": %d, "quantity": 1, "conditionGrade": "NM" }
+                                """.formatted(cardB.getId())))
+                .andExpect(status().isOk());
+
+        // A proposes trade to B
+        MvcResult propRes = mockMvc.perform(post("/api/trades")
+                        .header("X-Auth-Token", tokenA)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "partnerHandle": "%s",
+                                  "myCardIds": [%d],
+                                  "theirCardIds": [%d]
+                                }
+                                """.formatted(handleB, cardA.getId(), cardB.getId())))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.direction", is("SENT")))
+                .andExpect(jsonPath("$.canAccept", is(false)))
+                .andReturn();
+        Number proposalId = JsonPath.read(propRes.getResponse().getContentAsString(), "$.id");
+
+        // A cannot self-accept a real 2-user trade
+        mockMvc.perform(patch("/api/trades/{id}/status", proposalId.longValue())
+                        .header("X-Auth-Token", tokenA)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                { "status": "ACEPTADO" }
+                                """))
+                .andExpect(status().isForbidden());
+
+        // B sees it as RECEIVED with canAccept = true
+        mockMvc.perform(get("/api/trades/workbench")
+                        .header("X-Auth-Token", tokenB))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.proposals[0].id", is(proposalId.intValue())))
+                .andExpect(jsonPath("$.proposals[0].direction", is("RECEIVED")))
+                .andExpect(jsonPath("$.proposals[0].canAccept", is(true)));
+
+        // B accepts -> cards swap between A and B inventories
+        mockMvc.perform(patch("/api/trades/{id}/status", proposalId.longValue())
+                        .header("X-Auth-Token", tokenB)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                { "status": "ACEPTADO" }
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status", is("ACEPTADO")));
+
+        // Verify A now has cardB and no longer has cardA
+        mockMvc.perform(get("/api/inventory").header("X-Auth-Token", tokenA))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items", hasSize(1)))
+                .andExpect(jsonPath("$.items[0].cardId", is(cardB.getId().intValue())));
+
+        // Verify B now has cardA and no longer has cardB
+        mockMvc.perform(get("/api/inventory").header("X-Auth-Token", tokenB))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items", hasSize(1)))
+                .andExpect(jsonPath("$.items[0].cardId", is(cardA.getId().intValue())));
+    }
+
+    @Test
+    void forgotPasswordEndpointAlwaysReturnsGenericOkAndRejectsInvalidToken() throws Exception {
+        String suffix = UUID.randomUUID().toString().substring(0, 8);
+        String email = "recover_" + suffix + "@test.canje.gg";
+        mockMvc.perform(post("/api/auth/register")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "handle": "rec_%s",
+                                  "email": "%s",
+                                  "password": "oldpassword123"
+                                }
+                                """.formatted(suffix, email)))
+                .andExpect(status().isCreated());
+
+        mockMvc.perform(post("/api/auth/forgot-password")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                { "email": "%s" }
+                                """.formatted(email)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.message", containsString("30 minutos")));
+
+        mockMvc.perform(post("/api/auth/reset-password")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                { "token": "invalid-token-xyz", "newPassword": "newpassword123" }
+                                """))
+                .andExpect(status().isBadRequest());
     }
 }

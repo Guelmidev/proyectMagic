@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>CANJE · MTG — Mercado, Mazos, Intercambios y Colección</title>
-  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="stylesheet" href="css/tailwind.min.css" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link rel="preconnect" href="https://cards.scryfall.io" crossorigin />
@@ -624,7 +624,10 @@
           <div class="flex flex-wrap items-center justify-between gap-2">
             <div>
               <span class="mono-num text-[10px] uppercase text-mut">Mesa de Trueque Verificado</span>
-              <h1 class="text-base font-bold text-main">Intercambio activo con <span id="trade-partner-title" class="text-acc">@iker_mtg</span></h1>
+              <div class="flex flex-wrap items-center gap-2 mt-0.5">
+                <h1 class="text-base font-bold text-main">Intercambio activo con <span id="trade-partner-title" class="text-acc">@iker_mtg</span></h1>
+                <select id="trade-partner-select" onchange="changeTradePartner(this.value)" aria-label="Elegir amigo para intercambiar" class="hidden h-7 px-2 rounded-[4px] bg-main border border-ui focus:border-[var(--accent)] mono-num text-[11px] text-main"></select>
+              </div>
             </div>
             <div class="flex flex-wrap items-center gap-2">
               <span id="trade-diff-badge" class="mono-num text-xs font-bold px-2.5 py-1 rounded-[4px] solid-badge">Diferencia: €0,00 · Equilibrado</span>
@@ -1362,6 +1365,47 @@
           <button id="login-submit-btn" type="submit" class="w-full py-2 rounded-[4px] btn-acc mono-num text-xs font-semibold cursor-pointer">
             Entrar a mi cuenta
           </button>
+          <div class="text-center pt-1">
+            <button type="button" onclick="setAuthTab('forgot')" class="mono-num text-[11px] text-acc hover:underline cursor-pointer">
+              ¿Olvidaste tu contraseña?
+            </button>
+          </div>
+        </form>
+
+        <!-- Formulario Recuperar Contraseña (paso 1: correo) -->
+        <form id="auth-forgot-form" onsubmit="event.preventDefault(); submitForgotPassword();" class="hidden space-y-3">
+          <div class="p-2 rounded-[4px] bg-main border border-ui mono-num text-[10px] text-mut">
+            Te enviaremos un enlace y código temporal de 30 minutos para restablecer tu clave.
+          </div>
+          <div class="space-y-1">
+            <label for="forgot-email-input" class="mono-num text-[10px] font-bold uppercase text-mut block">Correo de tu cuenta</label>
+            <input id="forgot-email-input" type="email" autocomplete="email" placeholder="nombre@correo.com" class="w-full h-8 px-2.5 rounded-[4px] bg-main border border-ui focus:border-[var(--accent)] mono-num text-xs text-main" required />
+          </div>
+          <button id="forgot-submit-btn" type="submit" class="w-full py-2 rounded-[4px] btn-acc mono-num text-xs font-semibold cursor-pointer">
+            Enviar enlace de recuperación
+          </button>
+          <div class="flex items-center justify-between pt-1 mono-num text-[11px]">
+            <button type="button" onclick="setAuthTab('login')" class="text-mut hover:text-main cursor-pointer">← Volver</button>
+            <button type="button" onclick="setAuthTab('reset')" class="text-acc hover:underline cursor-pointer">Ya tengo un código</button>
+          </div>
+        </form>
+
+        <!-- Formulario Restablecer Contraseña (paso 2: código + nueva clave) -->
+        <form id="auth-reset-form" onsubmit="event.preventDefault(); submitResetPassword();" class="hidden space-y-3">
+          <div class="space-y-1">
+            <label for="reset-token-input" class="mono-num text-[10px] font-bold uppercase text-mut block">Código de recuperación</label>
+            <input id="reset-token-input" type="text" placeholder="Pega el código recibido por correo" class="w-full h-8 px-2.5 rounded-[4px] bg-main border border-ui focus:border-[var(--accent)] mono-num text-xs text-main" required />
+          </div>
+          <div class="space-y-1">
+            <label for="reset-pass-input" class="mono-num text-[10px] font-bold uppercase text-mut block">Nueva contraseña</label>
+            <input id="reset-pass-input" type="password" autocomplete="new-password" minlength="6" maxlength="100" placeholder="Mínimo 6 caracteres" class="w-full h-8 px-2.5 rounded-[4px] bg-main border border-ui focus:border-[var(--accent)] mono-num text-xs text-main" required />
+          </div>
+          <button id="reset-submit-btn" type="submit" class="w-full py-2 rounded-[4px] btn-acc mono-num text-xs font-semibold cursor-pointer">
+            Guardar nueva contraseña
+          </button>
+          <div class="text-center pt-1">
+            <button type="button" onclick="setAuthTab('login')" class="mono-num text-[11px] text-mut hover:text-main cursor-pointer">← Volver a iniciar sesión</button>
+          </div>
         </form>
 
         <!-- Formulario Crear Cuenta -->

@@ -19,3 +19,9 @@ OG_ADMIN_PASSWORD=tu_password_admin
 H2_CONSOLE_ENABLED=true
 SWAGGER_ENABLED=true
 SEED_DEMO_USERS=true
+
+# Correo real opcional para recuperación de contraseña (Resend o Brevo)
+RESEND_API_KEY=
+BREVO_API_KEY=
+MAIL_FROM=CANJE MTG <onboarding@resend.dev>
+APP_PUBLIC_URL=http://localhost:8080

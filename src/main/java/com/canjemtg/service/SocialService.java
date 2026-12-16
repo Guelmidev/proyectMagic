@@ -19,6 +19,7 @@ import com.canjemtg.repository.DeckRepository;
 import com.canjemtg.repository.DirectMessageRepository;
 import com.canjemtg.repository.FriendshipRepository;
 import com.canjemtg.repository.InventoryItemRepository;
+import com.canjemtg.websocket.SocialWebSocketHandler;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.util.ArrayList;
@@ -47,6 +48,7 @@ public class SocialService {
     private final InventoryItemRepository inventoryItemRepository;
     private final DeckRepository deckRepository;
     private final DeckService deckService;
+    private final SocialWebSocketHandler socialWebSocketHandler;
 
     @Transactional(readOnly = true)
     public SocialOverviewDto getOverview(String token) {
@@ -156,6 +158,7 @@ public class SocialService {
         }
 
         friendshipRepository.save(new Friendship(me, target, "PENDING"));
+        socialWebSocketHandler.pushSocialUpdate(target.getId(), "friend_request");
         return getOverview(token);
     }
 
@@ -169,6 +172,7 @@ public class SocialService {
         }
         f.setStatus("ACCEPTED");
         friendshipRepository.save(f);
+        socialWebSocketHandler.pushSocialUpdate(f.getRequester().getId(), "friend_accepted");
         return getOverview(token);
     }
 
@@ -180,7 +184,11 @@ public class SocialService {
         if (!f.getRequester().getId().equals(me.getId()) && !f.getAddressee().getId().equals(me.getId())) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "No tienes permiso para modificar esta relación");
         }
+        Long otherId = f.getRequester().getId().equals(me.getId())
+                ? f.getAddressee().getId()
+                : f.getRequester().getId();
         friendshipRepository.delete(f);
+        socialWebSocketHandler.pushSocialUpdate(otherId, "friend_removed");
         return getOverview(token);
     }
 
@@ -205,6 +213,7 @@ public class SocialService {
             trimmed = trimmed.substring(0, 1000);
         }
         DirectMessage saved = directMessageRepository.save(new DirectMessage(me, friend, trimmed));
+        socialWebSocketHandler.pushDirectMessage(friend.getId(), toMessageDto(saved, friend));
         return toMessageDto(saved, me);
     }
 

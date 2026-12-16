@@ -10,5 +10,7 @@ public interface TradeProposalRepository extends JpaRepository<TradeProposal, Lo
 
     List<TradeProposal> findByProposerOrderByCreatedAtDesc(AppUser proposer);
 
+    List<TradeProposal> findByProposerOrPartnerHandleIgnoreCaseOrderByCreatedAtDesc(AppUser proposer, String partnerHandle);
+
     Optional<TradeProposal> findByIdAndProposer(Long id, AppUser proposer);
 }
