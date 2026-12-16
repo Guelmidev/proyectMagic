@@ -103,6 +103,8 @@ public class DataSeeder implements CommandLineRunner {
             return;
         }
 
+        boolean socialFirstSeed = appUserRepository.findByHandleIgnoreCase("@lucia_edh").isEmpty();
+
         AppUser iker = ensureUser("@iker_mtg", "iker@canje.gg", 99.4, 64);
         AppUser lucia = ensureUser("@lucia_edh", "lucia@canje.gg", 99.9, 92);
         AppUser marcos = ensureUser("@marcos_modern", "marcos@canje.gg", 98.7, 41);
@@ -121,22 +123,24 @@ public class DataSeeder implements CommandLineRunner {
         seedFriendCollectionAndDeck(marcos, "Marcos Modern Brew", "Modern", sampleCards, 4, 6);
         seedFriendCollectionAndDeck(sofia, "Sofía Pauper", "Pauper", sampleCards, 1, 5);
 
-        if (friendshipRepository.findBetween(demoUser, iker).isEmpty()) {
-            friendshipRepository.save(new Friendship(demoUser, iker, "ACCEPTED"));
-        }
-        if (friendshipRepository.findBetween(demoUser, lucia).isEmpty()) {
-            friendshipRepository.save(new Friendship(lucia, demoUser, "ACCEPTED"));
-        }
-        if (friendshipRepository.findBetween(demoUser, marcos).isEmpty()) {
-            friendshipRepository.save(new Friendship(marcos, demoUser, "PENDING"));
-        }
+        if (socialFirstSeed) {
+            if (friendshipRepository.findAllBetween(demoUser, iker).isEmpty()) {
+                friendshipRepository.save(new Friendship(demoUser, iker, "ACCEPTED"));
+            }
+            if (friendshipRepository.findAllBetween(demoUser, lucia).isEmpty()) {
+                friendshipRepository.save(new Friendship(lucia, demoUser, "ACCEPTED"));
+            }
+            if (friendshipRepository.findAllBetween(demoUser, marcos).isEmpty()) {
+                friendshipRepository.save(new Friendship(marcos, demoUser, "PENDING"));
+            }
 
-        if (directMessageRepository.findConversation(demoUser, iker).isEmpty()) {
-            directMessageRepository.save(new DirectMessage(iker, demoUser, "¡Buenas! Acabo de subir mi carpeta nueva por si te interesa algún cambio."));
-            directMessageRepository.save(new DirectMessage(demoUser, iker, "¡Genial! Ahora mismo miro tu colección en el ranking."));
-        }
-        if (directMessageRepository.findConversation(demoUser, lucia).isEmpty()) {
-            directMessageRepository.save(new DirectMessage(lucia, demoUser, "Cuando quieras echamos una mesa de Commander con el mazo nuevo."));
+            if (directMessageRepository.findConversation(demoUser, iker).isEmpty()) {
+                directMessageRepository.save(new DirectMessage(iker, demoUser, "¡Buenas! Acabo de subir mi carpeta nueva por si te interesa algún cambio."));
+                directMessageRepository.save(new DirectMessage(demoUser, iker, "¡Genial! Ahora mismo miro tu colección en el ranking."));
+            }
+            if (directMessageRepository.findConversation(demoUser, lucia).isEmpty()) {
+                directMessageRepository.save(new DirectMessage(lucia, demoUser, "Cuando quieras echamos una mesa de Commander con el mazo nuevo."));
+            }
         }
     }
 

@@ -15,6 +15,7 @@ import com.canjemtg.repository.InventoryItemRepository;
 import com.canjemtg.repository.WishlistItemRepository;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
@@ -24,6 +25,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.ThreadLocalRandom;
 import lombok.RequiredArgsConstructor;
@@ -168,9 +170,11 @@ public class CardService {
         Set<Long> ownedIds = new HashSet<>();
         Map<String, Integer> colorAffinity = new HashMap<>();
         Set<String> preferredFormats = new HashSet<>();
+        Long userId = null;
 
         try {
             AppUser user = authService.resolveUser(token);
+            userId = user.getId();
             for (InventoryItem item : inventoryItemRepository.findByOwnerOrderByIdAsc(user)) {
                 if (item.getCard() != null && item.getCard().getId() != null) {
                     ownedIds.add(item.getCard().getId());
@@ -198,20 +202,23 @@ public class CardService {
         }
 
         int totalColorWeight = colorAffinity.values().stream().mapToInt(Integer::intValue).sum();
-        int poolTarget = Math.max(offset + limit + 120, 320);
+        int poolTarget = shuffle ? Math.max(offset + limit + 120, 320) : Math.max(660, offset + limit);
 
         Map<Long, Card> candidateMap = new LinkedHashMap<>();
         for (Card c : cardRepository.findPopularCards(poolTarget)) {
             candidateMap.put(c.getId(), c);
         }
-        for (Card c : cardRepository.findTopMovers(Math.max(80, limit * 2))) {
+        for (Card c : cardRepository.findTopMovers(shuffle ? Math.max(80, limit * 2) : 120)) {
             candidateMap.putIfAbsent(c.getId(), c);
         }
-        for (Card c : cardRepository.findRandomPlayableCards(60)) {
-            candidateMap.putIfAbsent(c.getId(), c);
+        if (shuffle) {
+            for (Card c : cardRepository.findRandomPlayableCards(60)) {
+                candidateMap.putIfAbsent(c.getId(), c);
+            }
         }
 
-        double jitterMax = shuffle ? 28.0 : (offset > 0 ? 6.0 : 12.0);
+        LocalDate today = LocalDate.now();
+        long seedUserId = userId != null ? userId : 0L;
         record ScoredCard(Card card, double score) {}
 
         List<ScoredCard> scored = new ArrayList<>(candidateMap.size());
@@ -258,11 +265,17 @@ public class CardService {
                 }
             }
 
-            score += ThreadLocalRandom.current().nextDouble(0.0, jitterMax);
+            if (shuffle) {
+                score += ThreadLocalRandom.current().nextDouble(0.0, 28.0);
+            } else {
+                int seed = Objects.hash(seedUserId, today, card.getId());
+                score += (Math.floorMod(seed, 1000) / 1000.0) * 6.0;
+            }
             scored.add(new ScoredCard(card, score));
         }
 
-        scored.sort(Comparator.comparingDouble(ScoredCard::score).reversed());
+        scored.sort(Comparator.comparingDouble(ScoredCard::score).reversed()
+                .thenComparing(sc -> sc.card().getId()));
         return scored.stream()
                 .skip(offset)
                 .limit(limit)

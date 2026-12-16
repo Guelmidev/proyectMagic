@@ -97,7 +97,7 @@ public class DeckService {
         Deck deck = deckRepository.findByIdAndOwner(deckId, user)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Mazo no encontrado"));
 
-        Map<Long, Integer> ownedByCardId = computeOwnedMap(user);
+        OwnedMaps ownedMaps = computeOwnedMaps(user);
         List<InventoryItem> existingItems = inventoryItemRepository.findByOwnerOrderByIdAsc(user);
         Map<Long, InventoryItem> nmItemByCardId = new HashMap<>();
         for (InventoryItem item : existingItems) {
@@ -111,33 +111,36 @@ public class DeckService {
             if (card == null || dc.getQuantity() == null || dc.getQuantity() <= 0) {
                 continue;
             }
-            int owned = ownedByCardId.getOrDefault(card.getId(), 0);
+            int owned = resolveOwnedQty(ownedMaps, card);
             int missing = Math.max(0, dc.getQuantity() - owned);
             if (missing <= 0) {
                 continue;
             }
             InventoryItem existingNm = nmItemByCardId.get(card.getId());
             if (existingNm != null) {
-                existingNm.setQuantity((existingNm.getQuantity() != null ? existingNm.getQuantity() : 0) + missing);
+                existingNm.setQuantity(Math.min(999, (existingNm.getQuantity() != null ? existingNm.getQuantity() : 0) + missing));
                 inventoryItemRepository.save(existingNm);
             } else {
                 BigDecimal unitPrice = card.getPriceEur() != null ? card.getPriceEur() : BigDecimal.ZERO;
-                InventoryItem created = new InventoryItem(user, card, missing, "NM", unitPrice);
+                InventoryItem created = new InventoryItem(user, card, Math.min(999, missing), "NM", unitPrice);
                 InventoryItem saved = inventoryItemRepository.save(created);
                 nmItemByCardId.put(card.getId(), saved);
             }
-            ownedByCardId.put(card.getId(), owned + missing);
+            ownedMaps.byCardId().merge(card.getId(), missing, Integer::sum);
+            if (card.getName() != null) {
+                ownedMaps.byCardName().merge(card.getName().trim().toLowerCase(Locale.ROOT), missing, Integer::sum);
+            }
         }
 
-        return toDeckDto(deck, ownedByCardId);
+        return toDeckDto(deck, ownedMaps);
     }
 
     @Transactional(readOnly = true)
     public List<DeckDto> listDecks(String token) {
         AppUser user = authService.resolveUser(token);
-        Map<Long, Integer> ownedByCardId = computeOwnedMap(user);
+        OwnedMaps ownedMaps = computeOwnedMaps(user);
         return deckRepository.findByOwnerOrderByIdAsc(user).stream()
-                .map(deck -> toDeckDto(deck, ownedByCardId))
+                .map(deck -> toDeckDto(deck, ownedMaps))
                 .toList();
     }
 
@@ -147,7 +150,7 @@ public class DeckService {
         String format = normalizeFormat(req.format());
         Deck deck = new Deck(user, req.name().trim(), format);
         Deck saved = deckRepository.save(deck);
-        return toDeckDto(saved, computeOwnedMap(user));
+        return toDeckDto(saved, computeOwnedMaps(user));
     }
 
     @Transactional
@@ -170,7 +173,7 @@ public class DeckService {
             }
         }
         Deck saved = deckRepository.save(deck);
-        return toDeckDto(saved, computeOwnedMap(user));
+        return toDeckDto(saved, computeOwnedMaps(user));
     }
 
     @Transactional
@@ -208,9 +211,11 @@ public class DeckService {
 
         int currentQty = existing != null ? existing.getQuantity() : 0;
         int newQty = currentQty + req.delta();
+        int totalSameNameQty = countCopiesByCardName(deck, card.getName());
+        int newTotalSameNameQty = totalSameNameQty + req.delta();
         int maxCopies = maxCopiesForFormat(deck.getFormat(), card);
 
-        if (newQty > maxCopies) {
+        if (req.delta() > 0 && newTotalSameNameQty > maxCopies) {
             throw new ResponseStatusException(
                     HttpStatus.BAD_REQUEST,
                     "El formato " + deck.getFormat() + " permite un máximo de " + maxCopies + " copia(s) de " + card.getName());
@@ -230,7 +235,7 @@ public class DeckService {
         }
 
         Deck saved = deckRepository.save(deck);
-        return toDeckDto(saved, computeOwnedMap(user));
+        return toDeckDto(saved, computeOwnedMaps(user));
     }
 
     @Transactional
@@ -246,7 +251,7 @@ public class DeckService {
         String normalized = normalizeCategoryName(req.category());
         target.setCategory(normalized);
         Deck saved = deckRepository.save(deck);
-        return toDeckDto(saved, computeOwnedMap(user));
+        return toDeckDto(saved, computeOwnedMaps(user));
     }
 
     @Transactional
@@ -261,6 +266,13 @@ public class DeckService {
                 .filter(dc -> dc.getId().equals(deckCardId))
                 .findFirst()
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Carta no encontrada en el mazo"));
+
+        if (target.getCard() == null || target.getCard().getName() == null
+                || !target.getCard().getName().trim().equalsIgnoreCase(chosenPrint.name().trim())) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "La edición seleccionada no corresponde a la carta del mazo");
+        }
 
         CardDto importedDto = scryfallService.importCard(chosenPrint);
         Card newCard = cardRepository.findById(importedDto.id())
@@ -281,7 +293,7 @@ public class DeckService {
         }
 
         Deck saved = deckRepository.save(deck);
-        return toDeckDto(saved, computeOwnedMap(user));
+        return toDeckDto(saved, computeOwnedMaps(user));
     }
 
     @Transactional
@@ -362,8 +374,10 @@ public class DeckService {
 
             int maxCopies = maxCopiesForFormat(deck.getFormat(), card);
             int currentQty = existing != null ? existing.getQuantity() : 0;
-            int targetQty = Math.min(maxCopies, currentQty + qty);
-            int added = Math.max(0, targetQty - currentQty);
+            int totalSameNameQty = countCopiesByCardName(deck, card.getName());
+            int remainingAllowed = Math.max(0, maxCopies - totalSameNameQty);
+            int added = Math.min(qty, remainingAllowed);
+            int targetQty = currentQty + added;
 
             if (existing != null) {
                 existing.setQuantity(targetQty);
@@ -378,7 +392,7 @@ public class DeckService {
         }
 
         Deck saved = deckRepository.save(deck);
-        return new DeckImportResultDto(toDeckDto(saved, computeOwnedMap(user)), importedCount, notFound);
+        return new DeckImportResultDto(toDeckDto(saved, computeOwnedMaps(user)), importedCount, notFound);
     }
 
     private String stripDeckLineDecorations(String raw) {
@@ -386,14 +400,14 @@ public class DeckService {
             return "";
         }
         String cleaned = raw.trim();
-        // Remove Archidekt category tags like [Counters], [Land], [Commander{top}], [Sac Outlet]
+        // Remove Archidekt category tags like [Counters], [Land], [Tax], [Commander{top}], [Sac Outlet]
         // Only strip bracket blocks that are NOT a bare 2-5 char set code right at the end when no (set) exists
         if (cleaned.contains("(")) {
             cleaned = cleaned.replaceAll("\\s*\\[[^\\]]*\\]", "");
         } else {
-            // Strip multi-word or braced Archidekt tags like [Commander{top}], [Sac Outlet], [Counters]
+            // Strip multi-word, braced, or title-case Archidekt tags like [Commander{top}], [Sac Outlet], [Tax]
             // while preserving classic [SET] codes of 2-5 uppercase/alphanumeric chars if alone
-            cleaned = cleaned.replaceAll("\\s*\\[(?:[^\\]]*\\{[^\\]]*\\}|[^\\]]*\\s+[^\\]]*|[A-Z][a-z]{3,})\\]", "");
+            cleaned = cleaned.replaceAll("\\s*\\[(?:[^\\]]*\\{[^\\]]*\\}|[^\\]]*\\s+[^\\]]*|[A-Z][a-z]{2,})\\]", "");
         }
         // Remove Moxfield tags (#tag) and category markers (^Category^)
         cleaned = cleaned.replaceAll("\\s+#\\S+", "");
@@ -585,16 +599,55 @@ public class DeckService {
         return CAT_ARTIFACTS_ENCHANTMENTS;
     }
 
-    private Map<Long, Integer> computeOwnedMap(AppUser user) {
-        Map<Long, Integer> map = new HashMap<>();
-        for (InventoryItem item : inventoryItemRepository.findByOwnerOrderByIdAsc(user)) {
-            Long cardId = item.getCard().getId();
-            map.merge(cardId, item.getQuantity() != null ? item.getQuantity() : 0, Integer::sum);
+    private int countCopiesByCardName(Deck deck, String cardName) {
+        if (deck == null || deck.getCards() == null || cardName == null || cardName.isBlank()) {
+            return 0;
         }
-        return map;
+        String normalized = cardName.trim();
+        int total = 0;
+        for (DeckCard dc : deck.getCards()) {
+            if (dc.getCard() != null && dc.getCard().getName() != null
+                    && dc.getCard().getName().trim().equalsIgnoreCase(normalized)) {
+                total += dc.getQuantity() != null ? dc.getQuantity() : 0;
+            }
+        }
+        return total;
     }
 
-    private DeckDto toDeckDto(Deck deck, Map<Long, Integer> ownedByCardId) {
+    private record OwnedMaps(Map<Long, Integer> byCardId, Map<String, Integer> byCardName) {
+    }
+
+    private OwnedMaps computeOwnedMaps(AppUser user) {
+        Map<Long, Integer> byId = new HashMap<>();
+        Map<String, Integer> byName = new HashMap<>();
+        for (InventoryItem item : inventoryItemRepository.findByOwnerOrderByIdAsc(user)) {
+            if (item.getCard() == null) {
+                continue;
+            }
+            int qty = item.getQuantity() != null ? item.getQuantity() : 0;
+            if (qty <= 0) {
+                continue;
+            }
+            byId.merge(item.getCard().getId(), qty, Integer::sum);
+            if (item.getCard().getName() != null) {
+                byName.merge(item.getCard().getName().trim().toLowerCase(Locale.ROOT), qty, Integer::sum);
+            }
+        }
+        return new OwnedMaps(byId, byName);
+    }
+
+    private int resolveOwnedQty(OwnedMaps ownedMaps, Card card) {
+        if (ownedMaps == null || card == null) {
+            return 0;
+        }
+        int byId = ownedMaps.byCardId().getOrDefault(card.getId(), 0);
+        int byName = card.getName() != null
+                ? ownedMaps.byCardName().getOrDefault(card.getName().trim().toLowerCase(Locale.ROOT), 0)
+                : 0;
+        return Math.max(byId, byName);
+    }
+
+    private DeckDto toDeckDto(Deck deck, OwnedMaps ownedMaps) {
         Map<String, List<DeckCardDto>> grouped = new LinkedHashMap<>();
 
         List<DeckCard> sortedCards = deck.getCards().stream()
@@ -621,7 +674,7 @@ public class DeckService {
                     c.getImageNormalUrl(),
                     c.getImageSmallUrl(),
                     dc.getQuantity(),
-                    ownedByCardId.getOrDefault(c.getId(), 0),
+                    resolveOwnedQty(ownedMaps, c),
                     CardMapper.splitCsv(c.getFormats()),
                     cat
             );

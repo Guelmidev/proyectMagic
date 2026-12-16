@@ -75,17 +75,19 @@ public class CartOrderService {
                 ? (card.getSeller() != null ? card.getSeller() : OPTIMIZED_SELLER)
                 : req.seller().trim();
 
-        BigDecimal basePrice = (card.getPriceEur() != null ? card.getPriceEur() : BigDecimal.ONE)
-                .setScale(2, RoundingMode.HALF_UP);
+        BigDecimal basePrice = safeCardPrice(card);
         BigDecimal unitPrice;
         String defaultCondition;
         if ("DeckLabES".equalsIgnoreCase(seller)) {
             seller = "DeckLabES";
-            unitPrice = basePrice.multiply(BigDecimal.valueOf(1.04)).setScale(2, RoundingMode.HALF_UP);
+            unitPrice = basePrice.multiply(new BigDecimal("1.04")).setScale(2, RoundingMode.HALF_UP);
             defaultCondition = "NM";
         } else if ("NorteCards".equalsIgnoreCase(seller)) {
             seller = "NorteCards";
-            unitPrice = basePrice.multiply(BigDecimal.valueOf(0.96)).setScale(2, RoundingMode.HALF_UP);
+            unitPrice = basePrice.multiply(new BigDecimal("0.96")).setScale(2, RoundingMode.HALF_UP);
+            if (unitPrice.compareTo(new BigDecimal("0.10")) < 0) {
+                unitPrice = new BigDecimal("0.10");
+            }
             defaultCondition = "EX";
         } else {
             unitPrice = basePrice;
@@ -110,6 +112,8 @@ public class CartOrderService {
         int newQty = item.getQuantity() + delta;
         if (newQty <= 0) {
             cartItemRepository.delete(item);
+        } else if (newQty > 99) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "La cantidad máxima por artículo es 99");
         } else {
             item.setQuantity(newQty);
             cartItemRepository.save(item);
@@ -138,11 +142,11 @@ public class CartOrderService {
                                 card,
                                 OPTIMIZED_SELLER,
                                 "NM",
-                                card.getPriceEur().setScale(2, RoundingMode.HALF_UP),
-                                item.getQuantity()
+                                safeCardPrice(card),
+                                Math.min(99, item.getQuantity())
                         ));
             } else {
-                merged.setQuantity(merged.getQuantity() + item.getQuantity());
+                merged.setQuantity(Math.min(99, merged.getQuantity() + item.getQuantity()));
             }
         }
 
@@ -171,7 +175,7 @@ public class CartOrderService {
             if (missing > 0) {
                 String seller = card.getSeller() != null ? card.getSeller() : OPTIMIZED_SELLER;
                 String cond = card.getConditionGrade() != null ? card.getConditionGrade() : "NM";
-                mergeCartItem(user, card, seller, cond, card.getPriceEur().setScale(2, RoundingMode.HALF_UP), missing);
+                mergeCartItem(user, card, seller, cond, safeCardPrice(card), Math.min(99, missing));
                 addedCopies += missing;
             }
         }
@@ -212,13 +216,23 @@ public class CartOrderService {
                     .findByOwnerAndCardAndConditionGrade(user, ci.getCard(), ci.getConditionGrade());
             if (invOpt.isPresent()) {
                 InventoryItem inv = invOpt.get();
-                inv.setQuantity(inv.getQuantity() + ci.getQuantity());
+                int oldQty = inv.getQuantity() != null ? Math.max(0, inv.getQuantity()) : 0;
+                int addQty = ci.getQuantity() != null ? Math.max(0, ci.getQuantity()) : 0;
+                BigDecimal buyPrice = ci.getUnitPrice() != null ? ci.getUnitPrice() : safeCardPrice(ci.getCard());
+                BigDecimal oldUnitPrice = inv.getUnitPrice() != null ? inv.getUnitPrice() : buyPrice;
+                if (oldQty + addQty > 0) {
+                    BigDecimal weightedAvg = oldUnitPrice.multiply(BigDecimal.valueOf(oldQty))
+                            .add(buyPrice.multiply(BigDecimal.valueOf(addQty)))
+                            .divide(BigDecimal.valueOf(oldQty + addQty), 2, RoundingMode.HALF_UP);
+                    inv.setUnitPrice(weightedAvg);
+                }
+                inv.setQuantity(Math.min(999, oldQty + addQty));
                 inventoryItemRepository.save(inv);
             } else {
                 inventoryItemRepository.save(new InventoryItem(
                         user,
                         ci.getCard(),
-                        ci.getQuantity(),
+                        Math.min(999, ci.getQuantity()),
                         ci.getConditionGrade(),
                         ci.getUnitPrice()
                 ));
@@ -261,6 +275,11 @@ public class CartOrderService {
                 .toList();
     }
 
+    private BigDecimal safeCardPrice(Card card) {
+        return (card != null && card.getPriceEur() != null ? card.getPriceEur() : BigDecimal.ONE)
+                .setScale(2, RoundingMode.HALF_UP);
+    }
+
     private void mergeCartItem(
             AppUser user,
             Card card,
@@ -272,10 +291,10 @@ public class CartOrderService {
                 .findByOwnerAndCardAndSellerAndConditionGrade(user, card, seller, conditionGrade);
         if (existing.isPresent()) {
             CartItem item = existing.get();
-            item.setQuantity(item.getQuantity() + quantity);
+            item.setQuantity(Math.min(99, item.getQuantity() + quantity));
             cartItemRepository.save(item);
         } else {
-            cartItemRepository.save(new CartItem(user, card, seller, conditionGrade, unitPrice, quantity));
+            cartItemRepository.save(new CartItem(user, card, seller, conditionGrade, unitPrice, Math.min(99, quantity)));
         }
     }
 

@@ -70,7 +70,10 @@ public class InventoryService {
         Card card = cardRepository.findById(req.cardId())
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Carta no encontrada"));
 
-        int qty = (req.quantity() != null && req.quantity() > 0) ? req.quantity() : 1;
+        if (req.quantity() != null && (req.quantity() <= 0 || req.quantity() > 999)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "La cantidad debe estar entre 1 y 999");
+        }
+        int qty = req.quantity() != null ? req.quantity() : 1;
         String condition = (req.conditionGrade() == null || req.conditionGrade().isBlank())
                 ? "NM"
                 : req.conditionGrade().trim().toUpperCase(Locale.ROOT);
@@ -89,6 +92,8 @@ public class InventoryService {
 
         if (req == null || req.quantity() == null || req.quantity() <= 0) {
             inventoryItemRepository.delete(item);
+        } else if (req.quantity() > 999) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "La cantidad máxima permitida es 999");
         } else {
             item.setQuantity(req.quantity());
             inventoryItemRepository.save(item);
@@ -254,17 +259,17 @@ public class InventoryService {
             InventoryItem existing = existingOpt.get();
             int oldQty = existing.getQuantity() != null ? existing.getQuantity() : 0;
             BigDecimal oldUnitPrice = existing.getUnitPrice() != null ? existing.getUnitPrice() : normalizedNewPrice;
-            int totalQty = oldQty + addQty;
+            int totalQty = Math.min(999, oldQty + addQty);
 
             BigDecimal weightedAvg = oldUnitPrice.multiply(BigDecimal.valueOf(oldQty))
                     .add(normalizedNewPrice.multiply(BigDecimal.valueOf(addQty)))
-                    .divide(BigDecimal.valueOf(totalQty), 2, RoundingMode.HALF_UP);
+                    .divide(BigDecimal.valueOf(oldQty + addQty), 2, RoundingMode.HALF_UP);
 
             existing.setQuantity(totalQty);
             existing.setUnitPrice(weightedAvg);
             inventoryItemRepository.save(existing);
         } else {
-            inventoryItemRepository.save(new InventoryItem(user, card, addQty, condition, normalizedNewPrice));
+            inventoryItemRepository.save(new InventoryItem(user, card, Math.min(999, addQty), condition, normalizedNewPrice));
         }
     }
 
@@ -461,9 +466,9 @@ public class InventoryService {
 
     private Optional<Card> resolveOrImportCard(String cardName, String optSet) {
         Optional<Card> local = (optSet != null)
-                ? cardRepository.findByNameIgnoreCaseAndSetCodeIgnoreCase(cardName, optSet)
-                        .or(() -> cardRepository.findByNameIgnoreCase(cardName))
-                : cardRepository.findByNameIgnoreCase(cardName);
+                ? cardRepository.findFirstByNameIgnoreCaseAndSetCodeIgnoreCase(cardName, optSet)
+                        .or(() -> cardRepository.findFirstByNameIgnoreCase(cardName))
+                : cardRepository.findFirstByNameIgnoreCase(cardName);
         if (local.isPresent()) {
             return local;
         }
@@ -520,14 +525,21 @@ public class InventoryService {
         if (value == null) {
             return "";
         }
-        boolean needsQuotes = value.indexOf(',') >= 0
-                || value.indexOf('"') >= 0
-                || value.indexOf('\n') >= 0
-                || value.indexOf('\r') >= 0;
-        if (!needsQuotes) {
-            return value;
+        String safe = value;
+        if (!safe.isEmpty()) {
+            char first = safe.charAt(0);
+            if (first == '=' || first == '+' || first == '-' || first == '@') {
+                safe = "'" + safe;
+            }
         }
-        return "\"" + value.replace("\"", "\"\"") + "\"";
+        boolean needsQuotes = safe.indexOf(',') >= 0
+                || safe.indexOf('"') >= 0
+                || safe.indexOf('\n') >= 0
+                || safe.indexOf('\r') >= 0;
+        if (!needsQuotes) {
+            return safe;
+        }
+        return "\"" + safe.replace("\"", "\"\"") + "\"";
     }
 
     private List<String> parseCsvLine(String line) {

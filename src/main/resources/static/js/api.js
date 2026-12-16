@@ -8,8 +8,10 @@ const AUTH_TOKEN_KEY = 'canje_mtg_auth_token';
 const Api = (() => {
   const responseCache = new Map();
   const MAX_CACHE_ENTRIES = 80;
+  let cacheGeneration = 0;
 
   function clearCache() {
+    cacheGeneration++;
     responseCache.clear();
   }
 
@@ -95,6 +97,8 @@ const Api = (() => {
       }
     }
 
+    const gen = cacheGeneration;
+
     const headers = Object.assign({ Accept: 'application/json' }, options.headers || {});
     if (token) {
       headers['X-Auth-Token'] = token;
@@ -136,7 +140,7 @@ const Api = (() => {
       throw err;
     }
 
-    if (cacheKey) {
+    if (cacheKey && gen === cacheGeneration) {
       setCachedResponse(cacheKey, payload, cacheTtlMs);
     }
 

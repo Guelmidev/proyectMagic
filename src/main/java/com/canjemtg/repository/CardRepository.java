@@ -16,8 +16,6 @@ public interface CardRepository extends JpaRepository<Card, Long> {
 
     List<Card> findByScryfallIdIn(Collection<String> scryfallIds);
 
-    Optional<Card> findByNameIgnoreCaseAndSetCodeIgnoreCase(String name, String setCode);
-
     Optional<Card> findByNameIgnoreCase(String name);
 
     Optional<Card> findFirstByNameIgnoreCaseAndSetCodeIgnoreCase(String name, String setCode);
