@@ -76,6 +76,28 @@ public class EmailService {
         return false;
     }
 
+    public boolean sendPasswordChangedConfirmation(String toEmail, String handle) {
+        String subject = "Tu contraseña ha sido actualizada · CANJE MTG";
+        String html = """
+                <div style="font-family:system-ui,-apple-system,sans-serif;max-width:520px;margin:0 auto;padding:24px;background:#111413;color:#e5e7eb;border-radius:8px;">
+                  <h2 style="margin:0 0 12px;color:#34d399;">CANJE · MTG</h2>
+                  <p>Hola <strong>%s</strong>,</p>
+                  <p>Te confirmamos que la contraseña de tu cuenta en <strong>CANJE · MTG</strong> se ha actualizado correctamente.</p>
+                  <p style="margin-top:16px;font-size:12px;color:#9ca3af;">Si no realizaste este cambio, restablece tu contraseña de inmediato o contacta con el administrador.</p>
+                </div>
+                """.formatted(escapeHtml(handle));
+
+        if (!resendApiKey.isEmpty()) {
+            return sendViaResend(toEmail, subject, html);
+        }
+        if (!brevoApiKey.isEmpty()) {
+            return sendViaBrevo(toEmail, subject, html);
+        }
+
+        log.info("[MAIL-DEV] Confirmación de cambio de contraseña para {} ({})", handle, toEmail);
+        return false;
+    }
+
     private boolean sendViaResend(String toEmail, String subject, String html) {
         try {
             String json = objectMapper.writeValueAsString(Map.of(

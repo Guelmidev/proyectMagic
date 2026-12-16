@@ -210,6 +210,7 @@ public class AuthService {
         user.setAuthToken(hashToken(rawToken));
         user.setAuthTokenExpiresAt(LocalDateTime.now().plusDays(TOKEN_TTL_DAYS));
         AppUser saved = appUserRepository.save(user);
+        emailService.sendPasswordChangedConfirmation(saved.getEmail(), saved.getHandle());
 
         return new AuthResponse(
                 rawToken,
@@ -353,6 +354,7 @@ public class AuthService {
         user.setAuthToken(hashToken(newSessionToken));
         user.setAuthTokenExpiresAt(LocalDateTime.now().plusDays(TOKEN_TTL_DAYS));
         AppUser saved = appUserRepository.save(user);
+        emailService.sendPasswordChangedConfirmation(saved.getEmail(), saved.getHandle());
 
         return new AuthResponse(
                 newSessionToken,

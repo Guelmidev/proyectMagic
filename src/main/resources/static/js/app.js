@@ -28,10 +28,11 @@ const MODULE_LABELS = {
   coleccion: 'Mi Colección',
   amigos: 'Amigos',
   noticias: 'Noticias',
+  notificaciones: 'Notificaciones',
   admin: 'Admin'
 };
 
-const PROTECTED_MODULES = new Set(['mazos', 'intercambios', 'coleccion', 'amigos']);
+const PROTECTED_MODULES = new Set(['mazos', 'intercambios', 'coleccion', 'amigos', 'notificaciones']);
 
 // --- Estado global ---
 let activeModule = 'mercado';
@@ -862,6 +863,10 @@ async function applyHashRoute(rawHash) {
     return;
   }
 
+  if (root === 'notificaciones') {
+    await switchModule('notificaciones', { skipHash: true });
+    return;
+  }
   if (root === 'noticias') {
     await switchModule('noticias', { skipHash: true });
     return;
@@ -1362,6 +1367,8 @@ async function logoutUser() {
   pendingPostLoginModule = null;
   adminOverview = null;
   disconnectSocialWebSocket();
+  clearInventoryDebounceTimers();
+  resetNotificationsStore();
   clearUserScopedState();
   renderAuthUI();
   closeAuthModal();
@@ -1472,6 +1479,9 @@ async function switchModule(mod, opts = {}) {
     await loadSocialOverview();
   } else if (mod === 'noticias') {
     await loadNewsFeed();
+  } else if (mod === 'notificaciones') {
+    await loadSocialOverview();
+    renderNotificationsView();
   } else if (mod === 'admin') {
     await loadAdminPanel();
   }
@@ -5216,9 +5226,58 @@ async function addCardToInventory() {
   }
 }
 
-async function stepInventoryQty(itemId, nextQty, cardName = '') {
+const INV_QTY_DEBOUNCE_MS = 800;
+const inventoryDebounceTimers = new Map();
+
+function clearInventoryDebounceTimers() {
+  inventoryDebounceTimers.forEach(t => clearTimeout(t));
+  inventoryDebounceTimers.clear();
+}
+
+function updateInventoryDomOptimistically(item, targetQty) {
+  const itemId = Number(item.id);
+  const marketPrice = Number(item.marketPrice ?? item.currentPrice ?? item.unitPrice ?? 0);
+  const costPrice = Number(item.unitPrice ?? item.costBasis ?? marketPrice);
+  const marketTotal = targetQty * marketPrice;
+  const costTotal = targetQty * costPrice;
+  const profitLoss = marketTotal - costTotal;
+
+  item.quantity = targetQty;
+  item.marketTotal = marketTotal;
+  item.costTotal = costTotal;
+  item.profitLoss = profitLoss;
+  item.profitLossPct = costTotal > 0 ? (profitLoss / costTotal) * 100 : 0;
+
+  document.querySelectorAll(`[data-inv-qty-num="${itemId}"]`).forEach(el => {
+    el.textContent = String(targetQty);
+  });
+  document.querySelectorAll(`input[data-change-action="inv-set"][data-item-id="${itemId}"]`).forEach(inp => {
+    inp.value = String(targetQty);
+  });
+  document.querySelectorAll(`[data-inv-total-display="${itemId}"]`).forEach(el => {
+    el.textContent = formatEur(marketTotal);
+  });
+}
+
+async function stepInventoryQty(itemId, nextQty, cardName = '', delta = null) {
+  const numId = Number(itemId);
+  const items = Array.isArray(inventoryData?.items) ? inventoryData.items : [];
+  const item = items.find(i => Number(i.id) === numId);
+
+  let targetQty;
+  if (delta !== null && delta !== undefined && !Number.isNaN(Number(delta)) && Number(delta) !== 0) {
+    const current = item ? Number(item.quantity || 0) : Math.max(0, Number(nextQty || 0) - Number(delta));
+    targetQty = current + Number(delta);
+  } else {
+    targetQty = Number(nextQty);
+  }
+
   try {
-    if (nextQty <= 0) {
+    if (targetQty <= 0) {
+      if (inventoryDebounceTimers.has(numId)) {
+        clearTimeout(inventoryDebounceTimers.get(numId));
+        inventoryDebounceTimers.delete(numId);
+      }
       const label = cardName ? `"${cardName}"` : 'esta carta';
       const confirmed = await openConfirmModal({
         title: 'Quitar de colección',
@@ -5230,13 +5289,34 @@ async function stepInventoryQty(itemId, nextQty, cardName = '') {
         renderInventoryTable();
         return;
       }
-      inventoryData = normalizeInventoryResponse(await Api.inventory.remove(itemId));
+      inventoryData = normalizeInventoryResponse(await Api.inventory.remove(numId));
       showToast('Carta eliminada de Mi Colección.', 'success');
-    } else {
-      inventoryData = normalizeInventoryResponse(await Api.inventory.updateQty(itemId, Math.min(999, nextQty)));
+      renderInventoryModule();
+      if (decks.length) await loadDecks();
+      return;
     }
-    renderInventoryModule();
-    if (decks.length) await loadDecks();
+
+    const clamped = Math.min(999, Math.max(1, targetQty));
+    if (item) {
+      updateInventoryDomOptimistically(item, clamped);
+    }
+
+    if (inventoryDebounceTimers.has(numId)) {
+      clearTimeout(inventoryDebounceTimers.get(numId));
+    }
+
+    const timer = setTimeout(async () => {
+      inventoryDebounceTimers.delete(numId);
+      try {
+        inventoryData = normalizeInventoryResponse(await Api.inventory.updateQty(numId, clamped));
+        renderInventoryModule();
+        if (decks.length) await loadDecks();
+      } catch (err) {
+        showToast(err.message || 'No se pudo actualizar la cantidad.', 'error');
+        await loadInventory();
+      }
+    }, INV_QTY_DEBOUNCE_MS);
+    inventoryDebounceTimers.set(numId, timer);
   } catch (err) {
     showToast(err.message || 'No se pudo actualizar la cantidad.', 'error');
   }
@@ -5416,7 +5496,7 @@ function renderInventoryTable() {
       return `
         <article class="bg-surf border border-ui hover:border-[var(--accent)] rounded-[5px] overflow-hidden flex flex-col transition-colors">
           <div class="px-2 py-1 bg-surf border-b border-ui flex items-center justify-between gap-1 mono-num text-[10px]">
-            <span class="font-bold text-acc truncate">${m.qty}x [${escapeHtml(i.setCode || 'MTG')}]</span>
+            <span class="font-bold text-acc truncate"><span data-inv-qty-num="${Number(i.id)}">${m.qty}</span>x [${escapeHtml(i.setCode || 'MTG')}]</span>
             <div class="flex items-center gap-1 shrink-0">
               ${deckBadgeHtml}
               <span class="px-1 rounded-[3px] solid-badge text-[9px] font-semibold text-mut shrink-0">${escapeHtml(i.conditionGrade || 'NM')}</span>
@@ -5428,13 +5508,13 @@ function renderInventoryTable() {
           <div class="px-2 py-1.5 bg-surf border-t border-ui flex-1 flex flex-col justify-between gap-1.5">
             <div class="flex items-center justify-between gap-1">
               <button data-action="open-detail" data-card-id="${Number(i.cardId)}" class="text-left text-[11px] font-semibold text-main hover:text-[var(--accent)] truncate cursor-pointer" title="${escapeHtml(i.name)}">${escapeHtml(i.name)}</button>
-              <span class="mono-num text-[11px] font-bold text-main shrink-0">${formatEur(m.marketTotal)}</span>
+              <span data-inv-total-display="${Number(i.id)}" class="mono-num text-[11px] font-bold text-main shrink-0">${formatEur(m.marketTotal)}</span>
             </div>
             <div class="inv-card-footer flex items-center justify-between gap-1 pt-1 border-t border-ui">
               ${line2Left}
               <div class="inline-flex items-center gap-1 shrink-0">
-                <button type="button" data-action="inv-step" data-item-id="${Number(i.id)}" data-next-qty="${m.qty - 1}" data-card-name="${escapeHtml(i.name)}" title="Restar 1" aria-label="Restar 1 copia de ${escapeHtml(i.name)}" class="qty-btn rounded-[3px] bg-main border border-ui hover:border-[var(--accent)] mono-num text-[11px] cursor-pointer">−</button>
-                <button type="button" data-action="inv-step" data-item-id="${Number(i.id)}" data-next-qty="${m.qty + 1}" data-card-name="${escapeHtml(i.name)}" title="Sumar 1" aria-label="Sumar 1 copia de ${escapeHtml(i.name)}" class="qty-btn rounded-[3px] bg-main border border-ui hover:border-[var(--accent)] mono-num text-[11px] cursor-pointer">+</button>
+                <button type="button" data-action="inv-step" data-item-id="${Number(i.id)}" data-delta="-1" data-next-qty="${m.qty - 1}" data-card-name="${escapeHtml(i.name)}" title="Restar 1" aria-label="Restar 1 copia de ${escapeHtml(i.name)}" class="qty-btn rounded-[3px] bg-main border border-ui hover:border-[var(--accent)] mono-num text-[11px] cursor-pointer">−</button>
+                <button type="button" data-action="inv-step" data-item-id="${Number(i.id)}" data-delta="1" data-next-qty="${m.qty + 1}" data-card-name="${escapeHtml(i.name)}" title="Sumar 1" aria-label="Sumar 1 copia de ${escapeHtml(i.name)}" class="qty-btn rounded-[3px] bg-main border border-ui hover:border-[var(--accent)] mono-num text-[11px] cursor-pointer">+</button>
                 <button type="button" data-action="inv-step" data-item-id="${Number(i.id)}" data-next-qty="0" data-card-name="${escapeHtml(i.name)}" title="Quitar de colección" aria-label="Quitar ${escapeHtml(i.name)} de colección" class="qty-btn rounded-[3px] bg-main border border-ui hover:border-[var(--neg)] mono-num text-[11px] text-mut hover:text-[var(--neg)] cursor-pointer">×</button>
               </div>
             </div>
@@ -5458,9 +5538,9 @@ function renderInventoryTable() {
       <tr class="hover:bg-[var(--surface-2)]/50">
         <td class="py-2 px-3.5">
           <div class="inline-flex items-center gap-1">
-            <button type="button" data-action="inv-step" data-item-id="${Number(i.id)}" data-next-qty="${m.qty - 1}" data-card-name="${escapeHtml(i.name)}" aria-label="Restar 1 copia de ${escapeHtml(i.name)}" class="qty-btn rounded-[3px] bg-main border border-ui hover:border-[var(--accent)] mono-num text-xs cursor-pointer">−</button>
+            <button type="button" data-action="inv-step" data-item-id="${Number(i.id)}" data-delta="-1" data-next-qty="${m.qty - 1}" data-card-name="${escapeHtml(i.name)}" aria-label="Restar 1 copia de ${escapeHtml(i.name)}" class="qty-btn rounded-[3px] bg-main border border-ui hover:border-[var(--accent)] mono-num text-xs cursor-pointer">−</button>
             <input type="number" min="0" max="999" value="${m.qty}" data-change-action="inv-set" data-item-id="${Number(i.id)}" data-card-name="${escapeHtml(i.name)}" class="w-11 h-7 px-1 rounded-[3px] bg-surf border border-ui focus:border-[var(--accent)] mono-num text-xs font-bold text-main text-center" />
-            <button type="button" data-action="inv-step" data-item-id="${Number(i.id)}" data-next-qty="${m.qty + 1}" data-card-name="${escapeHtml(i.name)}" aria-label="Sumar 1 copia de ${escapeHtml(i.name)}" class="qty-btn rounded-[3px] bg-main border border-ui hover:border-[var(--accent)] mono-num text-xs cursor-pointer">+</button>
+            <button type="button" data-action="inv-step" data-item-id="${Number(i.id)}" data-delta="1" data-next-qty="${m.qty + 1}" data-card-name="${escapeHtml(i.name)}" aria-label="Sumar 1 copia de ${escapeHtml(i.name)}" class="qty-btn rounded-[3px] bg-main border border-ui hover:border-[var(--accent)] mono-num text-xs cursor-pointer">+</button>
           </div>
         </td>
         <td class="py-2 px-3">
@@ -5747,6 +5827,40 @@ async function loadCart() {
   cartInitialLoaded = true;
 }
 
+function triggerCartAddFeedback(btnEl) {
+  if (btnEl && btnEl instanceof HTMLElement) {
+    if (!btnEl.dataset.origCartLabel) {
+      btnEl.dataset.origCartLabel = btnEl.innerHTML;
+    }
+    if (!btnEl.style.minWidth && btnEl.offsetWidth > 0) {
+      btnEl.style.minWidth = `${btnEl.offsetWidth}px`;
+    }
+    btnEl.classList.add('cart-add-btn-anim');
+    btnEl.classList.remove('is-added-sweep');
+    void btnEl.offsetWidth;
+    btnEl.classList.add('is-added-sweep');
+    btnEl.textContent = '✓ Añadido';
+
+    if (btnEl._cartSweepTimer) {
+      clearTimeout(btnEl._cartSweepTimer);
+    }
+    btnEl._cartSweepTimer = setTimeout(() => {
+      btnEl.classList.remove('is-added-sweep');
+      if (btnEl.dataset.origCartLabel) {
+        btnEl.innerHTML = btnEl.dataset.origCartLabel;
+      }
+      btnEl._cartSweepTimer = null;
+    }, 850);
+  }
+
+  const cartHeaderBtn = document.getElementById('header-cart-btn');
+  if (cartHeaderBtn) {
+    cartHeaderBtn.classList.remove('cart-badge-pulse');
+    void cartHeaderBtn.offsetWidth;
+    cartHeaderBtn.classList.add('cart-badge-pulse');
+  }
+}
+
 async function addToCart(cardKey, opts = {}) {
   if (!requireLoggedIn('Inicia sesión o regístrate para añadir cartas a la cesta.')) return;
   try {
@@ -5761,6 +5875,7 @@ async function addToCart(cardKey, opts = {}) {
 
     cartData = await Api.cart.addItem(payload);
     renderCart();
+    triggerCartAddFeedback(opts.triggerBtn || null);
     showToast(`Añadida: ${card?.name || 'Carta'} (${formatEur(payload.unitPrice)} · ${payload.seller})`, 'success');
   } catch (err) {
     showToast(err.message || 'No se pudo añadir a la cesta.', 'error');
@@ -6467,12 +6582,13 @@ document.addEventListener('DOMContentLoaded', async () => {
         quickAddCardToInventory(actionEl.dataset.cardId, actionEl.dataset.cond || 'NM');
       }
     } else if (action === 'add-cart') {
-      if (actionEl.dataset.cardId) addToCart(actionEl.dataset.cardId);
+      if (actionEl.dataset.cardId) addToCart(actionEl.dataset.cardId, { triggerBtn: actionEl });
     } else if (action === 'add-cart-offer') {
       addToCart(actionEl.dataset.cardId, {
         seller: actionEl.dataset.seller || 'MadridSingles',
         conditionGrade: actionEl.dataset.cond || 'NM',
-        unitPrice: Number(actionEl.dataset.price || 0)
+        unitPrice: Number(actionEl.dataset.price || 0),
+        triggerBtn: actionEl
       });
     } else if (action === 'add-deck') {
       if (actionEl.dataset.cardId) addCardToActiveDeck(actionEl.dataset.cardId);
@@ -6627,8 +6743,30 @@ document.addEventListener('DOMContentLoaded', async () => {
       stepInventoryQty(
         Number(actionEl.dataset.itemId),
         Number(actionEl.dataset.nextQty),
-        actionEl.dataset.cardName || ''
+        actionEl.dataset.cardName || '',
+        actionEl.dataset.delta !== undefined ? Number(actionEl.dataset.delta) : null
       );
+    } else if (action === 'set-notif-filter') {
+      setNotificationFilter(actionEl.dataset.nfilter || 'all');
+    } else if (action === 'mark-all-notifs-read') {
+      markAllNotificationsRead();
+    } else if (action === 'mark-notif-read') {
+      if (actionEl.dataset.notifId) markNotificationRead(actionEl.dataset.notifId);
+    } else if (action === 'open-notif-chat') {
+      if (actionEl.dataset.notifId) markNotificationRead(actionEl.dataset.notifId);
+      if (actionEl.dataset.friendId) {
+        switchModule('amigos').then(() => openSocialChat(Number(actionEl.dataset.friendId)));
+      }
+    } else if (action === 'notif-accept-friend') {
+      if (actionEl.dataset.notifId) markNotificationRead(actionEl.dataset.notifId);
+      if (actionEl.dataset.friendshipId) {
+        acceptFriendRequest(actionEl.dataset.friendshipId).then(() => renderNotificationsView());
+      }
+    } else if (action === 'notif-reject-friend') {
+      if (actionEl.dataset.notifId) markNotificationRead(actionEl.dataset.notifId);
+      if (actionEl.dataset.friendshipId) {
+        removeFriendshipById(actionEl.dataset.friendshipId, 'rechazar').then(() => renderNotificationsView());
+      }
     } else if (action === 'cart-qty') {
       updateCartQty(Number(actionEl.dataset.itemId), Number(actionEl.dataset.delta));
     } else if (action === 'admin-toggle-role') {
@@ -6920,11 +7058,29 @@ function connectSocialWebSocket() {
           updateActiveChatHeaderStatus();
         } else {
           unreadChatByFriend.set(senderKey, (unreadChatByFriend.get(senderKey) || 0) + 1);
+          addLiveNotification({
+            id: `msg-${msg.id || Date.now()}`,
+            category: 'message',
+            title: `Nuevo mensaje de ${msg.senderHandle}`,
+            body: msg.content || '',
+            friendId: Number(msg.senderId),
+            createdAt: msg.createdAt || new Date().toISOString()
+          });
           updateFriendsNavBadge();
           renderSocialOverview();
           showToast(`Nuevo mensaje de ${msg.senderHandle}`, 'info');
         }
       } else if (data.type === 'social_update') {
+        if (data.event === 'friend_accepted') {
+          addLiveNotification({
+            id: `accepted-${Date.now()}`,
+            category: 'friend',
+            subType: 'accepted',
+            title: 'Solicitud de amistad aceptada',
+            body: 'Ya podéis ver vuestras colecciones, mazos y chatear en tiempo real.',
+            createdAt: new Date().toISOString()
+          });
+        }
         loadSocialOverview();
       }
     };
@@ -7017,12 +7173,14 @@ function resetSocialViewState() {
 
 function updateFriendsNavBadge() {
   const badge = document.getElementById('nav-friends-badge');
-  if (!badge) return;
   let unreadTotal = 0;
   unreadChatByFriend.forEach(v => { unreadTotal += Number(v || 0); });
   const count = (socialOverview.incomingRequests || []).length + unreadTotal;
-  badge.textContent = String(count);
-  badge.classList.toggle('hidden', count === 0);
+  if (badge) {
+    badge.textContent = String(count);
+    badge.classList.toggle('hidden', count === 0);
+  }
+  updateNotificationsBellBadge();
 }
 
 async function loadSocialOverview() {
@@ -7034,8 +7192,12 @@ async function loadSocialOverview() {
       outgoingRequests: Array.isArray(data?.outgoingRequests) ? data.outgoingRequests : [],
       ranking: Array.isArray(data?.ranking) ? data.ranking : []
     };
+    syncNotificationsFromOverview();
     updateFriendsNavBadge();
     renderSocialOverview();
+    if (activeModule === 'notificaciones') {
+      renderNotificationsView();
+    }
   } catch (err) {
     showToast(err.message || 'No se pudo cargar la sección de Amigos.', 'error');
   }
@@ -7299,6 +7461,7 @@ async function openSocialChat(friendId) {
   const seq = ++socialChatSeq;
   activeChatFriendId = friendId;
   unreadChatByFriend.delete(String(friendId));
+  markFriendMessageNotificationsRead(friendId);
   updateFriendsNavBadge();
   closeFriendCollection({ skipHash: true });
   setSocialTab('friends');
@@ -8242,7 +8405,195 @@ async function deleteAdminNews(id) {
 }
 
 // ============================================================================
-// 13. SERVICE WORKER (CACHÉ PERSISTENTE DE IMÁGENES SCRYFALL)
+// 13. CENTRO DE NOTIFICACIONES (CAMPANITA + VISTA DEDICADA)
+// ============================================================================
+let notificationsStore = [];
+let notificationFilter = 'all';
+
+function resetNotificationsStore() {
+  notificationsStore = [];
+  notificationFilter = 'all';
+  updateNotificationsBellBadge();
+}
+
+function syncNotificationsFromOverview() {
+  const incoming = Array.isArray(socialOverview?.incomingRequests) ? socialOverview.incomingRequests : [];
+  const activeReqIds = new Set(incoming.map(r => `req-${r.friendshipId}`));
+
+  // Eliminar solicitudes ya resueltas de notificaciones pendientes
+  notificationsStore = notificationsStore.filter(n => n.subType !== 'request' || activeReqIds.has(n.id));
+
+  incoming.forEach(req => {
+    const id = `req-${req.friendshipId}`;
+    if (!notificationsStore.some(n => n.id === id)) {
+      notificationsStore.unshift({
+        id,
+        category: 'friend',
+        subType: 'request',
+        title: `Solicitud de amistad de ${req.handle}`,
+        body: `${req.handle} quiere conectar contigo para compartir colección, mazos y chat.`,
+        friendshipId: Number(req.friendshipId),
+        friendId: Number(req.userId),
+        read: false,
+        createdAt: new Date().toISOString()
+      });
+    }
+  });
+  updateNotificationsBellBadge();
+}
+
+function addLiveNotification(item) {
+  if (!item || !item.id) return;
+  if (notificationsStore.some(n => n.id === item.id)) return;
+  notificationsStore.unshift({
+    read: false,
+    createdAt: new Date().toISOString(),
+    ...item
+  });
+  if (notificationsStore.length > 60) {
+    notificationsStore = notificationsStore.slice(0, 60);
+  }
+  updateNotificationsBellBadge();
+  if (activeModule === 'notificaciones') {
+    renderNotificationsView();
+  }
+}
+
+function markFriendMessageNotificationsRead(friendId) {
+  let changed = false;
+  notificationsStore.forEach(n => {
+    if (n.category === 'message' && String(n.friendId) === String(friendId) && !n.read) {
+      n.read = true;
+      changed = true;
+    }
+  });
+  if (changed) {
+    updateNotificationsBellBadge();
+    if (activeModule === 'notificaciones') renderNotificationsView();
+  }
+}
+
+function updateNotificationsBellBadge() {
+  const badge = document.getElementById('notif-bell-badge');
+  if (!badge) return;
+  if (!currentUser.loggedIn) {
+    badge.textContent = '0';
+    badge.classList.add('hidden');
+    return;
+  }
+  const unreadCount = notificationsStore.filter(n => !n.read).length;
+  badge.textContent = unreadCount > 99 ? '99+' : String(unreadCount);
+  badge.classList.toggle('hidden', unreadCount === 0);
+}
+
+function setNotificationFilter(filter) {
+  notificationFilter = ['unread', 'friend', 'message'].includes(filter) ? filter : 'all';
+  document.querySelectorAll('.notif-filter-btn').forEach(btn => {
+    const act = btn.getAttribute('data-nfilter') === notificationFilter;
+    btn.classList.toggle('is-active', act);
+    btn.setAttribute('aria-pressed', act ? 'true' : 'false');
+  });
+  renderNotificationsView();
+}
+
+function markNotificationRead(id) {
+  const target = notificationsStore.find(n => String(n.id) === String(id));
+  if (target && !target.read) {
+    target.read = true;
+    if (target.category === 'message' && target.friendId) {
+      const fid = String(target.friendId);
+      const next = Math.max(0, (unreadChatByFriend.get(fid) || 0) - 1);
+      if (next === 0) unreadChatByFriend.delete(fid);
+      else unreadChatByFriend.set(fid, next);
+    }
+    updateFriendsNavBadge();
+    renderNotificationsView();
+  }
+}
+
+function markAllNotificationsRead() {
+  notificationsStore.forEach(n => { n.read = true; });
+  unreadChatByFriend.clear();
+  updateFriendsNavBadge();
+  renderNotificationsView();
+  showToast('Todas las notificaciones marcadas como leídas.', 'success');
+}
+
+function renderNotificationsView() {
+  const listEl = document.getElementById('notifications-list');
+  const summaryEl = document.getElementById('notifications-summary');
+  if (!listEl) return;
+
+  const unreadTotal = notificationsStore.filter(n => !n.read).length;
+  if (summaryEl) {
+    summaryEl.textContent = unreadTotal === 0
+      ? `Al día · ${notificationsStore.length} ${notificationsStore.length === 1 ? 'notificación' : 'notificaciones'} totales`
+      : `${unreadTotal} sin leer · ${notificationsStore.length} totales`;
+  }
+
+  const filtered = notificationsStore.filter(n => {
+    if (notificationFilter === 'unread') return !n.read;
+    if (notificationFilter === 'friend') return n.category === 'friend';
+    if (notificationFilter === 'message') return n.category === 'message';
+    return true;
+  });
+
+  if (!filtered.length) {
+    listEl.innerHTML = '<div class="bg-surf border border-ui rounded-[6px] p-8 text-center text-xs text-mut">No tienes notificaciones en esta categoría.</div>';
+    return;
+  }
+
+  listEl.innerHTML = filtered.map(n => {
+    const isUnread = !n.read;
+    const catBadge = n.category === 'message'
+      ? '<span class="mono-num text-[9px] font-bold uppercase px-1.5 py-0.5 rounded-[3px] bg-acc-soft text-acc">Mensaje</span>'
+      : '<span class="mono-num text-[9px] font-bold uppercase px-1.5 py-0.5 rounded-[3px] bg-alt border border-ui text-main">Amistad</span>';
+    const stateDot = isUnread
+      ? '<span class="inline-block w-2 h-2 rounded-full shrink-0" style="background:var(--accent);" title="No leída"></span>'
+      : '<span class="inline-block w-2 h-2 rounded-full shrink-0 bg-[var(--border)]" title="Leída"></span>';
+
+    let actionsHtml = '';
+    if (n.subType === 'request' && n.friendshipId) {
+      actionsHtml = `
+        <button type="button" data-action="notif-accept-friend" data-notif-id="${escapeHtml(n.id)}" data-friendship-id="${Number(n.friendshipId)}" class="px-2.5 py-1 rounded-[4px] btn-acc mono-num text-[10px] font-semibold cursor-pointer">Aceptar</button>
+        <button type="button" data-action="notif-reject-friend" data-notif-id="${escapeHtml(n.id)}" data-friendship-id="${Number(n.friendshipId)}" class="px-2.5 py-1 rounded-[4px] bg-main border border-ui hover:border-[var(--neg)] mono-num text-[10px] text-mut hover:text-[var(--neg)] cursor-pointer">Rechazar</button>
+      `;
+    } else if (n.category === 'message' && n.friendId) {
+      actionsHtml = `
+        <button type="button" data-action="open-notif-chat" data-notif-id="${escapeHtml(n.id)}" data-friend-id="${Number(n.friendId)}" class="px-2.5 py-1 rounded-[4px] btn-acc mono-num text-[10px] font-semibold cursor-pointer">Abrir chat</button>
+      `;
+    } else if (n.category === 'friend') {
+      actionsHtml = `
+        <button type="button" onclick="switchModule('amigos')" class="px-2.5 py-1 rounded-[4px] bg-main border border-ui hover:border-[var(--accent)] mono-num text-[10px] font-semibold text-main cursor-pointer">Ir a Amigos</button>
+      `;
+    }
+
+    const markBtn = isUnread
+      ? `<button type="button" data-action="mark-notif-read" data-notif-id="${escapeHtml(n.id)}" class="px-2 py-1 rounded-[4px] bg-main border border-ui hover:border-[var(--accent)] mono-num text-[10px] text-mut hover:text-main cursor-pointer">Marcar leída</button>`
+      : '<span class="mono-num text-[10px] text-mut">Leída</span>';
+
+    return `
+      <article class="bg-surf border border-ui rounded-[6px] p-3.5 flex flex-wrap items-center justify-between gap-3 ${isUnread ? 'border-l-4' : 'opacity-75'}" style="${isUnread ? 'border-left-color:var(--accent);' : ''}">
+        <div class="space-y-1 min-w-0 flex-1">
+          <div class="flex items-center gap-2 flex-wrap">
+            ${stateDot}
+            ${catBadge}
+            <span class="text-xs ${isUnread ? 'font-bold text-main' : 'font-medium text-mut'}">${escapeHtml(n.title)}</span>
+            <span class="mono-num text-[10px] text-mut">${formatDateShort(n.createdAt)}</span>
+          </div>
+          ${n.body ? `<p class="text-xs text-mut truncate">${escapeHtml(n.body)}</p>` : ''}
+        </div>
+        <div class="flex items-center gap-1.5 shrink-0">
+          ${actionsHtml}
+          ${markBtn}
+        </div>
+      </article>
+    `;
+  }).join('');
+}
+
+// ============================================================================
+// 14. SERVICE WORKER (CACHÉ PERSISTENTE DE IMÁGENES SCRYFALL)
 // ============================================================================
 if ('serviceWorker' in navigator && (window.location.protocol === 'https:' || window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1')) {
   window.addEventListener('load', () => {

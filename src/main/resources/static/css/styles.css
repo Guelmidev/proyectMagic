@@ -44,6 +44,22 @@
   outline-offset: 2px;
 }
 
+html {
+  font-size: 15px;
+}
+
+@media (min-width: 1024px) {
+  html {
+    font-size: 16px;
+  }
+}
+
+@media (min-width: 1536px) {
+  html {
+    font-size: 16.5px;
+  }
+}
+
 html, body {
   margin: 0;
   padding: 0;
@@ -53,9 +69,12 @@ html, body {
   background-color: var(--bg);
   color: var(--ink);
   font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
-  font-size: 13px;
-  line-height: 1.45;
+  line-height: 1.5;
   -webkit-font-smoothing: antialiased;
+}
+
+body {
+  font-size: 0.9375rem;
 }
 
 .mono-num {
@@ -88,6 +107,40 @@ html, body {
 }
 .btn-acc-badge {
   background-color: var(--btn-badge-bg);
+}
+
+/* Animación de barrido al añadir a la cesta */
+.cart-add-btn-anim {
+  position: relative;
+  overflow: hidden;
+}
+.cart-add-btn-anim.is-added-sweep::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, transparent 0%, rgba(255, 255, 255, 0.32) 50%, transparent 100%);
+  transform: translateX(-100%);
+  animation: cartBtnSweep 0.55s ease-out forwards;
+  pointer-events: none;
+}
+.cart-add-btn-anim.is-added-sweep {
+  background-color: var(--pos) !important;
+  border-color: var(--pos) !important;
+  color: #ffffff !important;
+}
+@keyframes cartBtnSweep {
+  0% { transform: translateX(-100%); }
+  100% { transform: translateX(100%); }
+}
+
+@keyframes cartBadgePulse {
+  0% { transform: scale(1); }
+  35% { transform: scale(1.16); }
+  70% { transform: scale(0.95); }
+  100% { transform: scale(1); }
+}
+.cart-badge-pulse {
+  animation: cartBadgePulse 0.42s cubic-bezier(0.22, 1, 0.36, 1);
 }
 .trade-bar-their {
   background-color: rgba(92, 99, 102, 0.35);

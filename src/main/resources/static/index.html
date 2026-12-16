@@ -44,6 +44,13 @@
       <span class="lg:hidden px-2 py-0.5 rounded-[4px] bg-main border border-ui mono-num text-[11px] font-semibold text-acc" title="Valor de cartera">
         <span class="text-mut font-normal">Cartera</span> <span id="mobile-portfolio-val">€0,00</span>
       </span>
+      <button id="notif-bell-btn" type="button" onclick="switchModule('notificaciones')" title="Notificaciones" aria-label="Abrir notificaciones" class="relative px-2 py-1 rounded-[4px] bg-main border border-ui hover:border-[var(--accent)] text-main flex items-center justify-center cursor-pointer">
+        <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/>
+          <path d="M13.73 21a2 2 0 0 1-3.46 0"/>
+        </svg>
+        <span id="notif-bell-badge" class="hidden absolute -top-1.5 -right-1.5 min-w-[16px] h-4 px-1 rounded-full btn-acc mono-num text-[9px] font-bold flex items-center justify-center leading-none">0</span>
+      </button>
       <button id="auth-header-btn" onclick="openAuthModal()" class="px-2.5 py-0.5 rounded-[4px] bg-main border border-ui hover:border-[var(--accent)] mono-num text-[11px] font-medium text-main flex items-center gap-1.5 cursor-pointer">
         <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
           <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>
@@ -1124,6 +1131,34 @@
             </div>
           </div>
         </div>
+      </section>
+
+      <!-- ==================================================================
+           VISTA DEDICADA DE NOTIFICACIONES (CAMPANITA)
+           ================================================================== -->
+      <section id="view-notificaciones" class="module-section hidden space-y-4">
+        <div class="bg-surf border border-ui rounded-[6px] p-4 space-y-3">
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <span class="mono-num text-[10px] uppercase text-mut">Centro de Avisos</span>
+              <h1 class="text-base font-bold text-main">Notificaciones</h1>
+            </div>
+            <div class="flex flex-wrap items-center gap-2">
+              <div class="inline-flex items-center gap-1 bg-main p-0.5 rounded-[4px] border border-ui" role="tablist" aria-label="Filtrar notificaciones">
+                <button type="button" data-action="set-notif-filter" data-nfilter="all" aria-pressed="true" class="fcol-profile-tab notif-filter-btn is-active px-2.5 py-1 rounded-[3px] mono-num text-[10px] font-semibold cursor-pointer">Todas</button>
+                <button type="button" data-action="set-notif-filter" data-nfilter="unread" aria-pressed="false" class="fcol-profile-tab notif-filter-btn px-2.5 py-1 rounded-[3px] mono-num text-[10px] font-semibold cursor-pointer">No leídas</button>
+                <button type="button" data-action="set-notif-filter" data-nfilter="friend" aria-pressed="false" class="fcol-profile-tab notif-filter-btn px-2.5 py-1 rounded-[3px] mono-num text-[10px] font-semibold cursor-pointer">Amistad</button>
+                <button type="button" data-action="set-notif-filter" data-nfilter="message" aria-pressed="false" class="fcol-profile-tab notif-filter-btn px-2.5 py-1 rounded-[3px] mono-num text-[10px] font-semibold cursor-pointer">Mensajes</button>
+              </div>
+              <button type="button" data-action="mark-all-notifs-read" class="h-8 px-3 rounded-[4px] bg-main border border-ui hover:border-[var(--accent)] mono-num text-[11px] font-semibold text-main cursor-pointer">
+                ✓ Marcar todas como leídas
+              </button>
+            </div>
+          </div>
+          <div id="notifications-summary" class="mono-num text-[11px] text-mut">0 notificaciones sin leer</div>
+        </div>
+
+        <div id="notifications-list" class="space-y-2.5"></div>
       </section>
 
       <!-- ==================================================================
