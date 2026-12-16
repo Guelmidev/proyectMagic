@@ -6329,9 +6329,19 @@ document.addEventListener('DOMContentLoaded', async () => {
     } else if (action === 'remove-friendship') {
       if (actionEl.dataset.friendshipId) removeFriendshipById(actionEl.dataset.friendshipId, actionEl.dataset.confirmLabel || 'eliminar');
     } else if (action === 'open-friend-collection') {
-      if (actionEl.dataset.friendId) openFriendCollection(actionEl.dataset.friendId);
+      if (actionEl.dataset.friendId) {
+        openFriendCollection(actionEl.dataset.friendId, { initialTab: actionEl.dataset.initialTab || 'collection' });
+      }
     } else if (action === 'close-friend-collection') {
       closeFriendCollection();
+    } else if (action === 'set-friend-profile-tab') {
+      setFriendProfileTab(actionEl.dataset.fptab || 'collection');
+    } else if (action === 'open-friend-deck') {
+      if (actionEl.dataset.deckId) openFriendDeck(actionEl.dataset.deckId);
+    } else if (action === 'close-friend-deck') {
+      closeFriendDeck();
+    } else if (action === 'set-friend-deck-view') {
+      setFriendDeckView(actionEl.dataset.fdview || 'list');
     } else if (action === 'open-friend-chat') {
       if (actionEl.dataset.friendId) openSocialChat(actionEl.dataset.friendId);
     } else if (action === 'set-fcol-view') {
@@ -6591,6 +6601,11 @@ let socialTab = 'ranking';
 let activeChatFriendId = null;
 let activeFriendCollection = null;
 let friendCollectionViewMode = 'grid';
+let activeFriendDecks = [];
+let activeFriendDecksLoadedForId = null;
+let friendProfileTab = 'collection';
+let activeFriendDeckId = null;
+let friendDeckViewMode = 'list';
 let socialSearchTimer = null;
 let socialChatSeq = 0;
 
@@ -6598,6 +6613,10 @@ function resetSocialViewState() {
   socialChatSeq++;
   activeChatFriendId = null;
   activeFriendCollection = null;
+  activeFriendDecks = [];
+  activeFriendDecksLoadedForId = null;
+  friendProfileTab = 'collection';
+  activeFriendDeckId = null;
   const header = document.getElementById('social-chat-header');
   const box = document.getElementById('social-chat-messages');
   const input = document.getElementById('social-chat-input');
@@ -6723,7 +6742,8 @@ function renderSocialOverview() {
                 <div class="mono-num text-sm font-bold text-acc">${formatEur(u.collectionValueEur)}</div>
                 <div class="mono-num text-[9px] uppercase text-mut">Valor colección</div>
               </div>
-              <button type="button" data-action="open-friend-collection" data-friend-id="${Number(u.userId)}" class="px-2.5 py-1.5 rounded-[4px] bg-main border border-ui hover:border-[var(--accent)] mono-num text-[11px] font-semibold text-main cursor-pointer">Ver colección</button>
+              <button type="button" data-action="open-friend-collection" data-friend-id="${Number(u.userId)}" data-initial-tab="collection" class="px-2.5 py-1.5 rounded-[4px] bg-main border border-ui hover:border-[var(--accent)] mono-num text-[11px] font-semibold text-main cursor-pointer">Colección</button>
+              <button type="button" data-action="open-friend-collection" data-friend-id="${Number(u.userId)}" data-initial-tab="decks" class="px-2.5 py-1.5 rounded-[4px] bg-main border border-ui hover:border-[var(--accent)] mono-num text-[11px] font-semibold text-acc cursor-pointer">Mazos (${Number(u.decksCount || 0)})</button>
               ${!u.isMe
                 ? `<button type="button" data-action="open-friend-chat" data-friend-id="${Number(u.userId)}" class="w-[74px] py-1.5 rounded-[4px] bg-alt border border-ui hover:border-[var(--accent)] mono-num text-[11px] text-main cursor-pointer text-center">💬 Chat</button>`
                 : `<span class="w-[74px] hidden sm:inline-block" aria-hidden="true"></span>`}
@@ -6752,7 +6772,8 @@ function renderSocialOverview() {
               <div class="mono-num text-[10px] text-mut">${formatEur(f.collectionValueEur)} · ${f.totalCopies} copias</div>
             </button>
             <div class="flex items-center gap-1 shrink-0">
-              <button type="button" data-action="open-friend-collection" data-friend-id="${Number(f.userId)}" title="Ver colección de ${escapeHtml(f.handle)}" class="px-2 py-1 rounded-[4px] bg-main border border-ui hover:border-[var(--accent)] mono-num text-[10px] text-main cursor-pointer">Colección</button>
+              <button type="button" data-action="open-friend-collection" data-friend-id="${Number(f.userId)}" data-initial-tab="collection" title="Ver colección de ${escapeHtml(f.handle)}" class="px-2 py-1 rounded-[4px] bg-main border border-ui hover:border-[var(--accent)] mono-num text-[10px] text-main cursor-pointer">Colección</button>
+              <button type="button" data-action="open-friend-collection" data-friend-id="${Number(f.userId)}" data-initial-tab="decks" title="Ver mazos de ${escapeHtml(f.handle)}" class="px-2 py-1 rounded-[4px] bg-main border border-ui hover:border-[var(--accent)] mono-num text-[10px] text-acc cursor-pointer">Mazos</button>
               <button type="button" data-action="remove-friendship" data-friendship-id="${Number(f.friendshipId)}" data-confirm-label="eliminar" title="Eliminar amigo" class="px-1.5 py-1 rounded-[4px] bg-main border border-ui hover:border-[var(--neg)] mono-num text-[10px] text-mut hover:text-[var(--neg)] cursor-pointer">×</button>
             </div>
           </div>
@@ -6970,12 +6991,19 @@ async function openFriendCollection(friendId, opts = {}) {
   try {
     const res = await Api.social.getFriendCollection(friendId);
     activeFriendCollection = res;
+    activeFriendDecks = [];
+    activeFriendDecksLoadedForId = null;
+    activeFriendDeckId = null;
     mainView.classList.add('hidden');
     colView.classList.remove('hidden');
 
     const u = res.user;
-    document.getElementById('fcol-user-handle').textContent = u.isMe ? `${u.handle} (Tu colección)` : u.handle;
+    document.getElementById('fcol-user-handle').textContent = u.isMe ? `${u.handle} (Tu perfil)` : u.handle;
     document.getElementById('fcol-user-stats').textContent = `${formatEur(u.collectionValueEur)} · ${u.totalCopies} copias (${u.uniqueCards} únicas) · ${u.decksCount} ${u.decksCount === 1 ? 'mazo' : 'mazos'}`;
+    const decksTabBtn = document.getElementById('fcol-decks-tab-btn');
+    if (decksTabBtn) {
+      decksTabBtn.textContent = `Mazos (${Number(u.decksCount || 0)})`;
+    }
     const chatBtn = document.getElementById('fcol-chat-btn');
     if (chatBtn) {
       chatBtn.classList.toggle('hidden', Boolean(u.isMe));
@@ -6985,14 +7013,18 @@ async function openFriendCollection(friendId, opts = {}) {
     if (!opts.skipHash && activeModule === 'amigos') {
       syncHashUrl(`#amigos/${encodeURIComponent(u.userId)}`, false);
     }
-    renderFriendCollectionItems();
+    await setFriendProfileTab(opts.initialTab === 'decks' ? 'decks' : 'collection');
   } catch (err) {
-    showToast(err.message || 'No se pudo abrir la colección de este usuario.', 'error');
+    showToast(err.message || 'No se pudo abrir el perfil de este usuario.', 'error');
   }
 }
 
 function closeFriendCollection(opts = {}) {
   activeFriendCollection = null;
+  activeFriendDecks = [];
+  activeFriendDecksLoadedForId = null;
+  activeFriendDeckId = null;
+  friendProfileTab = 'collection';
   const mainView = document.getElementById('social-main-view');
   const colView = document.getElementById('friend-collection-view');
   if (mainView) mainView.classList.remove('hidden');
@@ -7000,6 +7032,319 @@ function closeFriendCollection(opts = {}) {
   if (!opts.skipHash && activeModule === 'amigos') {
     syncHashUrl('#amigos', false);
   }
+}
+
+async function setFriendProfileTab(tab) {
+  friendProfileTab = tab === 'decks' ? 'decks' : 'collection';
+  document.querySelectorAll('.fcol-profile-tab').forEach(btn => {
+    const act = btn.getAttribute('data-fptab') === friendProfileTab;
+    btn.classList.toggle('is-active', act);
+    btn.setAttribute('aria-selected', act ? 'true' : 'false');
+  });
+
+  const viewToggle = document.getElementById('fcol-view-toggle');
+  const colFilters = document.getElementById('fcol-collection-filters');
+  const gridWrap = document.getElementById('fcol-grid-wrap');
+  const tableWrap = document.getElementById('fcol-table-wrap');
+  const decksSection = document.getElementById('fcol-decks-section');
+
+  const isDecks = friendProfileTab === 'decks';
+  if (viewToggle) viewToggle.classList.toggle('hidden', isDecks);
+  if (colFilters) colFilters.classList.toggle('hidden', isDecks);
+  if (decksSection) decksSection.classList.toggle('hidden', !isDecks);
+
+  if (!isDecks) {
+    renderFriendCollectionItems();
+    return;
+  }
+
+  if (gridWrap) gridWrap.classList.add('hidden');
+  if (tableWrap) tableWrap.classList.add('hidden');
+
+  const uid = activeFriendCollection?.user?.userId;
+  if (!uid) return;
+
+  if (activeFriendDecksLoadedForId !== String(uid)) {
+    const hub = document.getElementById('fcol-decks-hub');
+    const detail = document.getElementById('fcol-deck-detail');
+    if (detail) detail.classList.add('hidden');
+    if (hub) {
+      hub.classList.remove('hidden');
+      hub.innerHTML = '<div class="col-span-full bg-surf border border-ui rounded-[6px] py-10 text-center mono-num text-xs text-mut">Cargando mazos...</div>';
+    }
+    try {
+      const res = await Api.social.getFriendDecks(uid);
+      if (String(activeFriendCollection?.user?.userId) !== String(uid)) return;
+      activeFriendDecks = Array.isArray(res?.decks) ? res.decks : [];
+      activeFriendDecksLoadedForId = String(uid);
+      const decksTabBtn = document.getElementById('fcol-decks-tab-btn');
+      if (decksTabBtn) {
+        decksTabBtn.textContent = `Mazos (${activeFriendDecks.length})`;
+      }
+    } catch (err) {
+      showToast(err.message || 'No se pudieron cargar los mazos de este amigo.', 'error');
+      if (hub) {
+        hub.innerHTML = '<div class="col-span-full bg-surf border border-ui rounded-[6px] py-10 text-center text-xs text-mut">No se pudieron cargar los mazos.</div>';
+      }
+      return;
+    }
+  }
+
+  renderFriendDecksSection();
+}
+
+function openFriendDeck(deckId) {
+  activeFriendDeckId = String(deckId);
+  const searchEl = document.getElementById('fdeck-search-input');
+  if (searchEl) searchEl.value = '';
+  renderFriendDecksSection();
+}
+
+function closeFriendDeck() {
+  activeFriendDeckId = null;
+  renderFriendDecksSection();
+}
+
+function setFriendDeckView(mode) {
+  friendDeckViewMode = mode === 'visual' ? 'visual' : 'list';
+  document.querySelectorAll('.fdeck-view-btn').forEach(btn => {
+    const act = btn.getAttribute('data-fdview') === friendDeckViewMode;
+    btn.classList.toggle('is-active', act);
+    btn.setAttribute('aria-pressed', act ? 'true' : 'false');
+  });
+  renderFriendDeckDetail();
+}
+
+function renderFriendDecksSection() {
+  const hub = document.getElementById('fcol-decks-hub');
+  const detail = document.getElementById('fcol-deck-detail');
+  if (!hub || !detail) return;
+
+  if (activeFriendDeckId !== null) {
+    hub.classList.add('hidden');
+    detail.classList.remove('hidden');
+    renderFriendDeckDetail();
+    return;
+  }
+
+  detail.classList.add('hidden');
+  hub.classList.remove('hidden');
+
+  if (!activeFriendDecks.length) {
+    hub.innerHTML = '<div class="col-span-full bg-surf border border-ui rounded-[6px] py-10 text-center text-xs text-mut">Este jugador todavía no tiene mazos guardados.</div>';
+    return;
+  }
+
+  hub.innerHTML = activeFriendDecks.map(d => {
+    const all = flattenDeckCards(d);
+    const totalCards = all.reduce((s, c) => s + Number(c.quantity || 0), 0);
+    const targetSize = d.format === 'Commander' ? 100 : 60;
+    const totalVal = all.reduce((s, c) => s + Number(c.priceEur || 0) * Number(c.quantity || 0), 0);
+    const ownedCopies = all.reduce((s, c) => s + Math.min(Number(c.quantity || 0), Number(c.ownedQty || 0)), 0);
+
+    const colorSet = new Set();
+    all.forEach(c => {
+      (c.mana || []).forEach(sym => {
+        const up = String(sym).toUpperCase();
+        ['W', 'U', 'B', 'R', 'G'].forEach(col => { if (up.includes(col)) colorSet.add(col); });
+      });
+    });
+    const colorPips = ['W', 'U', 'B', 'R', 'G']
+      .filter(c => colorSet.has(c))
+      .map(c => `<span class="mana-pip mana-${c}">${c}</span>`)
+      .join('');
+
+    const cover = resolveDeckCoverInfo(d);
+    const coverHtml = cover.url
+      ? `<img src="${escapeHtml(cover.url)}" alt="${escapeHtml(d.name)}" loading="lazy" />`
+      : `<div class="w-full h-full flex items-center justify-center mono-num text-xs text-mut">${escapeHtml(d.format || 'MTG')}</div>`;
+
+    return `
+      <article class="deck-box-card flex flex-col">
+        <div data-action="open-friend-deck" data-deck-id="${escapeHtml(d.id)}" class="deck-box-cover cursor-pointer">
+          ${coverHtml}
+          <div class="deck-box-cover-overlay"></div>
+          <div class="absolute top-2 left-2 right-2 flex items-center justify-between gap-1.5">
+            <span class="mono-num text-[10px] font-bold uppercase px-2 py-0.5 rounded-[4px] bg-black/70 text-white border border-white/15">${escapeHtml(d.format || 'Commander')}</span>
+            <div class="flex items-center gap-0.5">${colorPips}</div>
+          </div>
+          <div class="absolute bottom-2 left-2.5 right-2.5">
+            <h3 class="text-sm font-bold text-white leading-tight truncate drop-shadow">${escapeHtml(d.name)}</h3>
+            <div class="mono-num text-[10px] text-white/80 truncate">${escapeHtml(cover.label)}</div>
+          </div>
+        </div>
+        <div class="p-3 space-y-2.5 flex-1 flex flex-col justify-between bg-surf">
+          <div class="flex items-center justify-between mono-num text-[11px]">
+            <span class="text-main font-semibold">${totalCards}/${targetSize} cartas</span>
+            <span class="font-bold text-acc">${formatEur(totalVal)}</span>
+          </div>
+          <div class="flex items-center justify-between mono-num text-[10px] text-mut">
+            <span>${ownedCopies}/${totalCards} en su colección</span>
+            <span>${totalCards - ownedCopies === 0 && totalCards > 0 ? '✓ Completo' : `${Math.max(0, totalCards - ownedCopies)} faltan`}</span>
+          </div>
+          <div class="pt-2 border-t border-ui">
+            <button type="button" data-action="open-friend-deck" data-deck-id="${escapeHtml(d.id)}" class="w-full py-1.5 rounded-[4px] btn-acc mono-num text-[11px] font-semibold cursor-pointer">Inspeccionar mazo</button>
+          </div>
+        </div>
+      </article>
+    `;
+  }).join('');
+}
+
+function renderFriendDeckDetail() {
+  const deck = activeFriendDecks.find(d => String(d.id) === String(activeFriendDeckId));
+  const container = document.getElementById('fcol-deck-cards-container');
+  if (!deck || !container) {
+    closeFriendDeck();
+    return;
+  }
+
+  document.querySelectorAll('.fdeck-view-btn').forEach(btn => {
+    const act = btn.getAttribute('data-fdview') === friendDeckViewMode;
+    btn.classList.toggle('is-active', act);
+    btn.setAttribute('aria-pressed', act ? 'true' : 'false');
+  });
+
+  const groups = Array.isArray(deck.groups) ? deck.groups : [];
+  const allCards = flattenDeckCards(deck);
+  const totalCards = allCards.reduce((s, c) => s + Number(c.quantity || 0), 0);
+  const targetSize = deck.format === 'Commander' ? 100 : 60;
+  const totalVal = allCards.reduce((s, c) => s + Number(c.priceEur || 0) * Number(c.quantity || 0), 0);
+  const ownedCopies = allCards.reduce((s, c) => s + Math.min(Number(c.quantity || 0), Number(c.ownedQty || 0)), 0);
+
+  const colorSet = new Set();
+  allCards.forEach(c => {
+    (c.mana || []).forEach(sym => {
+      const up = String(sym).toUpperCase();
+      ['W', 'U', 'B', 'R', 'G'].forEach(col => { if (up.includes(col)) colorSet.add(col); });
+    });
+  });
+  const colorPipsHtml = ['W', 'U', 'B', 'R', 'G']
+    .filter(c => colorSet.has(c))
+    .map(c => `<span class="mana-pip mana-${c}">${c}</span>`)
+    .join('') || '<span class="mana-pip mana-C">C</span>';
+
+  const titleEl = document.getElementById('fdeck-title');
+  const formatEl = document.getElementById('fdeck-format-badge');
+  const pipsEl = document.getElementById('fdeck-color-pips');
+  const metaEl = document.getElementById('fdeck-meta');
+  if (titleEl) titleEl.textContent = deck.name || 'Mazo sin nombre';
+  if (formatEl) formatEl.textContent = (deck.format || 'Commander').toUpperCase();
+  if (pipsEl) pipsEl.innerHTML = colorPipsHtml;
+  if (metaEl) metaEl.textContent = `${totalCards}/${targetSize} cartas · ${formatEur(totalVal)} · ${ownedCopies}/${totalCards} en su colección`;
+
+  const q = (document.getElementById('fdeck-search-input')?.value || '').trim().toLowerCase();
+
+  const filteredGroups = groups
+    .map(g => {
+      const cards = (g.cards || []).filter(c => {
+        if (!q) return true;
+        const hay = `${c.name || ''} ${c.setCode || ''} ${c.typeLine || ''} ${g.title || ''}`.toLowerCase();
+        return hay.includes(q);
+      });
+      return { title: g.title || 'Cartas', cards };
+    })
+    .filter(g => g.cards.length > 0);
+
+  if (!filteredGroups.length) {
+    container.innerHTML = `<div class="bg-surf border border-ui rounded-[6px] py-10 text-center text-xs text-mut">${q ? 'No hay cartas en este mazo que coincidan con la búsqueda.' : 'Este mazo todavía no tiene cartas.'}</div>`;
+    return;
+  }
+
+  if (friendDeckViewMode === 'visual') {
+    container.innerHTML = filteredGroups.map(g => {
+      const groupCopies = g.cards.reduce((s, c) => s + Number(c.quantity || 0), 0);
+      const cardsHtml = g.cards.map(c => {
+        const qty = Number(c.quantity || 1);
+        const unitPrice = Number(c.priceEur || 0);
+        const subtotal = unitPrice * qty;
+        const hasOwned = Number(c.ownedQty || 0) >= qty;
+        return `
+          <article class="bg-main border border-ui rounded-[6px] overflow-hidden flex flex-col">
+            <div class="px-2 py-1 bg-surf border-b border-ui flex items-center justify-between gap-1">
+              <span class="mono-num text-[10px] font-bold text-acc">${qty}x [${escapeHtml(c.setCode || 'MTG')}]</span>
+              <span class="mono-num text-[9px] ${hasOwned ? 'text-[var(--pos)] font-semibold' : 'text-mut'}">${hasOwned ? '✓ En col.' : `${Number(c.ownedQty || 0)}/${qty}`}</span>
+            </div>
+            <div data-action="open-card-page" data-card-id="${Number(c.cardId)}" class="p-2 cursor-pointer">
+              <div class="mtg-card-frame">${buildCardImageHtml(c, 'normal')}</div>
+            </div>
+            <div class="px-2.5 py-2 bg-surf border-t border-ui space-y-1">
+              <div data-action="open-card-page" data-card-id="${Number(c.cardId)}" class="text-xs font-semibold text-main truncate cursor-pointer hover:underline">${escapeHtml(c.name)}</div>
+              <div class="flex items-center justify-between mono-num text-[10px]">
+                <span class="text-mut">${formatEur(unitPrice)}/u</span>
+                <span class="font-bold text-main">${formatEur(subtotal)}</span>
+              </div>
+            </div>
+          </article>
+        `;
+      }).join('');
+
+      return `
+        <section class="bg-surf border border-ui rounded-[6px] p-3.5 space-y-2.5">
+          <div class="flex items-center justify-between border-b border-ui pb-2">
+            <h4 class="mono-num text-xs font-bold uppercase tracking-wide text-main">${escapeHtml(g.title)}</h4>
+            <span class="mono-num text-[11px] text-mut">${groupCopies} ${groupCopies === 1 ? 'carta' : 'cartas'}</span>
+          </div>
+          <div class="market-cards-grid">${cardsHtml}</div>
+        </section>
+      `;
+    }).join('');
+    return;
+  }
+
+  // Modo Lista (solo lectura)
+  container.innerHTML = filteredGroups.map(g => {
+    const groupCopies = g.cards.reduce((s, c) => s + Number(c.quantity || 0), 0);
+    const groupValue = g.cards.reduce((s, c) => s + Number(c.priceEur || 0) * Number(c.quantity || 0), 0);
+    const rowsHtml = g.cards.map(c => {
+      const qty = Number(c.quantity || 1);
+      const unitPrice = Number(c.priceEur || 0);
+      const subtotal = unitPrice * qty;
+      const manaHtml = typeof renderManaBadges === 'function' ? renderManaBadges(c.mana || []) : '';
+      return `
+        <tr class="hover:bg-[var(--surface-2)]/60">
+          <td class="py-2 px-3 mono-num text-xs font-bold text-acc w-12">${qty}x</td>
+          <td class="py-2 px-3">
+            <div data-action="open-card-page" data-card-id="${Number(c.cardId)}" class="flex items-center gap-2 cursor-pointer">
+              <div class="mtg-thumb-frame">${buildCardImageHtml(c, 'small')}</div>
+              <div class="min-w-0">
+                <div class="text-xs font-semibold text-main truncate hover:underline">${escapeHtml(c.name)}</div>
+                <div class="text-[10px] text-mut truncate">${escapeHtml(c.typeLine || '')}</div>
+              </div>
+            </div>
+          </td>
+          <td class="py-2 px-3 mono-num text-xs text-mut">[${escapeHtml(c.setCode || 'MTG')}]</td>
+          <td class="py-2 px-3"><div class="flex items-center gap-0.5">${manaHtml}</div></td>
+          <td class="py-2 px-3 mono-num text-xs text-mut text-right">${formatEur(unitPrice)}</td>
+          <td class="py-2 px-3.5 mono-num text-xs font-bold text-main text-right">${formatEur(subtotal)}</td>
+        </tr>
+      `;
+    }).join('');
+
+    return `
+      <section class="bg-surf border border-ui rounded-[6px] overflow-hidden">
+        <div class="px-3.5 py-2 bg-alt border-b border-ui flex items-center justify-between">
+          <h4 class="mono-num text-xs font-bold uppercase tracking-wide text-main">${escapeHtml(g.title)} <span class="text-mut font-normal">(${groupCopies})</span></h4>
+          <span class="mono-num text-[11px] font-semibold text-acc">${formatEur(groupValue)}</span>
+        </div>
+        <div class="table-scroll-wrap">
+          <table class="data-table text-left">
+            <thead>
+              <tr class="border-b border-ui mono-num text-[10px] uppercase text-mut">
+                <th class="py-1.5 px-3 font-semibold">Cant.</th>
+                <th class="py-1.5 px-3 font-semibold">Carta</th>
+                <th class="py-1.5 px-3 font-semibold">Edición</th>
+                <th class="py-1.5 px-3 font-semibold">Maná</th>
+                <th class="py-1.5 px-3 font-semibold text-right">Precio</th>
+                <th class="py-1.5 px-3.5 font-semibold text-right">Total</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-[var(--border)]">${rowsHtml}</tbody>
+          </table>
+        </div>
+      </section>
+    `;
+  }).join('');
 }
 
 function setFriendCollectionView(mode) {

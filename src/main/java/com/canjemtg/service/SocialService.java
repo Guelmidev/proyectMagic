@@ -1,8 +1,10 @@
 package com.canjemtg.service;
 
+import com.canjemtg.dto.DeckDtos.DeckDto;
 import com.canjemtg.dto.SocialDtos.DirectMessageDto;
 import com.canjemtg.dto.SocialDtos.FriendCollectionItemDto;
 import com.canjemtg.dto.SocialDtos.FriendCollectionResponse;
+import com.canjemtg.dto.SocialDtos.FriendDecksResponse;
 import com.canjemtg.dto.SocialDtos.FriendSummaryDto;
 import com.canjemtg.dto.SocialDtos.SocialOverviewDto;
 import com.canjemtg.entity.AppUser;
@@ -44,6 +46,7 @@ public class SocialService {
     private final DirectMessageRepository directMessageRepository;
     private final InventoryItemRepository inventoryItemRepository;
     private final DeckRepository deckRepository;
+    private final DeckService deckService;
 
     @Transactional(readOnly = true)
     public SocialOverviewDto getOverview(String token) {
@@ -272,6 +275,33 @@ public class SocialService {
 
         FriendSummaryDto summary = buildSummary(target, relStatus, fId, isMe);
         return new FriendCollectionResponse(summary, items);
+    }
+
+    @Transactional(readOnly = true)
+    public FriendDecksResponse getFriendDecks(Long targetUserId, String token) {
+        AppUser me = authService.resolveUser(token);
+        AppUser target;
+        String relStatus;
+        Long fId = null;
+        boolean isMe = false;
+
+        if (me.getId().equals(targetUserId)) {
+            target = me;
+            relStatus = "ME";
+            isMe = true;
+        } else {
+            target = resolveAcceptedFriend(me, targetUserId);
+            relStatus = "ACCEPTED";
+            fId = friendshipRepository.findAllBetween(me, target).stream()
+                    .filter(f -> "ACCEPTED".equalsIgnoreCase(f.getStatus()))
+                    .findFirst()
+                    .map(Friendship::getId)
+                    .orElse(null);
+        }
+
+        List<DeckDto> decks = deckService.listDecksForUser(target);
+        FriendSummaryDto summary = buildSummary(target, relStatus, fId, isMe);
+        return new FriendDecksResponse(summary, decks);
     }
 
     private AppUser resolveAcceptedFriend(AppUser me, Long friendUserId) {

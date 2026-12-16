@@ -406,7 +406,9 @@ const Api = (() => {
           body: { content }
         }),
       getFriendCollection: (friendId) =>
-        request(`/api/social/friends/${encodeURIComponent(friendId)}/collection`)
+        request(`/api/social/friends/${encodeURIComponent(friendId)}/collection`),
+      getFriendDecks: (friendId) =>
+        request(`/api/social/friends/${encodeURIComponent(friendId)}/decks`)
     },
 
     // --- Noticias ---

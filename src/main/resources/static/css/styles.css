@@ -1129,13 +1129,17 @@ html, body {
 
 /* Módulo Social: Amigos, Ranking y Chat */
 .social-tab-btn,
-.fcol-view-btn {
+.fcol-view-btn,
+.fcol-profile-tab,
+.fdeck-view-btn {
   background-color: transparent;
   color: var(--muted);
   border: 1px solid transparent;
 }
 .social-tab-btn.is-active,
-.fcol-view-btn.is-active {
+.fcol-view-btn.is-active,
+.fcol-profile-tab.is-active,
+.fdeck-view-btn.is-active {
   background-color: var(--surface);
   color: var(--ink);
   border-color: var(--border);

@@ -1,5 +1,6 @@
 package com.canjemtg.dto;
 
+import com.canjemtg.dto.DeckDtos.DeckDto;
 import jakarta.validation.constraints.NotBlank;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
@@ -71,5 +72,10 @@ public final class SocialDtos {
     public record FriendCollectionResponse(
             FriendSummaryDto user,
             List<FriendCollectionItemDto> items) {
+    }
+
+    public record FriendDecksResponse(
+            FriendSummaryDto user,
+            List<DeckDto> decks) {
     }
 }

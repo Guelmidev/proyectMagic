@@ -2,6 +2,7 @@ package com.canjemtg.controller;
 
 import com.canjemtg.dto.SocialDtos.DirectMessageDto;
 import com.canjemtg.dto.SocialDtos.FriendCollectionResponse;
+import com.canjemtg.dto.SocialDtos.FriendDecksResponse;
 import com.canjemtg.dto.SocialDtos.FriendRequestCreate;
 import com.canjemtg.dto.SocialDtos.FriendSummaryDto;
 import com.canjemtg.dto.SocialDtos.SendMessageRequest;
@@ -91,5 +92,13 @@ public class SocialController {
             @PathVariable Long friendId,
             @RequestHeader(value = "X-Auth-Token", required = false) String token) {
         return socialService.getFriendCollection(friendId, token);
+    }
+
+    @GetMapping("/friends/{friendId}/decks")
+    @Operation(summary = "Consultar los mazos completos de un amigo en modo solo lectura")
+    public FriendDecksResponse getFriendDecks(
+            @PathVariable Long friendId,
+            @RequestHeader(value = "X-Auth-Token", required = false) String token) {
+        return socialService.getFriendDecks(friendId, token);
     }
 }

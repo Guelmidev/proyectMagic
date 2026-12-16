@@ -146,6 +146,11 @@ public class DeckService {
     @Transactional(readOnly = true)
     public List<DeckDto> listDecks(String token) {
         AppUser user = authService.resolveUser(token);
+        return listDecksForUser(user);
+    }
+
+    @Transactional(readOnly = true)
+    public List<DeckDto> listDecksForUser(AppUser user) {
         OwnedMaps ownedMaps = computeOwnedMaps(user);
         return deckRepository.findByOwnerOrderByIdAsc(user).stream()
                 .map(deck -> toDeckDto(deck, ownedMaps))

@@ -999,51 +999,66 @@
                   <div id="fcol-user-stats" class="mono-num text-[11px] text-mut">€0,00 · 0 copias · 0 mazos</div>
                 </div>
               </div>
-              <div class="flex items-center gap-2">
+              <div class="flex flex-wrap items-center gap-2">
                 <button id="fcol-chat-btn" type="button" data-action="open-friend-chat" data-friend-id="" class="h-8 px-3 rounded-[4px] bg-alt border border-ui hover:border-[var(--accent)] mono-num text-xs font-semibold text-main cursor-pointer">
                   💬 Hablar
                 </button>
-                <div class="flex items-center gap-1 bg-main p-0.5 rounded-[4px] border border-ui">
+                <div id="fcol-view-toggle" class="flex items-center gap-1 bg-main p-0.5 rounded-[4px] border border-ui">
                   <button type="button" data-action="set-fcol-view" data-fview="grid" aria-pressed="true" class="fcol-view-btn is-active px-2.5 py-1 rounded-[3px] mono-num text-[10px] cursor-pointer">Cuadrícula 63:88</button>
                   <button type="button" data-action="set-fcol-view" data-fview="table" aria-pressed="false" class="fcol-view-btn px-2.5 py-1 rounded-[3px] mono-num text-[10px] cursor-pointer">Tabla</button>
                 </div>
               </div>
             </div>
 
-            <!-- Filtros completos de la colección del amigo -->
-            <div class="pt-3 border-t border-ui grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-2">
-              <input id="fcol-search-input" type="text" oninput="renderFriendCollectionItems()" placeholder="Buscar carta, tipo o edición..." class="lg:col-span-2 h-8 px-2.5 rounded-[4px] bg-main border border-ui focus:border-[var(--accent)] text-xs text-main" />
-              <select id="fcol-price-filter" onchange="renderFriendCollectionItems()" aria-label="Filtrar por precio" class="h-8 px-2 rounded-[4px] bg-main border border-ui mono-num text-[11px] text-main">
-                <option value="ALL">Precio: Todos</option>
-                <option value="20PLUS">Precio: ≥ €20</option>
-                <option value="5TO20">Precio: €5 – €20</option>
-                <option value="1TO5">Precio: €1 – €5</option>
-                <option value="UNDER1">Precio: &lt; €1</option>
-              </select>
-              <select id="fcol-deck-filter" onchange="renderFriendCollectionItems()" aria-label="Filtrar por uso en mazos" class="h-8 px-2 rounded-[4px] bg-main border border-ui mono-num text-[11px] text-main">
-                <option value="ALL">Uso: Todas</option>
-                <option value="IN_DECKS">En uso en mazos</option>
-                <option value="FREE">Libres (sin mazo)</option>
-              </select>
-              <select id="fcol-rarity-filter" onchange="renderFriendCollectionItems()" aria-label="Filtrar por rareza" class="h-8 px-2 rounded-[4px] bg-main border border-ui mono-num text-[11px] text-main">
-                <option value="ALL">Rareza: Todas</option>
-                <option value="Mítica">Mítica</option>
-                <option value="Rara">Rara</option>
-                <option value="Infrecuente">Infrecuente</option>
-                <option value="Común">Común</option>
-              </select>
-              <select id="fcol-sort-select" onchange="renderFriendCollectionItems()" aria-label="Ordenar colección del amigo" class="h-8 px-2 rounded-[4px] bg-main border border-ui mono-num text-[11px] text-main">
-                <option value="total:desc">Orden: Valor total ↓</option>
-                <option value="price:desc">Orden: Precio unit. ↓</option>
-                <option value="price:asc">Orden: Precio unit. ↑</option>
-                <option value="qty:desc">Orden: Cantidad ↓</option>
-                <option value="decks:desc">Orden: Uso en mazos ↓</option>
-                <option value="name:asc">Orden: Nombre A–Z</option>
-              </select>
+            <!-- Pestañas Colección | Mazos del amigo -->
+            <div class="pt-2 border-t border-ui flex flex-wrap items-center justify-between gap-2">
+              <div class="inline-flex items-center gap-1 bg-main p-0.5 rounded-[4px] border border-ui" role="tablist" aria-label="Secciones del perfil del amigo">
+                <button type="button" role="tab" data-action="set-friend-profile-tab" data-fptab="collection" aria-selected="true" class="fcol-profile-tab is-active px-3 py-1 rounded-[3px] mono-num text-[11px] font-semibold cursor-pointer">
+                  Colección
+                </button>
+                <button id="fcol-decks-tab-btn" type="button" role="tab" data-action="set-friend-profile-tab" data-fptab="decks" aria-selected="false" class="fcol-profile-tab px-3 py-1 rounded-[3px] mono-num text-[11px] font-semibold cursor-pointer">
+                  Mazos (0)
+                </button>
+              </div>
+              <span class="mono-num text-[10px] text-mut">Modo solo lectura</span>
             </div>
-            <div class="flex items-center justify-between mono-num text-[11px] text-mut">
-              <span id="fcol-count-label">0 cartas</span>
-              <button type="button" data-action="reset-fcol-filters" class="text-acc hover:underline cursor-pointer">Limpiar filtros</button>
+
+            <!-- Filtros completos de la colección del amigo -->
+            <div id="fcol-collection-filters" class="space-y-3">
+              <div class="pt-2 border-t border-ui grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-2">
+                <input id="fcol-search-input" type="text" oninput="renderFriendCollectionItems()" placeholder="Buscar carta, tipo o edición..." class="lg:col-span-2 h-8 px-2.5 rounded-[4px] bg-main border border-ui focus:border-[var(--accent)] text-xs text-main" />
+                <select id="fcol-price-filter" onchange="renderFriendCollectionItems()" aria-label="Filtrar por precio" class="h-8 px-2 rounded-[4px] bg-main border border-ui mono-num text-[11px] text-main">
+                  <option value="ALL">Precio: Todos</option>
+                  <option value="20PLUS">Precio: ≥ €20</option>
+                  <option value="5TO20">Precio: €5 – €20</option>
+                  <option value="1TO5">Precio: €1 – €5</option>
+                  <option value="UNDER1">Precio: &lt; €1</option>
+                </select>
+                <select id="fcol-deck-filter" onchange="renderFriendCollectionItems()" aria-label="Filtrar por uso en mazos" class="h-8 px-2 rounded-[4px] bg-main border border-ui mono-num text-[11px] text-main">
+                  <option value="ALL">Uso: Todas</option>
+                  <option value="IN_DECKS">En uso en mazos</option>
+                  <option value="FREE">Libres (sin mazo)</option>
+                </select>
+                <select id="fcol-rarity-filter" onchange="renderFriendCollectionItems()" aria-label="Filtrar por rareza" class="h-8 px-2 rounded-[4px] bg-main border border-ui mono-num text-[11px] text-main">
+                  <option value="ALL">Rareza: Todas</option>
+                  <option value="Mítica">Mítica</option>
+                  <option value="Rara">Rara</option>
+                  <option value="Infrecuente">Infrecuente</option>
+                  <option value="Común">Común</option>
+                </select>
+                <select id="fcol-sort-select" onchange="renderFriendCollectionItems()" aria-label="Ordenar colección del amigo" class="h-8 px-2 rounded-[4px] bg-main border border-ui mono-num text-[11px] text-main">
+                  <option value="total:desc">Orden: Valor total ↓</option>
+                  <option value="price:desc">Orden: Precio unit. ↓</option>
+                  <option value="price:asc">Orden: Precio unit. ↑</option>
+                  <option value="qty:desc">Orden: Cantidad ↓</option>
+                  <option value="decks:desc">Orden: Uso en mazos ↓</option>
+                  <option value="name:asc">Orden: Nombre A–Z</option>
+                </select>
+              </div>
+              <div class="flex items-center justify-between mono-num text-[11px] text-mut">
+                <span id="fcol-count-label">0 cartas</span>
+                <button type="button" data-action="reset-fcol-filters" class="text-acc hover:underline cursor-pointer">Limpiar filtros</button>
+              </div>
             </div>
           </div>
 
@@ -1066,6 +1081,42 @@
                 </thead>
                 <tbody id="fcol-table-body" class="divide-y divide-[var(--border)]"></tbody>
               </table>
+            </div>
+          </div>
+
+          <!-- Pestaña Mazos del Amigo (Solo lectura) -->
+          <div id="fcol-decks-section" class="hidden space-y-4">
+            <!-- Hub de cajas de mazos del amigo -->
+            <div id="fcol-decks-hub" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5"></div>
+
+            <!-- Visor de mazo de amigo en modo solo lectura -->
+            <div id="fcol-deck-detail" class="hidden space-y-4">
+              <div class="bg-surf border border-ui rounded-[6px] p-4 space-y-3">
+                <div class="flex flex-wrap items-center justify-between gap-3">
+                  <div class="flex flex-wrap items-center gap-2.5 min-w-0">
+                    <button type="button" data-action="close-friend-deck" class="h-8 px-2.5 rounded-[4px] bg-main border border-ui hover:border-[var(--accent)] mono-num text-xs font-semibold text-main cursor-pointer shrink-0">
+                      ← Volver a mazos
+                    </button>
+                    <div class="min-w-0">
+                      <div class="flex flex-wrap items-center gap-2">
+                        <h3 id="fdeck-title" class="text-base font-bold text-main truncate">Mazo</h3>
+                        <span id="fdeck-format-badge" class="mono-num text-[10px] font-bold uppercase px-2 py-0.5 rounded-[4px] bg-acc-soft text-acc">COMMANDER</span>
+                        <div id="fdeck-color-pips" class="flex items-center gap-0.5"></div>
+                      </div>
+                      <div id="fdeck-meta" class="mono-num text-[11px] text-mut">0 cartas · €0,00</div>
+                    </div>
+                  </div>
+                  <div class="flex flex-wrap items-center gap-2">
+                    <input id="fdeck-search-input" type="text" oninput="renderFriendDeckDetail()" placeholder="Filtrar cartas del mazo..." class="h-8 w-48 sm:w-56 px-2.5 rounded-[4px] bg-main border border-ui focus:border-[var(--accent)] text-xs text-main" />
+                    <div class="flex items-center gap-1 bg-main p-0.5 rounded-[4px] border border-ui">
+                      <button type="button" data-action="set-friend-deck-view" data-fdview="list" aria-pressed="true" class="fdeck-view-btn is-active px-2.5 py-1 rounded-[3px] mono-num text-[10px] cursor-pointer">Lista</button>
+                      <button type="button" data-action="set-friend-deck-view" data-fdview="visual" aria-pressed="false" class="fdeck-view-btn px-2.5 py-1 rounded-[3px] mono-num text-[10px] cursor-pointer">Visual 63:88</button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div id="fcol-deck-cards-container" class="space-y-3"></div>
             </div>
           </div>
         </div>

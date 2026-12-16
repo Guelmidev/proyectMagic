@@ -1120,4 +1120,89 @@ class CanjeMtgApiIntegrationTests {
                 .andExpect(jsonPath("$.items[0].conditionGrade", is("NM")))
                 .andExpect(jsonPath("$.items[0].unitPrice", is(ring.getPriceEur().doubleValue())));
     }
+
+    @Test
+    void friendCanViewAcceptedFriendDecksOnly() throws Exception {
+        String tokenA = registerFreshUser("deck_friend_a");
+        String tokenB = registerFreshUser("deck_friend_b");
+
+        MvcResult meA = mockMvc.perform(get("/api/social/overview").header("X-Auth-Token", tokenA))
+                .andExpect(status().isOk())
+                .andReturn();
+        Number idA = JsonPath.read(meA.getResponse().getContentAsString(), "$.ranking[0].userId");
+        String handleA = JsonPath.read(meA.getResponse().getContentAsString(), "$.ranking[0].handle");
+
+        MvcResult meB = mockMvc.perform(get("/api/social/overview").header("X-Auth-Token", tokenB))
+                .andExpect(status().isOk())
+                .andReturn();
+        Number idB = JsonPath.read(meB.getResponse().getContentAsString(), "$.ranking[0].userId");
+
+        // User A creates a deck and adds a card
+        MvcResult createdDeck = mockMvc.perform(post("/api/decks")
+                        .header("X-Auth-Token", tokenA)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "name": "Mazo Secreto A",
+                                  "format": "Commander"
+                                }
+                                """))
+                .andExpect(status().isCreated())
+                .andReturn();
+        Number deckId = JsonPath.read(createdDeck.getResponse().getContentAsString(), "$.id");
+
+        Card ring = findSeededCard("ring");
+        mockMvc.perform(post("/api/decks/{deckId}/cards", deckId.longValue())
+                        .header("X-Auth-Token", tokenA)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "cardId": %d,
+                                  "delta": 1
+                                }
+                                """.formatted(ring.getId())))
+                .andExpect(status().isOk());
+
+        // Non-friend B cannot view A's decks
+        mockMvc.perform(get("/api/social/friends/{friendId}/decks", idA.longValue())
+                        .header("X-Auth-Token", tokenB))
+                .andExpect(status().isForbidden());
+
+        // B sends friend request to A, and A accepts it
+        MvcResult reqRes = mockMvc.perform(post("/api/social/requests")
+                        .header("X-Auth-Token", tokenB)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                { "handleOrEmail": "%s" }
+                                """.formatted(handleA)))
+                .andExpect(status().isOk())
+                .andReturn();
+        Number friendshipId = JsonPath.read(reqRes.getResponse().getContentAsString(), "$.outgoingRequests[0].friendshipId");
+
+        // Still pending -> still forbidden
+        mockMvc.perform(get("/api/social/friends/{friendId}/decks", idA.longValue())
+                        .header("X-Auth-Token", tokenB))
+                .andExpect(status().isForbidden());
+
+        // A accepts the request
+        mockMvc.perform(post("/api/social/requests/{id}/accept", friendshipId.longValue())
+                        .header("X-Auth-Token", tokenA))
+                .andExpect(status().isOk());
+
+        // Now B can view A's decks with full grouped cards
+        mockMvc.perform(get("/api/social/friends/{friendId}/decks", idA.longValue())
+                        .header("X-Auth-Token", tokenB))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.user.userId", is(idA.intValue())))
+                .andExpect(jsonPath("$.decks", hasSize(greaterThanOrEqualTo(2))))
+                .andExpect(jsonPath("$.decks[1].name", is("Mazo Secreto A")))
+                .andExpect(jsonPath("$.decks[1].format", is("Commander")))
+                .andExpect(jsonPath("$.decks[1].groups[0].cards[0].name", is(ring.getName())));
+
+        // Self can also query own decks endpoint
+        mockMvc.perform(get("/api/social/friends/{friendId}/decks", idB.longValue())
+                        .header("X-Auth-Token", tokenB))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.user.isMe", is(true)));
+    }
 }
