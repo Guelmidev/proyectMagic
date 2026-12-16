@@ -182,6 +182,14 @@ const Api = (() => {
         if (data && data.token) setToken(data.token);
         return data;
       },
+      changePassword: async (currentPassword, newPassword) => {
+        const data = await request('/api/auth/change-password', {
+          method: 'POST',
+          body: { currentPassword, newPassword }
+        });
+        if (data && data.token) setToken(data.token);
+        return data;
+      },
       logout: async () => {
         try {
           await request('/api/auth/logout', { method: 'POST' });
@@ -298,7 +306,18 @@ const Api = (() => {
         });
         const text = await res.text().catch(() => '');
         if (!res.ok) {
-          throw new Error(text.trim() || `Error HTTP ${res.status}`);
+          let msg = text.trim() || `Error HTTP ${res.status}`;
+          let payload = null;
+          try {
+            payload = JSON.parse(text);
+            if (payload && typeof payload === 'object' && (payload.message || payload.error || payload.detail)) {
+              msg = payload.message || payload.error || payload.detail;
+            }
+          } catch (e) {}
+          const err = new Error(msg);
+          err.status = res.status;
+          err.payload = payload;
+          throw err;
         }
         return text;
       },
@@ -388,6 +407,49 @@ const Api = (() => {
         }),
       getFriendCollection: (friendId) =>
         request(`/api/social/friends/${encodeURIComponent(friendId)}/collection`)
+    },
+
+    // --- Noticias ---
+    news: {
+      list: () => request('/api/news'),
+      create: ({ title, category, summary, content, pinned }) =>
+        request('/api/news', {
+          method: 'POST',
+          body: { title, category, summary, content, pinned: Boolean(pinned) }
+        }),
+      update: (id, { title, category, summary, content, pinned }) =>
+        request(`/api/news/${encodeURIComponent(id)}`, {
+          method: 'PUT',
+          body: { title, category, summary, content, pinned: Boolean(pinned) }
+        }),
+      togglePin: (id) =>
+        request(`/api/news/${encodeURIComponent(id)}/pin`, {
+          method: 'PATCH'
+        }),
+      remove: (id) =>
+        request(`/api/news/${encodeURIComponent(id)}`, {
+          method: 'DELETE'
+        })
+    },
+
+    // --- Administración (solo Admin) ---
+    admin: {
+      overview: () => request('/api/admin/overview'),
+      updateRole: (userId, role) =>
+        request(`/api/admin/users/${encodeURIComponent(userId)}/role`, {
+          method: 'PATCH',
+          body: { role }
+        }),
+      updateStatus: (userId, active) =>
+        request(`/api/admin/users/${encodeURIComponent(userId)}/status`, {
+          method: 'PATCH',
+          body: { active: Boolean(active) }
+        }),
+      resetPassword: (userId, newPassword) =>
+        request(`/api/admin/users/${encodeURIComponent(userId)}/password`, {
+          method: 'PATCH',
+          body: { newPassword }
+        })
     }
   };
 })();

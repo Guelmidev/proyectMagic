@@ -570,10 +570,17 @@ public class ScryfallService {
         card.setOracleText(truncate(dto.oracleText(), 2000));
         card.setImageNormalUrl(dto.imageNormalUrl());
         card.setImageSmallUrl(dto.imageSmallUrl() != null ? dto.imageSmallUrl() : dto.imageNormalUrl());
-        card.setPriceEur(dto.priceEur() != null && dto.priceEur().compareTo(BigDecimal.ZERO) > 0
-                ? dto.priceEur().setScale(2, RoundingMode.HALF_UP)
-                : new BigDecimal("1.00"));
-        card.setTrend7d(dto.trend7d() != null ? dto.trend7d() : 0.0);
+        BigDecimal safePrice = new BigDecimal("1.00");
+        if (dto.priceEur() != null && dto.priceEur().compareTo(new BigDecimal("0.05")) >= 0) {
+            safePrice = dto.priceEur()
+                    .min(new BigDecimal("50000.00"))
+                    .setScale(2, RoundingMode.HALF_UP);
+        }
+        double safeTrend = dto.trend7d() != null
+                ? Math.max(-99.9, Math.min(99.9, dto.trend7d()))
+                : 0.0;
+        card.setPriceEur(safePrice);
+        card.setTrend7d(safeTrend);
         card.setFoil(Boolean.TRUE.equals(dto.foil()));
         card.setConditionGrade("NM");
         card.setSeller("MadridSingles");

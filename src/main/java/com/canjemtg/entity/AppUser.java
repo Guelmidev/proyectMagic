@@ -44,6 +44,15 @@ public class AppUser {
     @Column(unique = true, nullable = true)
     private String authToken;
 
+    private LocalDateTime authTokenExpiresAt;
+
+    @Builder.Default
+    @Column(length = 20)
+    private String role = "USER";
+
+    @Builder.Default
+    private Boolean active = true;
+
     @Builder.Default
     private LocalDateTime createdAt = LocalDateTime.now();
 
@@ -53,6 +62,20 @@ public class AppUser {
         this.passwordHash = passwordHash;
         this.reputation = 99.8;
         this.shipmentsCount = 128;
+        this.role = "USER";
+        this.active = true;
         this.createdAt = LocalDateTime.now();
+    }
+
+    public String getEffectiveRole() {
+        return (this.role == null || this.role.isBlank()) ? "USER" : this.role.trim().toUpperCase();
+    }
+
+    public boolean isAdmin() {
+        return "ADMIN".equalsIgnoreCase(this.role);
+    }
+
+    public boolean isActiveAccount() {
+        return !Boolean.FALSE.equals(this.active);
     }
 }

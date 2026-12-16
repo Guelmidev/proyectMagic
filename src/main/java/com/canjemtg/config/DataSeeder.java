@@ -7,6 +7,7 @@ import com.canjemtg.entity.DeckCard;
 import com.canjemtg.entity.DirectMessage;
 import com.canjemtg.entity.Friendship;
 import com.canjemtg.entity.InventoryItem;
+import com.canjemtg.entity.NewsArticle;
 import com.canjemtg.entity.PortfolioSnapshot;
 import com.canjemtg.entity.WishlistItem;
 import com.canjemtg.repository.AppUserRepository;
@@ -15,6 +16,7 @@ import com.canjemtg.repository.DeckRepository;
 import com.canjemtg.repository.DirectMessageRepository;
 import com.canjemtg.repository.FriendshipRepository;
 import com.canjemtg.repository.InventoryItemRepository;
+import com.canjemtg.repository.NewsArticleRepository;
 import com.canjemtg.repository.PortfolioSnapshotRepository;
 import com.canjemtg.repository.WishlistItemRepository;
 import java.math.BigDecimal;
@@ -26,6 +28,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.CommandLineRunner;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Component;
@@ -40,6 +43,18 @@ public class DataSeeder implements CommandLineRunner {
     private static final String CAT_ARTIFACTS_ENCHANTMENTS = "Artefactos / Encantamientos";
     private static final String CAT_LANDS = "Tierras";
 
+    @Value("${app.seed.admin-handle:@guelmi27}")
+    private String ogHandle;
+
+    @Value("${app.seed.admin-email:}")
+    private String ogEmail;
+
+    @Value("${app.seed.admin-password:}")
+    private String ogPassword;
+
+    @Value("${app.seed.demo-users:false}")
+    private boolean seedDemoUsers;
+
     private final AppUserRepository appUserRepository;
     private final CardRepository cardRepository;
     private final DeckRepository deckRepository;
@@ -48,57 +63,204 @@ public class DataSeeder implements CommandLineRunner {
     private final PortfolioSnapshotRepository portfolioSnapshotRepository;
     private final FriendshipRepository friendshipRepository;
     private final DirectMessageRepository directMessageRepository;
+    private final NewsArticleRepository newsArticleRepository;
     private final PasswordEncoder passwordEncoder;
 
     @Override
     @Transactional
     public void run(String... args) {
+        backfillUserDefaults();
+
         if (appUserRepository.count() > 0 && cardRepository.count() > 0) {
+            ensureOgAdminAccount();
             ensureSylvanTutor();
-            ensureSocialDemoData();
+            if (seedDemoUsers) {
+                ensureSocialDemoData();
+            }
+            ensureInitialNews();
             return;
         }
 
-        AppUser demoUser = appUserRepository.findByHandleIgnoreCase("@usuario_mtg")
-                .orElseGet(() -> {
-                    AppUser u = new AppUser("@usuario_mtg", "coleccionista@canje.gg", passwordEncoder.encode("canje123"));
-                    u.setReputation(99.8);
-                    u.setShipmentsCount(128);
-                    return appUserRepository.save(u);
-                });
+        AppUser ogUser = ensureOgAdminAccount();
 
-        if (appUserRepository.findByHandleIgnoreCase("@iker_mtg").isEmpty()) {
+        if (seedDemoUsers && appUserRepository.findByHandleIgnoreCase("@iker_mtg").isEmpty()) {
             AppUser partner = new AppUser("@iker_mtg", "iker@canje.gg", passwordEncoder.encode("canje123"));
             partner.setReputation(99.4);
             partner.setShipmentsCount(64);
+            partner.setRole("USER");
+            partner.setActive(true);
             appUserRepository.save(partner);
         }
 
         Map<String, Card> cards = seedCards();
 
-        if (deckRepository.findByOwnerOrderByIdAsc(demoUser).isEmpty()) {
-            seedDecks(demoUser, cards);
+        if (ogUser != null && deckRepository.findByOwnerOrderByIdAsc(ogUser).isEmpty()) {
+            seedDecks(ogUser, cards);
         }
 
-        if (inventoryItemRepository.findByOwnerOrderByIdAsc(demoUser).isEmpty()) {
-            BigDecimal portfolioTotal = seedInventory(demoUser, cards);
-            if (portfolioSnapshotRepository.findByOwnerOrderByRecordedAtAsc(demoUser).isEmpty()) {
-                seedPortfolioSnapshots(demoUser, portfolioTotal);
+        if (ogUser != null && inventoryItemRepository.findByOwnerOrderByIdAsc(ogUser).isEmpty()) {
+            BigDecimal portfolioTotal = seedInventory(ogUser, cards);
+            if (portfolioSnapshotRepository.findByOwnerOrderByRecordedAtAsc(ogUser).isEmpty()) {
+                seedPortfolioSnapshots(ogUser, portfolioTotal);
             }
         }
 
-        if (wishlistItemRepository.findByOwner(demoUser).isEmpty()) {
+        if (ogUser != null && wishlistItemRepository.findByOwner(ogUser).isEmpty()) {
             Card ring = cards.get("ring");
             if (ring != null) {
-                wishlistItemRepository.save(new WishlistItem(demoUser, ring));
+                wishlistItemRepository.save(new WishlistItem(ogUser, ring));
             }
         }
 
-        ensureSocialDemoData();
+        if (seedDemoUsers) {
+            ensureSocialDemoData();
+        }
+        ensureInitialNews();
+    }
+
+    private void backfillUserDefaults() {
+        List<AppUser> all = appUserRepository.findAll();
+        boolean changed = false;
+        for (AppUser u : all) {
+            if (u.getRole() == null || u.getRole().isBlank()) {
+                u.setRole("USER");
+                changed = true;
+            }
+            if (u.getActive() == null) {
+                u.setActive(true);
+                changed = true;
+            }
+        }
+        if (changed) {
+            appUserRepository.saveAll(all);
+        }
+    }
+
+    private AppUser ensureOgAdminAccount() {
+        String normalizedHandle = (ogHandle == null || ogHandle.isBlank()) ? "@guelmi27" : ogHandle.trim();
+        if (!normalizedHandle.startsWith("@")) {
+            normalizedHandle = "@" + normalizedHandle;
+        }
+        String normalizedEmail = (ogEmail == null) ? "" : ogEmail.trim().toLowerCase();
+
+        AppUser og = appUserRepository.findByHandleIgnoreCase(normalizedHandle)
+                .or(() -> appUserRepository.findByHandleIgnoreCase("@usuario_mtg"))
+                .or(() -> !normalizedEmail.isBlank() ? appUserRepository.findByEmailIgnoreCase(normalizedEmail) : java.util.Optional.empty())
+                .or(() -> appUserRepository.findByEmailIgnoreCase("coleccionista@canje.gg"))
+                .orElse(null);
+
+        if (og == null) {
+            if (normalizedEmail.isBlank() || ogPassword == null || ogPassword.isBlank()) {
+                return null;
+            }
+            AppUser created = new AppUser(normalizedHandle, normalizedEmail, passwordEncoder.encode(ogPassword));
+            created.setReputation(99.8);
+            created.setShipmentsCount(128);
+            created.setRole("ADMIN");
+            created.setActive(true);
+            return appUserRepository.save(created);
+        }
+
+        boolean needsSave = false;
+        boolean migratedFromLegacy = !normalizedHandle.equals(og.getHandle());
+        if (migratedFromLegacy) {
+            og.setHandle(normalizedHandle);
+            og.setAuthToken(null);
+            og.setAuthTokenExpiresAt(null);
+            needsSave = true;
+        }
+        if (!normalizedEmail.isBlank() && !normalizedEmail.equalsIgnoreCase(og.getEmail())) {
+            og.setEmail(normalizedEmail);
+            needsSave = true;
+        }
+        if (!og.isAdmin()) {
+            og.setRole("ADMIN");
+            needsSave = true;
+        }
+        if (!og.isActiveAccount()) {
+            og.setActive(true);
+            needsSave = true;
+        }
+        if ((og.getPasswordHash() == null || og.getPasswordHash().isBlank() || migratedFromLegacy)
+                && ogPassword != null && !ogPassword.isBlank()) {
+            og.setPasswordHash(passwordEncoder.encode(ogPassword));
+            needsSave = true;
+        }
+
+        return needsSave ? appUserRepository.save(og) : og;
+    }
+
+    private void ensureInitialNews() {
+        if (newsArticleRepository.count() > 0) {
+            return;
+        }
+        String author = (ogHandle == null || ogHandle.isBlank()) ? "@guelmi27" : ogHandle.trim();
+        LocalDateTime now = LocalDateTime.now();
+        List<NewsArticle> starterNews = List.of(
+                NewsArticle.builder()
+                        .title("¡Inauguramos la pestaña de Noticias en CANJE · MTG!")
+                        .category("Anuncio")
+                        .summary("Nuevo sistema de cuentas seguras, panel de administración y tablón oficial de novedades (con un 200% más de humo editorial).")
+                        .content("Bienvenidos a la nueva sección de Noticias de CANJE · MTG.\n\n"
+                                + "A partir de hoy estrenamos cuentas individuales protegidas con hash BCrypt y tokens cifrados, además de un panel de administración para mantener la plataforma ordenada.\n\n"
+                                + "Si estás leyendo esto antes de abrir un sobre, recuerda la regla de oro: nunca hagas mulligan a 5 con dos tierras y un sueño. Aquí iremos publicando novedades de la web, torneos improvisados, avisos importantes y texto de relleno de altísima calidad.")
+                        .authorHandle(author)
+                        .pinned(true)
+                        .createdAt(now.minusHours(2))
+                        .updatedAt(now.minusHours(2))
+                        .build(),
+                NewsArticle.builder()
+                        .title("Estudio científico confirma que la tostada siempre cae del lado de la mermelada... salvo si llevas fundas mate")
+                        .category("Off-Topic")
+                        .summary("Un laboratorio completamente inventado en Albacete analizó 4.200 desayunos y descubrió una correlación sospechosa con el mana screw.")
+                        .content("Tras semanas de investigación intensiva sin presupuesto, nuestro comité editorial puede confirmar que las leyes de la física siguen operando en contra de tu curva de maná.\n\n"
+                                + "Entre las conclusiones más relevantes del informe:\n"
+                                + "- El 87% de los jugadores que dicen 'mi mazo es casual nivel 7' juegan turnos extra en turno 4.\n"
+                                + "- El café de máquina sabe un 14% mejor si acabas de ganar con 1 vida restante.\n"
+                                + "- Las palomas de la plaza están organizando su propia liga de Pauper y van líderes en el suizo.")
+                        .authorHandle(author)
+                        .pinned(false)
+                        .createdAt(now.minusDays(1))
+                        .updatedAt(now.minusDays(1))
+                        .build(),
+                NewsArticle.builder()
+                        .title("Guía definitiva para sobrevivir a una partida de Commander de 4 horas sin perder la cordura")
+                        .category("Comunidad")
+                        .summary("Hidratación, snacks que no manchen las cartas y cómo negociar pacíficamente mientras escondes un Cyclonic Rift en la mano.")
+                        .content("Todo el mundo conoce ese momento en el turno 11 en el que hay 47 triggers en la pila, nadie recuerda quién es el Monarca y alguien acaba de jugar un efecto de caos.\n\n"
+                                + "Consejos de supervivencia:\n"
+                                + "1. Lleva dados de sobra; el que pide dados prestados siempre acaba con 19 contadores +1/+1.\n"
+                                + "2. Si alguien pregunta '¿tienes respuesta?', responde siempre 'depende de a quién ataques'.\n"
+                                + "3. Nunca subestimes al jugador que lleva tres turnos diciendo que 'no está haciendo nada'.")
+                        .authorHandle(author)
+                        .pinned(false)
+                        .createdAt(now.minusDays(3))
+                        .updatedAt(now.minusDays(3))
+                        .build(),
+                NewsArticle.builder()
+                        .title("Notas del parche 2.7: imágenes más rápidas y seguridad reforzada")
+                        .category("Parche")
+                        .summary("Hemos optimizado la carga de imágenes de Scryfall, añadido precarga progresiva en el inspector y blindado el acceso a colecciones privadas.")
+                        .content("Resumen técnico de las mejoras desplegadas hoy:\n\n"
+                                + "- Preconexión directa al CDN de Scryfall y carga prioritaria para las primeras cartas visibles.\n"
+                                + "- Inspector 63:88 con carga progresiva instantánea y debounce al pasar el ratón.\n"
+                                + "- Autenticación obligatoria para Mazos, Colección, Cesta, Intercambios y Amigos.\n"
+                                + "- Nuevo Panel de Administración exclusivo para gestionar roles, cuentas y noticias.")
+                        .authorHandle(author)
+                        .pinned(false)
+                        .createdAt(now.minusDays(5))
+                        .updatedAt(now.minusDays(5))
+                        .build()
+        );
+        newsArticleRepository.saveAll(starterNews);
     }
 
     private void ensureSocialDemoData() {
-        AppUser demoUser = appUserRepository.findByHandleIgnoreCase("@usuario_mtg").orElse(null);
+        String normalizedHandle = (ogHandle == null || ogHandle.isBlank()) ? "@guelmi27" : ogHandle.trim();
+        if (!normalizedHandle.startsWith("@")) {
+            normalizedHandle = "@" + normalizedHandle;
+        }
+        AppUser demoUser = appUserRepository.findByHandleIgnoreCase(normalizedHandle).orElse(null);
         if (demoUser == null) {
             return;
         }

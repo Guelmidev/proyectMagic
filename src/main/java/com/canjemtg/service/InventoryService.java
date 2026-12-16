@@ -220,7 +220,7 @@ public class InventoryService {
         Card card = cardRepository.findById(cardId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Carta no encontrada"));
 
-        Optional<WishlistItem> existing = wishlistItemRepository.findByOwnerAndCard(user, card);
+        Optional<WishlistItem> existing = wishlistItemRepository.findFirstByOwnerAndCardOrderByIdAsc(user, card);
         boolean inWishlist;
         if (existing.isPresent()) {
             wishlistItemRepository.delete(existing.get());
@@ -253,7 +253,7 @@ public class InventoryService {
     private void upsertInventoryItem(AppUser user, Card card, int addQty, String condition, BigDecimal newUnitPrice) {
         BigDecimal normalizedNewPrice = newUnitPrice.setScale(2, RoundingMode.HALF_UP);
         Optional<InventoryItem> existingOpt = inventoryItemRepository
-                .findByOwnerAndCardAndConditionGrade(user, card, condition);
+                .findFirstByOwnerAndCardAndConditionGradeOrderByIdAsc(user, card, condition);
 
         if (existingOpt.isPresent()) {
             InventoryItem existing = existingOpt.get();

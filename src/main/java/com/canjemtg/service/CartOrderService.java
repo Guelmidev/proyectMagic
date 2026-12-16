@@ -27,6 +27,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -78,25 +79,31 @@ public class CartOrderService {
         BigDecimal basePrice = safeCardPrice(card);
         BigDecimal unitPrice;
         String defaultCondition;
+        String requestedCondition = (req.conditionGrade() == null || req.conditionGrade().isBlank())
+                ? ""
+                : req.conditionGrade().trim().toUpperCase(Locale.ROOT);
+
         if ("DeckLabES".equalsIgnoreCase(seller)) {
             seller = "DeckLabES";
             unitPrice = basePrice.multiply(new BigDecimal("1.04")).setScale(2, RoundingMode.HALF_UP);
             defaultCondition = "NM";
         } else if ("NorteCards".equalsIgnoreCase(seller)) {
             seller = "NorteCards";
-            unitPrice = basePrice.multiply(new BigDecimal("0.96")).setScale(2, RoundingMode.HALF_UP);
-            if (unitPrice.compareTo(new BigDecimal("0.10")) < 0) {
-                unitPrice = new BigDecimal("0.10");
-            }
             defaultCondition = "EX";
+            if (requestedCondition.isEmpty() || "EX".equals(requestedCondition)) {
+                unitPrice = basePrice.multiply(new BigDecimal("0.96")).setScale(2, RoundingMode.HALF_UP);
+                if (unitPrice.compareTo(new BigDecimal("0.10")) < 0) {
+                    unitPrice = new BigDecimal("0.10");
+                }
+            } else {
+                unitPrice = basePrice;
+            }
         } else {
             unitPrice = basePrice;
             defaultCondition = card.getConditionGrade() != null ? card.getConditionGrade() : "NM";
         }
 
-        String condition = (req.conditionGrade() == null || req.conditionGrade().isBlank())
-                ? defaultCondition
-                : req.conditionGrade().trim();
+        String condition = requestedCondition.isEmpty() ? defaultCondition : requestedCondition;
 
         mergeCartItem(user, card, seller, condition, unitPrice, qty);
         return buildCartSummary(cartItemRepository.findByOwnerOrderByIdAsc(user));
@@ -163,20 +170,38 @@ public class CartOrderService {
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Mazo no encontrado"));
 
         Map<Long, Integer> ownedByCard = new HashMap<>();
+        Map<String, Integer> ownedByName = new HashMap<>();
         for (InventoryItem inv : inventoryItemRepository.findByOwnerOrderByIdAsc(user)) {
+            if (inv.getCard() == null || inv.getQuantity() == null) continue;
             ownedByCard.merge(inv.getCard().getId(), inv.getQuantity(), Integer::sum);
+            if (inv.getCard().getName() != null) {
+                ownedByName.merge(inv.getCard().getName().trim().toLowerCase(Locale.ROOT), inv.getQuantity(), Integer::sum);
+            }
         }
 
         int addedCopies = 0;
         for (DeckCard dc : deck.getCards()) {
             Card card = dc.getCard();
-            int owned = ownedByCard.getOrDefault(card.getId(), 0);
-            int missing = Math.max(0, dc.getQuantity() - owned);
+            if (card == null || dc.getQuantity() == null || dc.getQuantity() <= 0) continue;
+            String nameKey = card.getName() != null ? card.getName().trim().toLowerCase(Locale.ROOT) : "";
+            int owned = Math.max(
+                    ownedByCard.getOrDefault(card.getId(), 0),
+                    nameKey.isEmpty() ? 0 : ownedByName.getOrDefault(nameKey, 0));
+            int needed = dc.getQuantity();
+            int used = Math.min(owned, needed);
+            int missing = Math.max(0, needed - used);
+            if (used > 0) {
+                ownedByCard.put(card.getId(), Math.max(0, ownedByCard.getOrDefault(card.getId(), 0) - used));
+                if (!nameKey.isEmpty()) {
+                    ownedByName.put(nameKey, Math.max(0, ownedByName.getOrDefault(nameKey, 0) - used));
+                }
+            }
             if (missing > 0) {
+                int toAdd = Math.min(99, missing);
                 String seller = card.getSeller() != null ? card.getSeller() : OPTIMIZED_SELLER;
                 String cond = card.getConditionGrade() != null ? card.getConditionGrade() : "NM";
-                mergeCartItem(user, card, seller, cond, safeCardPrice(card), Math.min(99, missing));
-                addedCopies += missing;
+                mergeCartItem(user, card, seller, cond, safeCardPrice(card), toAdd);
+                addedCopies += toAdd;
             }
         }
 
@@ -213,7 +238,7 @@ public class CartOrderService {
             ));
 
             Optional<InventoryItem> invOpt = inventoryItemRepository
-                    .findByOwnerAndCardAndConditionGrade(user, ci.getCard(), ci.getConditionGrade());
+                    .findFirstByOwnerAndCardAndConditionGradeOrderByIdAsc(user, ci.getCard(), ci.getConditionGrade());
             if (invOpt.isPresent()) {
                 InventoryItem inv = invOpt.get();
                 int oldQty = inv.getQuantity() != null ? Math.max(0, inv.getQuantity()) : 0;
@@ -288,7 +313,7 @@ public class CartOrderService {
             BigDecimal unitPrice,
             int quantity) {
         Optional<CartItem> existing = cartItemRepository
-                .findByOwnerAndCardAndSellerAndConditionGrade(user, card, seller, conditionGrade);
+                .findFirstByOwnerAndCardAndSellerAndConditionGradeOrderByIdAsc(user, card, seller, conditionGrade);
         if (existing.isPresent()) {
             CartItem item = existing.get();
             item.setQuantity(Math.min(99, item.getQuantity() + quantity));

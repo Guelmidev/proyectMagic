@@ -1,0 +1,9 @@
+target/
+data/
+.git/
+.vscode/
+*.mv.db
+*.lock.db
+*.trace.db
+src/main/resources/application-local.properties
+.env

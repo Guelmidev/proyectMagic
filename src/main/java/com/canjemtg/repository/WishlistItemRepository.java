@@ -11,7 +11,7 @@ public interface WishlistItemRepository extends JpaRepository<WishlistItem, Long
 
     List<WishlistItem> findByOwner(AppUser owner);
 
-    Optional<WishlistItem> findByOwnerAndCard(AppUser owner, Card card);
+    Optional<WishlistItem> findFirstByOwnerAndCardOrderByIdAsc(AppUser owner, Card card);
 
     boolean existsByOwnerAndCard(AppUser owner, Card card);
 }

@@ -173,28 +173,30 @@ public class CardService {
         Long userId = null;
 
         try {
-            AppUser user = authService.resolveUser(token);
-            userId = user.getId();
-            for (InventoryItem item : inventoryItemRepository.findByOwnerOrderByIdAsc(user)) {
-                if (item.getCard() != null && item.getCard().getId() != null) {
-                    ownedIds.add(item.getCard().getId());
+            AppUser user = authService.resolveOptionalUser(token).orElse(null);
+            if (user != null) {
+                userId = user.getId();
+                for (InventoryItem item : inventoryItemRepository.findByOwnerOrderByIdAsc(user)) {
+                    if (item.getCard() != null && item.getCard().getId() != null) {
+                        ownedIds.add(item.getCard().getId());
+                    }
                 }
-            }
-            for (Deck deck : deckRepository.findByOwnerOrderByIdAsc(user)) {
-                if (deck.getFormat() != null && !deck.getFormat().isBlank()) {
-                    preferredFormats.add(deck.getFormat().trim().toLowerCase(Locale.ROOT));
-                }
-                if (deck.getCards() != null) {
-                    for (DeckCard dc : deck.getCards()) {
-                        if (dc.getCard() != null) {
-                            addManaColors(dc.getCard().getManaCost(), colorAffinity, dc.getQuantity() != null ? dc.getQuantity() : 1);
+                for (Deck deck : deckRepository.findByOwnerOrderByIdAsc(user)) {
+                    if (deck.getFormat() != null && !deck.getFormat().isBlank()) {
+                        preferredFormats.add(deck.getFormat().trim().toLowerCase(Locale.ROOT));
+                    }
+                    if (deck.getCards() != null) {
+                        for (DeckCard dc : deck.getCards()) {
+                            if (dc.getCard() != null) {
+                                addManaColors(dc.getCard().getManaCost(), colorAffinity, dc.getQuantity() != null ? dc.getQuantity() : 1);
+                            }
                         }
                     }
                 }
-            }
-            for (WishlistItem wi : wishlistItemRepository.findByOwner(user)) {
-                if (wi.getCard() != null) {
-                    addManaColors(wi.getCard().getManaCost(), colorAffinity, 4);
+                for (WishlistItem wi : wishlistItemRepository.findByOwner(user)) {
+                    if (wi.getCard() != null) {
+                        addManaColors(wi.getCard().getManaCost(), colorAffinity, 4);
+                    }
                 }
             }
         } catch (Exception ignored) {
@@ -331,8 +333,9 @@ public class CardService {
         Card card = cardRepository.findById(cardId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Carta no encontrada"));
 
-        AppUser user = authService.resolveUser(token);
-        boolean inWishlist = wishlistItemRepository.existsByOwnerAndCard(user, card);
+        boolean inWishlist = authService.resolveOptionalUser(token)
+                .map(user -> wishlistItemRepository.existsByOwnerAndCard(user, card))
+                .orElse(false);
 
         BigDecimal basePrice = card.getPriceEur() != null ? card.getPriceEur() : new BigDecimal("1.00");
         BigDecimal deckLabPrice = basePrice.multiply(new BigDecimal("1.04")).setScale(2, RoundingMode.HALF_UP);

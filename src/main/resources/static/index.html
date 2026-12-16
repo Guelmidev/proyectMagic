@@ -7,6 +7,9 @@
   <script src="https://cdn.tailwindcss.com"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="preconnect" href="https://cards.scryfall.io" crossorigin />
+  <link rel="dns-prefetch" href="https://cards.scryfall.io" />
+  <link rel="dns-prefetch" href="https://api.scryfall.com" />
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="css/styles.css" />
 </head>
@@ -114,6 +117,19 @@
             </svg>
             <span class="flex items-center gap-1.5">5. Amigos <span id="nav-friends-badge" class="hidden mono-num text-[10px] font-bold px-1.5 py-[1px] rounded-full bg-[var(--accent)] text-[var(--accent-ink)]">0</span></span>
           </button>
+          <button onclick="switchModule('noticias')" data-nav="noticias" class="nav-btn">
+            <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M4 22h16a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2H8a2 2 0 0 0-2 2v16a2 2 0 0 1-2 2Zm0 0a2 2 0 0 1-2-2v-9c0-1.1.9-2 2-2h2"/>
+              <path d="M18 14h-8"/><path d="M15 18h-5"/><path d="M10 6h8v4h-8V6Z"/>
+            </svg>
+            <span>6. Noticias</span>
+          </button>
+          <button id="nav-admin-btn" onclick="switchModule('admin')" data-nav="admin" class="nav-btn hidden">
+            <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
+            </svg>
+            <span class="flex items-center gap-1.5">7. Admin <span class="mono-num text-[9px] font-bold px-1 py-[1px] rounded-[3px] bg-acc-soft uppercase">PRO</span></span>
+          </button>
         </nav>
       </div>
 
@@ -136,8 +152,11 @@
         <div class="p-2.5 rounded-[5px] bg-main border border-ui space-y-1.5">
           <div id="sidebar-auth-logged" class="hidden space-y-1.5">
             <div class="flex items-center justify-between gap-1">
-              <span id="sidebar-user-handle" class="text-[11px] font-semibold text-main truncate">@usuario_mtg</span>
-              <button onclick="logoutUser()" class="mono-num text-[10px] text-mut hover:text-main underline cursor-pointer">Salir</button>
+              <div class="flex items-center gap-1 min-w-0">
+                <span id="sidebar-user-handle" class="text-[11px] font-semibold text-main truncate">@invitado</span>
+                <span id="sidebar-admin-badge" class="hidden mono-num text-[9px] font-bold px-1 py-[1px] rounded-[3px] bg-acc-soft uppercase shrink-0">ADMIN</span>
+              </div>
+              <button onclick="logoutUser()" class="mono-num text-[10px] text-mut hover:text-main underline cursor-pointer shrink-0">Salir</button>
             </div>
             <div id="sidebar-user-stats" class="mono-num text-[10px] text-mut">99.8% · 128 envíos</div>
             <div class="pt-1.5 border-t border-ui flex items-center justify-between">
@@ -168,11 +187,6 @@
           >
             ↻ Sincronizar
           </button>
-        </div>
-
-        <div class="flex items-center justify-between px-1 mono-num text-[10px] text-mut">
-          <a href="/swagger-ui.html" target="_blank" rel="noopener" class="hover:text-[var(--accent)] underline">Swagger API</a>
-          <a href="/h2-console" target="_blank" rel="noopener" class="hover:text-[var(--accent)] underline">H2 Console</a>
         </div>
       </div>
     </aside>
@@ -1080,6 +1094,141 @@
 
         <div id="card-page-body" class="bg-surf border border-ui rounded-[6px] p-4 sm:p-5"></div>
       </section>
+
+      <!-- ==================================================================
+           MÓDULO 6 — NOTICIAS / NEWS (PÚBLICO + ACCESO RÁPIDO ADMIN)
+           ================================================================== -->
+      <section id="view-noticias" class="module-section hidden space-y-4">
+        <div class="bg-surf border border-ui rounded-[6px] p-4 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <div class="flex items-center gap-2">
+              <h1 class="text-base font-bold text-main">Noticias y Novedades</h1>
+              <span id="news-count-badge" class="mono-num text-[11px] px-2 py-0.5 rounded-[4px] bg-acc-soft font-semibold">0 artículos</span>
+            </div>
+            <p class="mono-num text-[11px] text-mut mt-0.5">Comunicados de la plataforma, notas de parche y textos editoriales de la comunidad.</p>
+          </div>
+          <div class="flex items-center gap-2">
+            <button type="button" onclick="loadNewsFeed()" class="h-8 px-3 rounded-[4px] bg-main border border-ui hover:border-[var(--accent)] mono-num text-xs font-medium text-main cursor-pointer">
+              ↻ Actualizar
+            </button>
+            <button id="news-admin-create-btn" type="button" onclick="switchModule('admin')" class="hidden h-8 px-3 rounded-[4px] btn-acc mono-num text-xs font-semibold cursor-pointer">
+              + Publicar noticia
+            </button>
+          </div>
+        </div>
+
+        <div id="news-feed-list" class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          <div class="col-span-full bg-surf border border-ui rounded-[6px] p-8 text-center mono-num text-xs text-mut">
+            Cargando noticias...
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================================================================
+           MÓDULO 7 — PANEL DE ADMINISTRACIÓN (SOLO ADMIN)
+           ================================================================== -->
+      <section id="view-admin" class="module-section hidden space-y-4">
+        <div class="bg-surf border border-ui rounded-[6px] p-4 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <div class="flex items-center gap-2">
+              <h1 class="text-base font-bold text-main">Panel de Administración</h1>
+              <span class="mono-num text-[10px] font-bold px-2 py-0.5 rounded-[4px] bg-acc-soft uppercase">Solo Admin</span>
+            </div>
+            <p class="mono-num text-[11px] text-mut mt-0.5">Control de usuarios, permisos de administrador, estado de cuentas y gestión de Noticias.</p>
+          </div>
+          <button type="button" onclick="loadAdminPanel()" class="h-8 px-3 rounded-[4px] bg-main border border-ui hover:border-[var(--accent)] mono-num text-xs font-medium text-main cursor-pointer">
+            ↻ Recargar panel
+          </button>
+        </div>
+
+        <!-- KPIs rápidos de plataforma -->
+        <div id="admin-stats-grid" class="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2.5"></div>
+
+        <!-- Gestión de Usuarios -->
+        <div class="bg-surf border border-ui rounded-[6px] overflow-hidden">
+          <div class="px-4 py-3 bg-alt border-b border-ui flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 class="mono-num text-xs font-bold uppercase text-main">Gestión de Usuarios</h2>
+              <p class="mono-num text-[10px] text-mut">Asciende usuarios a Admin o bloquea cuentas si es necesario.</p>
+            </div>
+            <input
+              id="admin-user-search"
+              type="text"
+              oninput="renderAdminUsersTable()"
+              placeholder="Filtrar por @usuario o correo..."
+              class="h-7 px-2.5 rounded-[4px] bg-main border border-ui focus:border-[var(--accent)] mono-num text-xs text-main w-full sm:w-64"
+            />
+          </div>
+          <div class="table-scroll-wrap">
+            <table class="data-table text-left">
+              <thead>
+                <tr class="border-b border-ui bg-main mono-num text-[11px] uppercase text-mut">
+                  <th class="py-2 px-3.5 font-semibold">Usuario</th>
+                  <th class="py-2 px-3 font-semibold">Correo</th>
+                  <th class="py-2 px-3 font-semibold">Rol</th>
+                  <th class="py-2 px-3 font-semibold">Estado</th>
+                  <th class="py-2 px-3 font-semibold text-right">Mazos</th>
+                  <th class="py-2 px-3.5 font-semibold text-right">Acciones</th>
+                </tr>
+              </thead>
+              <tbody id="admin-users-tbody" class="divide-y divide-[var(--border)]"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- Gestión de Noticias -->
+        <div class="grid grid-cols-1 lg:grid-cols-[380px_1fr] gap-4 items-start">
+          <div class="bg-surf border border-ui rounded-[6px] p-4 space-y-3">
+            <div class="border-b border-ui pb-2">
+              <h2 class="mono-num text-xs font-bold uppercase text-main">Publicar Nueva Noticia</h2>
+              <p class="mono-num text-[10px] text-mut mt-0.5">Aparecerá al instante en la pestaña 6. Noticias.</p>
+            </div>
+            <form id="admin-news-form" onsubmit="event.preventDefault(); submitAdminNews();" class="space-y-2.5">
+              <div class="space-y-1">
+                <label for="admin-news-title" class="mono-num text-[10px] font-bold uppercase text-mut block">Título</label>
+                <input id="admin-news-title" type="text" minlength="3" maxlength="180" required placeholder="Ej. Torneo de Commander este viernes" class="w-full h-8 px-2.5 rounded-[4px] bg-main border border-ui focus:border-[var(--accent)] text-xs text-main" />
+              </div>
+              <div class="grid grid-cols-2 gap-2">
+                <div class="space-y-1">
+                  <label for="admin-news-category" class="mono-num text-[10px] font-bold uppercase text-mut block">Categoría</label>
+                  <select id="admin-news-category" class="w-full h-8 px-2 rounded-[4px] bg-main border border-ui mono-num text-xs text-main">
+                    <option value="Anuncio">Anuncio</option>
+                    <option value="Comunidad">Comunidad</option>
+                    <option value="Mercado">Mercado</option>
+                    <option value="Parche">Parche</option>
+                    <option value="Off-Topic">Off-Topic</option>
+                  </select>
+                </div>
+                <div class="flex items-end pb-1.5">
+                  <label class="flex items-center gap-2 cursor-pointer mono-num text-xs text-main">
+                    <input id="admin-news-pinned" type="checkbox" class="w-4 h-4 accent-[var(--accent)] cursor-pointer" />
+                    <span>Fijar arriba</span>
+                  </label>
+                </div>
+              </div>
+              <div class="space-y-1">
+                <label for="admin-news-summary" class="mono-num text-[10px] font-bold uppercase text-mut block">Resumen (opcional)</label>
+                <input id="admin-news-summary" type="text" maxlength="320" placeholder="Breve entradilla de 1-2 líneas..." class="w-full h-8 px-2.5 rounded-[4px] bg-main border border-ui focus:border-[var(--accent)] text-xs text-main" />
+              </div>
+              <div class="space-y-1">
+                <label for="admin-news-content" class="mono-num text-[10px] font-bold uppercase text-mut block">Contenido</label>
+                <textarea id="admin-news-content" rows="5" minlength="5" maxlength="5000" required placeholder="Escribe aquí el cuerpo de la noticia..." class="w-full p-2.5 rounded-[4px] bg-main border border-ui focus:border-[var(--accent)] text-xs text-main"></textarea>
+              </div>
+              <button id="admin-news-submit-btn" type="submit" class="w-full py-2 rounded-[4px] btn-acc mono-num text-xs font-semibold cursor-pointer">
+                Publicar noticia
+              </button>
+            </form>
+          </div>
+
+          <div class="bg-surf border border-ui rounded-[6px] overflow-hidden">
+            <div class="px-4 py-3 bg-alt border-b border-ui flex items-center justify-between">
+              <h2 class="mono-num text-xs font-bold uppercase text-main">Noticias Publicadas</h2>
+              <span id="admin-news-count" class="mono-num text-[11px] text-mut">0 artículos</span>
+            </div>
+            <div id="admin-news-list" class="divide-y divide-[var(--border)]"></div>
+          </div>
+        </div>
+      </section>
     </main>
   </div>
 
@@ -1153,14 +1302,11 @@
         <form id="auth-login-form" onsubmit="event.preventDefault(); submitLogin();" class="space-y-3">
           <div class="space-y-1">
             <label for="login-identity-input" class="mono-num text-[10px] font-bold uppercase text-mut block">Correo o usuario</label>
-            <input id="login-identity-input" type="text" value="coleccionista@canje.gg" placeholder="coleccionista@canje.gg o @usuario" class="w-full h-8 px-2.5 rounded-[4px] bg-main border border-ui focus:border-[var(--accent)] mono-num text-xs text-main" required />
+            <input id="login-identity-input" type="text" autocomplete="username" placeholder="@usuario o correo@ejemplo.com" class="w-full h-8 px-2.5 rounded-[4px] bg-main border border-ui focus:border-[var(--accent)] mono-num text-xs text-main" required />
           </div>
           <div class="space-y-1">
             <label for="login-pass-input" class="mono-num text-[10px] font-bold uppercase text-mut block">Contraseña</label>
-            <input id="login-pass-input" type="password" value="canje123" placeholder="Tu contraseña" class="w-full h-8 px-2.5 rounded-[4px] bg-main border border-ui focus:border-[var(--accent)] mono-num text-xs text-main" required />
-          </div>
-          <div class="p-2 rounded-[4px] bg-main border border-ui mono-num text-[10px] text-mut">
-            Demo: <strong class="text-main">coleccionista@canje.gg</strong> / <strong class="text-main">canje123</strong>
+            <input id="login-pass-input" type="password" autocomplete="current-password" placeholder="Tu contraseña" class="w-full h-8 px-2.5 rounded-[4px] bg-main border border-ui focus:border-[var(--accent)] mono-num text-xs text-main" required />
           </div>
           <button id="login-submit-btn" type="submit" class="w-full py-2 rounded-[4px] btn-acc mono-num text-xs font-semibold cursor-pointer">
             Entrar a mi cuenta
@@ -1171,15 +1317,18 @@
         <form id="auth-register-form" onsubmit="event.preventDefault(); submitRegister();" class="hidden space-y-3">
           <div class="space-y-1">
             <label for="reg-handle-input" class="mono-num text-[10px] font-bold uppercase text-mut block">Usuario (@handle)</label>
-            <input id="reg-handle-input" type="text" placeholder="@tu_usuario" class="w-full h-8 px-2.5 rounded-[4px] bg-main border border-ui focus:border-[var(--accent)] mono-num text-xs text-main" required />
+            <input id="reg-handle-input" type="text" autocomplete="username" minlength="2" maxlength="40" placeholder="@tu_usuario" class="w-full h-8 px-2.5 rounded-[4px] bg-main border border-ui focus:border-[var(--accent)] mono-num text-xs text-main" required />
           </div>
           <div class="space-y-1">
             <label for="reg-email-input" class="mono-num text-[10px] font-bold uppercase text-mut block">Correo electrónico</label>
-            <input id="reg-email-input" type="email" placeholder="nombre@correo.com" class="w-full h-8 px-2.5 rounded-[4px] bg-main border border-ui focus:border-[var(--accent)] mono-num text-xs text-main" required />
+            <input id="reg-email-input" type="email" autocomplete="email" placeholder="nombre@correo.com" class="w-full h-8 px-2.5 rounded-[4px] bg-main border border-ui focus:border-[var(--accent)] mono-num text-xs text-main" required />
           </div>
           <div class="space-y-1">
             <label for="reg-pass-input" class="mono-num text-[10px] font-bold uppercase text-mut block">Contraseña</label>
-            <input id="reg-pass-input" type="password" minlength="4" placeholder="Mínimo 4 caracteres" class="w-full h-8 px-2.5 rounded-[4px] bg-main border border-ui focus:border-[var(--accent)] mono-num text-xs text-main" required />
+            <input id="reg-pass-input" type="password" autocomplete="new-password" minlength="6" maxlength="100" placeholder="Mínimo 6 caracteres" class="w-full h-8 px-2.5 rounded-[4px] bg-main border border-ui focus:border-[var(--accent)] mono-num text-xs text-main" required />
+          </div>
+          <div class="p-2 rounded-[4px] bg-main border border-ui mono-num text-[10px] text-mut">
+            Tu contraseña se guarda cifrada con BCrypt en la base de datos.
           </div>
           <button id="register-submit-btn" type="submit" class="w-full py-2 rounded-[4px] btn-acc mono-num text-xs font-semibold cursor-pointer">
             Crear cuenta
@@ -1190,10 +1339,25 @@
       <!-- Vista Perfil cuando ya hay sesión -->
       <div id="auth-profile-view" class="hidden p-4 space-y-3">
         <div class="p-3 rounded-[4px] bg-main border border-ui space-y-1">
-          <div id="auth-profile-handle" class="text-sm font-bold text-main">@usuario_mtg</div>
-          <div id="auth-profile-email" class="mono-num text-[11px] text-mut">coleccionista@canje.gg</div>
+          <div class="flex items-center justify-between gap-2">
+            <div id="auth-profile-handle" class="text-sm font-bold text-main">@invitado</div>
+            <span id="auth-profile-role" class="mono-num text-[10px] font-bold px-1.5 py-0.5 rounded-[3px] bg-acc-soft uppercase">USER</span>
+          </div>
+          <div id="auth-profile-email" class="mono-num text-[11px] text-mut"></div>
           <div id="auth-profile-stats" class="mono-num text-[10px] text-acc pt-1">Sesión activa</div>
         </div>
+
+        <form id="auth-change-pass-form" onsubmit="event.preventDefault(); submitChangePassword();" class="p-3 rounded-[4px] bg-main border border-ui space-y-2">
+          <div class="mono-num text-[10px] font-bold uppercase text-mut">Cambiar contraseña</div>
+          <div id="change-pass-msg" class="hidden p-2 rounded-[4px] border border-ui bg-surf mono-num text-[10px]"></div>
+          <input id="cur-pass-input" type="password" autocomplete="current-password" placeholder="Contraseña actual" class="w-full h-8 px-2.5 rounded-[4px] bg-surf border border-ui focus:border-[var(--accent)] mono-num text-xs text-main" required />
+          <input id="new-pass-input" type="password" autocomplete="new-password" minlength="6" maxlength="100" placeholder="Nueva contraseña (mín. 6)" class="w-full h-8 px-2.5 rounded-[4px] bg-surf border border-ui focus:border-[var(--accent)] mono-num text-xs text-main" required />
+          <input id="confirm-pass-input" type="password" autocomplete="new-password" minlength="6" maxlength="100" placeholder="Repetir nueva contraseña" class="w-full h-8 px-2.5 rounded-[4px] bg-surf border border-ui focus:border-[var(--accent)] mono-num text-xs text-main" required />
+          <button id="change-pass-submit-btn" type="submit" class="w-full py-1.5 rounded-[4px] btn-acc mono-num text-[11px] font-semibold cursor-pointer">
+            Actualizar contraseña
+          </button>
+        </form>
+
         <button onclick="logoutUser()" class="w-full py-2 rounded-[4px] bg-alt border border-ui hover:border-[var(--neg)] mono-num text-xs font-semibold text-main cursor-pointer">
           Cerrar sesión
         </button>

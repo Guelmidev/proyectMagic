@@ -11,7 +11,8 @@ public interface InventoryItemRepository extends JpaRepository<InventoryItem, Lo
 
     List<InventoryItem> findByOwnerOrderByIdAsc(AppUser owner);
 
-    Optional<InventoryItem> findByOwnerAndCardAndConditionGrade(AppUser owner, Card card, String conditionGrade);
+    Optional<InventoryItem> findFirstByOwnerAndCardAndConditionGradeOrderByIdAsc(
+            AppUser owner, Card card, String conditionGrade);
 
     Optional<InventoryItem> findByIdAndOwner(Long id, AppUser owner);
 }

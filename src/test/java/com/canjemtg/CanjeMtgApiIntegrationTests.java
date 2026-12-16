@@ -15,6 +15,7 @@ import static org.hamcrest.Matchers.not;
 import static org.hamcrest.Matchers.notNullValue;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -83,6 +84,23 @@ class CanjeMtgApiIntegrationTests {
         return JsonPath.read(result.getResponse().getContentAsString(), "$.token");
     }
 
+    private String loginAsOgAdmin() throws Exception {
+        MvcResult result = mockMvc.perform(post("/api/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "emailOrHandle": "admin@test.canje.gg",
+                                  "password": "TestAdmin27!"
+                                }
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.token", notNullValue()))
+                .andExpect(jsonPath("$.handle", is("@guelmi27")))
+                .andExpect(jsonPath("$.role", is("ADMIN")))
+                .andReturn();
+        return JsonPath.read(result.getResponse().getContentAsString(), "$.token");
+    }
+
     private Card findSeededCard(String slug) {
         return cardRepository.findBySlug(slug)
                 .orElseThrow(() -> new IllegalStateException("Seeded card not found: " + slug));
@@ -128,13 +146,14 @@ class CanjeMtgApiIntegrationTests {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {
-                                  "emailOrHandle": "coleccionista@canje.gg",
-                                  "password": "canje123"
+                                  "emailOrHandle": "admin@test.canje.gg",
+                                  "password": "TestAdmin27!"
                                 }
                                 """))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.token", notNullValue()))
-                .andExpect(jsonPath("$.handle", is("@usuario_mtg")));
+                .andExpect(jsonPath("$.handle", is("@guelmi27")))
+                .andExpect(jsonPath("$.role", is("ADMIN")));
     }
 
     @Test
@@ -143,7 +162,7 @@ class CanjeMtgApiIntegrationTests {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {
-                                  "emailOrHandle": "coleccionista@canje.gg",
+                                  "emailOrHandle": "admin@test.canje.gg",
                                   "password": "wrong-password"
                                 }
                                 """))
@@ -159,7 +178,7 @@ class CanjeMtgApiIntegrationTests {
                         .content("""
                                 {
                                   "handle": "otro_usuario_dup",
-                                  "email": "coleccionista@canje.gg",
+                                  "email": "admin@test.canje.gg",
                                   "password": "password123"
                                 }
                                 """))
@@ -222,7 +241,9 @@ class CanjeMtgApiIntegrationTests {
 
     @Test
     void listDecksReturnsSeededDecksWithCardFormatsPopulated() throws Exception {
-        mockMvc.perform(get("/api/decks"))
+        String adminToken = loginAsOgAdmin();
+        mockMvc.perform(get("/api/decks")
+                        .header("X-Auth-Token", adminToken))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$", hasSize(greaterThanOrEqualTo(1))))
                 .andExpect(jsonPath("$[0].groups", hasSize(greaterThanOrEqualTo(1))))
@@ -452,7 +473,9 @@ class CanjeMtgApiIntegrationTests {
 
     @Test
     void getInventoryReturnsItemsKpisAndPortfolioHistory() throws Exception {
-        mockMvc.perform(get("/api/inventory"))
+        String adminToken = loginAsOgAdmin();
+        mockMvc.perform(get("/api/inventory")
+                        .header("X-Auth-Token", adminToken))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.items", hasSize(greaterThanOrEqualTo(1))))
                 .andExpect(jsonPath("$.kpis.totalCards", greaterThan(0)))
@@ -721,7 +744,9 @@ class CanjeMtgApiIntegrationTests {
                 .andExpect(jsonPath("$.status", is(400)))
                 .andExpect(jsonPath("$.message", not(blankOrNullString())));
 
+        String token = registerFreshUser("evil_url_test");
         mockMvc.perform(post("/api/scryfall/import")
+                        .header("X-Auth-Token", token)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {
@@ -834,5 +859,265 @@ class CanjeMtgApiIntegrationTests {
                 .andExpect(jsonPath("$", hasSize(8)))
                 .andExpect(jsonPath("$[*].name", everyItem(notNullValue())))
                 .andExpect(jsonPath("$[*].priceEur", everyItem(notNullValue())));
+    }
+
+    // =========================================================================
+    // 9. Security, News & Admin Panel (/api/news, /api/admin)
+    // =========================================================================
+
+    @Test
+    void guestsCannotAccessPrivateEndpointsButCanReadNewsAndMarket() throws Exception {
+        mockMvc.perform(get("/api/auth/me"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.loggedIn", is(false)))
+                .andExpect(jsonPath("$.role", is("GUEST")));
+
+        mockMvc.perform(get("/api/decks"))
+                .andExpect(status().isUnauthorized());
+
+        mockMvc.perform(get("/api/inventory"))
+                .andExpect(status().isUnauthorized());
+
+        mockMvc.perform(get("/api/cart"))
+                .andExpect(status().isUnauthorized());
+
+        mockMvc.perform(get("/api/news"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$", hasSize(greaterThanOrEqualTo(4))));
+    }
+
+    @Test
+    void adminCanPromoteUserPublishNewsAndBlockUser() throws Exception {
+        String adminToken = loginAsOgAdmin();
+        String suffix = UUID.randomUUID().toString().substring(0, 8);
+        String handle = "new_mod_" + suffix;
+        String email = handle + "@test.canje.gg";
+
+        MvcResult reg = mockMvc.perform(post("/api/auth/register")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "handle": "%s",
+                                  "email": "%s",
+                                  "password": "secret123"
+                                }
+                                """.formatted(handle, email)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.role", is("USER")))
+                .andReturn();
+        String userToken = JsonPath.read(reg.getResponse().getContentAsString(), "$.token");
+
+        // Regular user cannot access admin overview or publish news
+        mockMvc.perform(get("/api/admin/overview")
+                        .header("X-Auth-Token", userToken))
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(post("/api/news")
+                        .header("X-Auth-Token", userToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "title": "Intento no autorizado",
+                                  "content": "No debería dejarme publicar esto"
+                                }
+                                """))
+                .andExpect(status().isForbidden());
+
+        // Admin inspects overview and finds the newly registered user
+        MvcResult overviewRes = mockMvc.perform(get("/api/admin/overview")
+                        .header("X-Auth-Token", adminToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.stats.adminCount", greaterThanOrEqualTo(1)))
+                .andReturn();
+
+        Number targetUserId = JsonPath.read(
+                overviewRes.getResponse().getContentAsString(),
+                "$.users[?(@.email == '" + email + "')].id"
+        ) instanceof java.util.List<?> list && !list.isEmpty() ? (Number) list.get(0) : null;
+        assertTrue(targetUserId != null, "Registered user should appear in admin overview");
+
+        // Admin promotes user to ADMIN
+        mockMvc.perform(patch("/api/admin/users/{id}/role", targetUserId.longValue())
+                        .header("X-Auth-Token", adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                { "role": "ADMIN" }
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.role", is("ADMIN")));
+
+        // Promoted user can now publish and delete news
+        MvcResult createdNews = mockMvc.perform(post("/api/news")
+                        .header("X-Auth-Token", userToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "title": "Noticia creada por nuevo admin",
+                                  "category": "Comunidad",
+                                  "content": "Contenido de prueba publicado tras el ascenso a Admin.",
+                                  "pinned": true
+                                }
+                                """))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.authorHandle", is("@" + handle)))
+                .andReturn();
+
+        Number newsId = JsonPath.read(createdNews.getResponse().getContentAsString(), "$.id");
+        mockMvc.perform(delete("/api/news/{id}", newsId.longValue())
+                        .header("X-Auth-Token", userToken))
+                .andExpect(status().isNoContent());
+
+        // Admin blocks the user -> existing token immediately revoked and login returns 403
+        mockMvc.perform(patch("/api/admin/users/{id}/status", targetUserId.longValue())
+                        .header("X-Auth-Token", adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                { "active": false }
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.active", is(false)));
+
+        mockMvc.perform(get("/api/decks")
+                        .header("X-Auth-Token", userToken))
+                .andExpect(status().isUnauthorized());
+
+        mockMvc.perform(post("/api/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "emailOrHandle": "%s",
+                                  "password": "secret123"
+                                }
+                                """.formatted(email)))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void userCanChangeOwnPasswordAndAdminCanResetUserPassword() throws Exception {
+        String adminToken = loginAsOgAdmin();
+        String suffix = UUID.randomUUID().toString().substring(0, 8);
+        String handle = "pw_user_" + suffix;
+        String email = handle + "@test.canje.gg";
+
+        MvcResult reg = mockMvc.perform(post("/api/auth/register")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "handle": "%s",
+                                  "email": "%s",
+                                  "password": "oldPassword1"
+                                }
+                                """.formatted(handle, email)))
+                .andExpect(status().isCreated())
+                .andReturn();
+        String oldToken = JsonPath.read(reg.getResponse().getContentAsString(), "$.token");
+
+        // User changes own password -> token rotates, old password no longer works
+        MvcResult changed = mockMvc.perform(post("/api/auth/change-password")
+                        .header("X-Auth-Token", oldToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "currentPassword": "oldPassword1",
+                                  "newPassword": "newPassword2"
+                                }
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.token", notNullValue()))
+                .andReturn();
+        String newToken = JsonPath.read(changed.getResponse().getContentAsString(), "$.token");
+
+        // Old token is revoked
+        mockMvc.perform(get("/api/decks")
+                        .header("X-Auth-Token", oldToken))
+                .andExpect(status().isUnauthorized());
+
+        // New token works
+        mockMvc.perform(get("/api/decks")
+                        .header("X-Auth-Token", newToken))
+                .andExpect(status().isOk());
+
+        // Admin resets the user's password
+        MvcResult overviewRes = mockMvc.perform(get("/api/admin/overview")
+                        .header("X-Auth-Token", adminToken))
+                .andExpect(status().isOk())
+                .andReturn();
+        Number targetUserId = JsonPath.read(
+                overviewRes.getResponse().getContentAsString(),
+                "$.users[?(@.email == '" + email + "')].id"
+        ) instanceof java.util.List<?> list && !list.isEmpty() ? (Number) list.get(0) : null;
+        assertTrue(targetUserId != null);
+
+        mockMvc.perform(patch("/api/admin/users/{id}/password", targetUserId.longValue())
+                        .header("X-Auth-Token", adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                { "newPassword": "adminReset3" }
+                                """))
+                .andExpect(status().isNoContent());
+
+        // Login works with admin-reset password
+        mockMvc.perform(post("/api/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "emailOrHandle": "%s",
+                                  "password": "adminReset3"
+                                }
+                                """.formatted(email)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.token", notNullValue()));
+    }
+
+    @Test
+    void regressionGuardsForHandlesScryfallImportMvcErrorsAndNorteCardsPricing() throws Exception {
+        // 1. Handle with quotes/XSS characters rejected with 400
+        mockMvc.perform(post("/api/auth/register")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "handle": "@o'reilly",
+                                  "email": "xss_guard@test.canje.gg",
+                                  "password": "password123"
+                                }
+                                """))
+                .andExpect(status().isBadRequest());
+
+        // 2. Scryfall import requires authentication
+        mockMvc.perform(post("/api/scryfall/import")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "name": "Fake Lotus",
+                                  "setCode": "LEA",
+                                  "priceEur": 99999999.99
+                                }
+                                """))
+                .andExpect(status().isUnauthorized());
+
+        // 3. GlobalExceptionHandler returns proper 4xx instead of 500
+        mockMvc.perform(get("/api/scryfall/search"))
+                .andExpect(status().isBadRequest());
+
+        mockMvc.perform(delete("/api/cards"))
+                .andExpect(status().isMethodNotAllowed());
+
+        // 4. NorteCards discount only applies to EX, not NM
+        String token = registerFreshUser("norte_price");
+        Card ring = findSeededCard("ring");
+        mockMvc.perform(post("/api/cart/items")
+                        .header("X-Auth-Token", token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "cardId": %d,
+                                  "seller": "NorteCards",
+                                  "conditionGrade": "NM",
+                                  "quantity": 1
+                                }
+                                """.formatted(ring.getId())))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[0].conditionGrade", is("NM")))
+                .andExpect(jsonPath("$.items[0].unitPrice", is(ring.getPriceEur().doubleValue())));
     }
 }

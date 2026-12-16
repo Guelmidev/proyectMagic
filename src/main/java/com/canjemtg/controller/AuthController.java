@@ -1,12 +1,15 @@
 package com.canjemtg.controller;
 
 import com.canjemtg.dto.AuthDtos.AuthResponse;
+import com.canjemtg.dto.AuthDtos.ChangePasswordRequest;
 import com.canjemtg.dto.AuthDtos.LoginRequest;
 import com.canjemtg.dto.AuthDtos.MeResponse;
 import com.canjemtg.dto.AuthDtos.RegisterRequest;
+import com.canjemtg.service.AuthRateLimiter;
 import com.canjemtg.service.AuthService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
@@ -26,6 +29,7 @@ import org.springframework.web.bind.annotation.RestController;
 public class AuthController {
 
     private final AuthService authService;
+    private final AuthRateLimiter authRateLimiter;
 
     @GetMapping("/me")
     @Operation(summary = "Obtener perfil de la sesión actual")
@@ -36,14 +40,24 @@ public class AuthController {
     @PostMapping("/register")
     @ResponseStatus(HttpStatus.CREATED)
     @Operation(summary = "Registrar una nueva cuenta de usuario")
-    public AuthResponse register(@Valid @RequestBody RegisterRequest req) {
+    public AuthResponse register(@Valid @RequestBody RegisterRequest req, HttpServletRequest request) {
+        authRateLimiter.checkRegister(extractClientIp(request));
         return authService.register(req);
     }
 
     @PostMapping("/login")
     @Operation(summary = "Iniciar sesión con correo o handle")
-    public AuthResponse login(@Valid @RequestBody LoginRequest req) {
+    public AuthResponse login(@Valid @RequestBody LoginRequest req, HttpServletRequest request) {
+        authRateLimiter.checkLogin(extractClientIp(request));
         return authService.login(req);
+    }
+
+    @PostMapping("/change-password")
+    @Operation(summary = "Cambiar la contraseña de la cuenta autenticada")
+    public AuthResponse changePassword(
+            @RequestHeader(value = "X-Auth-Token", required = false) String token,
+            @Valid @RequestBody ChangePasswordRequest req) {
+        return authService.changePassword(token, req);
     }
 
     @PostMapping("/logout")
@@ -51,5 +65,16 @@ public class AuthController {
     public ResponseEntity<Void> logout(@RequestHeader(value = "X-Auth-Token", required = false) String token) {
         authService.logout(token);
         return ResponseEntity.noContent().build();
+    }
+
+    private String extractClientIp(HttpServletRequest request) {
+        if (request == null) {
+            return "unknown";
+        }
+        String forwarded = request.getHeader("X-Forwarded-For");
+        if (forwarded != null && !forwarded.isBlank()) {
+            return forwarded.split(",")[0].trim();
+        }
+        return request.getRemoteAddr();
     }
 }

@@ -507,6 +507,27 @@ html, body {
   object-fit: cover;
   display: block;
 }
+/* Carga progresiva: capa base (small) + capa nítida (normal) */
+.mtg-card-frame img.mtg-img-lqip {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  filter: blur(2px);
+  transform: scale(1.02);
+  pointer-events: none;
+}
+.mtg-card-frame img.mtg-img-hi {
+  position: relative;
+  z-index: 1;
+  opacity: 0;
+  transition: opacity 150ms ease-out;
+}
+.mtg-card-frame img.mtg-img-hi.is-loaded {
+  opacity: 1;
+}
+.mtg-card-frame.img-fallback-active img.mtg-img-lqip {
+  display: none;
+}
 
 /* Miniatura de carta completa 63:88 para tablas y listas */
 .mtg-thumb-frame {
@@ -934,21 +955,46 @@ html, body {
 /* Media queries explícitas */
 @media (max-width: 1024px) {
   .app-shell {
-    grid-template-columns: 1fr;
+    display: flex;
+    flex-direction: column;
   }
   .sidebar-panel {
+    flex: 0 0 auto;
+    height: auto;
     border-right: none;
     border-bottom: 1px solid var(--border);
     padding: 8px 12px;
     flex-direction: row;
     align-items: center;
+    justify-content: flex-start;
     overflow-x: auto;
     gap: 8px;
+  }
+  .sidebar-panel > div {
+    margin: 0 !important;
+  }
+  .sidebar-panel > div > * {
+    margin-top: 0 !important;
   }
   .sidebar-nav-list {
     display: flex;
     flex-direction: row;
+    align-items: center;
     gap: 6px;
+    margin: 0 !important;
+  }
+  .sidebar-nav-list > * {
+    margin-top: 0 !important;
+    margin-bottom: 0 !important;
+  }
+  .sidebar-panel .nav-btn {
+    width: auto;
+    height: 34px;
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+  .main-stage {
+    flex: 1 0 auto;
   }
   .sidebar-brand-block,
   .sidebar-footer-stack {

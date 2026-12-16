@@ -26,8 +26,12 @@ const MODULE_LABELS = {
   mazos: 'Mazos',
   intercambios: 'Intercambios',
   coleccion: 'Mi Colección',
-  amigos: 'Amigos'
+  amigos: 'Amigos',
+  noticias: 'Noticias',
+  admin: 'Admin'
 };
+
+const PROTECTED_MODULES = new Set(['mazos', 'intercambios', 'coleccion', 'amigos']);
 
 // --- Estado global ---
 let activeModule = 'mercado';
@@ -79,11 +83,17 @@ let tradeOnlyMissing = false;
 
 let currentUser = {
   loggedIn: false,
-  handle: '@usuario_mtg',
+  handle: '@invitado',
   email: '',
-  reputation: '99.8%',
-  shipmentsCount: 0
+  reputation: '—',
+  shipmentsCount: 0,
+  role: 'GUEST'
 };
+let pendingPostLoginModule = null;
+let marketBootLoaded = false;
+let newsArticles = [];
+let adminOverview = null;
+const knownCardsByKey = new Map();
 
 let allCatalogCards = [];
 let tickerCards = [];
@@ -214,6 +224,12 @@ function registerTransientCard(card) {
   const key = getCardKey(card);
   if (card.id === null || card.id === undefined) {
     transientCardsByKey.set(key, card);
+  } else {
+    if (knownCardsByKey.size > 500) {
+      const oldest = knownCardsByKey.keys().next().value;
+      if (oldest !== undefined) knownCardsByKey.delete(oldest);
+    }
+    knownCardsByKey.set(String(card.id), card);
   }
   return key;
 }
@@ -514,15 +530,21 @@ function scryfallFallbackUrl(cardName, version = 'normal', setCode = '') {
   return `https://api.scryfall.com/cards/named?${q}`;
 }
 
-function buildCardImageHtml(card, mode = 'normal') {
+function buildCardImageHtml(card, mode = 'normal', options = {}) {
   const name = card?.name || 'Carta MTG';
   const setCode = card?.setCode || '';
   const primary = mode === 'small'
     ? (card?.imageSmallUrl || card?.imageNormalUrl || scryfallFallbackUrl(name, 'small', setCode))
     : (card?.imageNormalUrl || card?.imageSmallUrl || scryfallFallbackUrl(name, 'normal', setCode));
   const fallback = scryfallFallbackUrl(name, mode === 'small' ? 'small' : 'normal', '');
+  const loadingAttr = options.eager ? 'eager' : 'lazy';
+  const priorityAttr = options.priority ? ` fetchpriority="${escapeHtml(options.priority)}"` : '';
 
-  return `<img src="${escapeHtml(primary)}" data-fallback="${escapeHtml(fallback)}" alt="${escapeHtml(name)}" loading="lazy" decoding="async" />`;
+  if (options.progressive && mode !== 'small' && card?.imageSmallUrl && card.imageSmallUrl !== primary) {
+    return `<img class="mtg-img-lqip" src="${escapeHtml(card.imageSmallUrl)}" alt="" aria-hidden="true" loading="eager" decoding="async" /><img class="mtg-img-hi" src="${escapeHtml(primary)}" data-fallback="${escapeHtml(fallback)}" alt="${escapeHtml(name)}" loading="${loadingAttr}" decoding="async"${priorityAttr} />`;
+  }
+
+  return `<img src="${escapeHtml(primary)}" data-fallback="${escapeHtml(fallback)}" alt="${escapeHtml(name)}" loading="${loadingAttr}" decoding="async"${priorityAttr} />`;
 }
 
 const MANA_BG_MAP = {
@@ -831,11 +853,21 @@ async function applyHashRoute(rawHash) {
   }
   if (root === 'amigos') {
     await switchModule('amigos', { skipHash: true });
+    if (!currentUser.loggedIn) return;
     if (param) {
       await openFriendCollection(param, { skipHash: true });
     } else {
       closeFriendCollection({ skipHash: true });
     }
+    return;
+  }
+
+  if (root === 'noticias') {
+    await switchModule('noticias', { skipHash: true });
+    return;
+  }
+  if (root === 'admin') {
+    await switchModule('admin', { skipHash: true });
     return;
   }
 
@@ -872,24 +904,67 @@ function setTheme(themeKey, silent = false) {
 }
 
 // ============================================================================
-// 2. AUTENTICACIÓN (LOGIN, REGISTRO, PERFIL Y LOGOUT)
+// 2. AUTENTICACIÓN (LOGIN, REGISTRO, PERFIL, ROLES Y LOGOUT)
 // ============================================================================
+function isAdminUser() {
+  return Boolean(currentUser.loggedIn && String(currentUser.role || '').toUpperCase() === 'ADMIN');
+}
+
+function requireLoggedIn(reasonMsg = 'Inicia sesión o crea una cuenta para usar esta función.', targetModule = null) {
+  if (currentUser.loggedIn) return true;
+  pendingPostLoginModule = targetModule;
+  showToast(reasonMsg, 'info');
+  openAuthModal('login');
+  return false;
+}
+
+function clearUserScopedState() {
+  decks = [];
+  activeDeckId = null;
+  inventoryData = { items: [], kpis: { totalCards: 0, totalValue: 0, uniqueCards: 0, wishlistCount: 0 }, history: [], analytics: null };
+  wishlistCards = [];
+  cartData = { items: [], total: 0 };
+  cartInitialLoaded = false;
+  lastCartCount = 0;
+  ordersList = [];
+  tradeWorkbench = null;
+  selectedMyTradeIds.clear();
+  selectedTheirTradeIds.clear();
+  tradeSelectionInitialized = false;
+  if (typeof resetSocialViewState === 'function') {
+    resetSocialViewState();
+  }
+  const cartCountEl = document.getElementById('header-cart-count');
+  if (cartCountEl) cartCountEl.textContent = '0';
+  const sidebarVal = document.getElementById('sidebar-portfolio-val');
+  if (sidebarVal) sidebarVal.textContent = '€0,00';
+  const mobileVal = document.getElementById('mobile-portfolio-val');
+  if (mobileVal) mobileVal.textContent = '€0,00';
+  const friendsBadge = document.getElementById('nav-friends-badge');
+  if (friendsBadge) {
+    friendsBadge.textContent = '0';
+    friendsBadge.classList.add('hidden');
+  }
+}
+
 async function loadAuthSession() {
   try {
     const me = await Api.auth.me();
     if (me && me.loggedIn) {
       currentUser = {
         loggedIn: true,
-        handle: me.handle || '@usuario_mtg',
+        handle: me.handle || '@usuario',
         email: me.email || '',
-        reputation: me.reputation || '99.8%',
-        shipmentsCount: me.shipmentsCount ?? 0
+        reputation: me.reputation ?? 100.0,
+        shipmentsCount: me.shipmentsCount ?? 0,
+        role: me.role || 'USER'
       };
     } else {
-      currentUser = { loggedIn: false, handle: '@invitado', email: '', reputation: '—', shipmentsCount: 0 };
+      Api.setToken('');
+      currentUser = { loggedIn: false, handle: '@invitado', email: '', reputation: '—', shipmentsCount: 0, role: 'GUEST' };
     }
   } catch (e) {
-    currentUser = { loggedIn: false, handle: '@invitado', email: '', reputation: '—', shipmentsCount: 0 };
+    currentUser = { loggedIn: false, handle: '@invitado', email: '', reputation: '—', shipmentsCount: 0, role: 'GUEST' };
   }
   renderAuthUI();
 }
@@ -900,11 +975,15 @@ function renderAuthUI() {
   const guestBox = document.getElementById('sidebar-auth-guest');
   const handleEl = document.getElementById('sidebar-user-handle');
   const statsEl = document.getElementById('sidebar-user-stats');
+  const adminBadge = document.getElementById('sidebar-admin-badge');
+  const navAdminBtn = document.getElementById('nav-admin-btn');
+  const newsAdminBtn = document.getElementById('news-admin-create-btn');
+  const isAdmin = isAdminUser();
 
   if (currentUser.loggedIn) {
-    label.textContent = currentUser.handle;
+    label.textContent = isAdmin ? `${currentUser.handle} · ADMIN` : currentUser.handle;
     handleEl.textContent = currentUser.handle;
-    const repLabel = typeof currentUser.reputation === 'number' ? `${currentUser.reputation.toFixed(1)}%` : (currentUser.reputation || '99.8%');
+    const repLabel = typeof currentUser.reputation === 'number' ? `${currentUser.reputation.toFixed(1)}%` : (currentUser.reputation || '100%');
     statsEl.textContent = `${repLabel} · ${currentUser.shipmentsCount ?? 0} envíos`;
     loggedBox.classList.remove('hidden');
     guestBox.classList.add('hidden');
@@ -913,6 +992,10 @@ function renderAuthUI() {
     loggedBox.classList.add('hidden');
     guestBox.classList.remove('hidden');
   }
+
+  if (adminBadge) adminBadge.classList.toggle('hidden', !isAdmin);
+  if (navAdminBtn) navAdminBtn.classList.toggle('hidden', !isAdmin);
+  if (newsAdminBtn) newsAdminBtn.classList.toggle('hidden', !isAdmin);
 }
 
 function setAuthTab(tab) {
@@ -952,11 +1035,20 @@ function openAuthModal(defaultTab = 'login') {
     title.textContent = 'Mi cuenta · CANJE · MTG';
     document.getElementById('auth-profile-handle').textContent = currentUser.handle;
     document.getElementById('auth-profile-email').textContent = currentUser.email;
-    const repLabel = typeof currentUser.reputation === 'number' ? `${currentUser.reputation.toFixed(1)}%` : (currentUser.reputation || '99.8%');
+    const roleEl = document.getElementById('auth-profile-role');
+    if (roleEl) roleEl.textContent = isAdminUser() ? 'ADMIN' : 'USER';
+    const repLabel = typeof currentUser.reputation === 'number' ? `${currentUser.reputation.toFixed(1)}%` : (currentUser.reputation || '100%');
     document.getElementById('auth-profile-stats').textContent =
       `Reputación ${repLabel} · ${currentUser.shipmentsCount ?? 0} envíos completados`;
     formView.classList.add('hidden');
     profileView.classList.remove('hidden');
+    const cpMsg = document.getElementById('change-pass-msg');
+    if (cpMsg) {
+      cpMsg.textContent = '';
+      cpMsg.classList.add('hidden');
+    }
+    const cpForm = document.getElementById('auth-change-pass-form');
+    if (cpForm) cpForm.reset();
   } else {
     title.textContent = 'Cuenta · CANJE · MTG';
     formView.classList.remove('hidden');
@@ -995,13 +1087,20 @@ async function submitLogin() {
         loggedIn: true,
         handle: res.handle,
         email: res.email,
-        reputation: res.reputation || '99.8%',
-        shipmentsCount: res.shipmentsCount ?? 0
+        reputation: res.reputation ?? 100.0,
+        shipmentsCount: res.shipmentsCount ?? 0,
+        role: res.role || 'USER'
       };
+      document.getElementById('login-pass-input').value = '';
       renderAuthUI();
       closeAuthModal();
       showToast(`Sesión iniciada como ${currentUser.handle}`, 'success');
       await refreshUserScopedData();
+      if (pendingPostLoginModule) {
+        const nextMod = pendingPostLoginModule;
+        pendingPostLoginModule = null;
+        await switchModule(nextMod);
+      }
     } catch (err) {
       showAuthError(err.message || 'Credenciales incorrectas.');
     }
@@ -1027,15 +1126,63 @@ async function submitRegister() {
         loggedIn: true,
         handle: res.handle,
         email: res.email,
-        reputation: res.reputation || '100%',
-        shipmentsCount: res.shipmentsCount ?? 0
+        reputation: res.reputation ?? 100.0,
+        shipmentsCount: res.shipmentsCount ?? 0,
+        role: res.role || 'USER'
       };
+      document.getElementById('reg-pass-input').value = '';
       renderAuthUI();
       closeAuthModal();
       showToast(`Cuenta creada: ${currentUser.handle}`, 'success');
       await refreshUserScopedData();
+      if (pendingPostLoginModule) {
+        const nextMod = pendingPostLoginModule;
+        pendingPostLoginModule = null;
+        await switchModule(nextMod);
+      }
     } catch (err) {
       showAuthError(err.message || 'No se pudo crear la cuenta.');
+    }
+  });
+}
+
+async function submitChangePassword() {
+  const curInput = document.getElementById('cur-pass-input');
+  const newInput = document.getElementById('new-pass-input');
+  const confirmInput = document.getElementById('confirm-pass-input');
+  const msgBox = document.getElementById('change-pass-msg');
+  const btn = document.getElementById('change-pass-submit-btn');
+
+  const showCpMsg = (text, isErr) => {
+    if (!msgBox) return;
+    msgBox.textContent = text;
+    msgBox.style.color = isErr ? 'var(--neg)' : 'var(--pos)';
+    msgBox.classList.remove('hidden');
+  };
+
+  const currentPassword = curInput?.value || '';
+  const newPassword = newInput?.value || '';
+  const confirmPassword = confirmInput?.value || '';
+
+  if (!currentPassword || newPassword.length < 6) {
+    showCpMsg('La nueva contraseña debe tener al menos 6 caracteres.', true);
+    return;
+  }
+  if (newPassword !== confirmPassword) {
+    showCpMsg('Las contraseñas nuevas no coinciden.', true);
+    return;
+  }
+
+  await withButtonLock(btn, 'Actualizando...', async () => {
+    try {
+      await Api.auth.changePassword(currentPassword, newPassword);
+      if (curInput) curInput.value = '';
+      if (newInput) newInput.value = '';
+      if (confirmInput) confirmInput.value = '';
+      showCpMsg('Contraseña actualizada correctamente.', false);
+      showToast('Contraseña actualizada.', 'success');
+    } catch (err) {
+      showCpMsg(err.message || 'No se pudo cambiar la contraseña.', true);
     }
   });
 }
@@ -1044,17 +1191,28 @@ async function logoutUser() {
   try {
     await Api.auth.logout();
   } catch (e) {}
-  currentUser = { loggedIn: false, handle: '@invitado', email: '', reputation: '—', shipmentsCount: 0 };
+  currentUser = { loggedIn: false, handle: '@invitado', email: '', reputation: '—', shipmentsCount: 0, role: 'GUEST' };
+  pendingPostLoginModule = null;
+  adminOverview = null;
+  clearUserScopedState();
   renderAuthUI();
   closeAuthModal();
   showToast('Sesión cerrada. Modo invitado activo.');
-  await refreshUserScopedData();
+  if (PROTECTED_MODULES.has(activeModule) || activeModule === 'admin') {
+    await switchModule('mercado', { replaceHash: true });
+  } else if (activeModule === 'mercado') {
+    await Promise.all([loadCarousel(), loadMarketTable()]);
+  }
 }
 
 async function refreshUserScopedData() {
   tradeSelectionInitialized = false;
   invAnalyticsFilter = { color: null, rarity: null, set: null };
   resetSocialViewState();
+  if (!currentUser.loggedIn) {
+    clearUserScopedState();
+    return;
+  }
   await Promise.all([
     loadInventory(),
     loadCart(),
@@ -1064,6 +1222,8 @@ async function refreshUserScopedData() {
   ]);
   if (activeModule === 'intercambios') {
     await loadTradeWorkbench();
+  } else if (activeModule === 'admin' && isAdminUser()) {
+    await loadAdminPanel();
   }
 }
 
@@ -1071,6 +1231,24 @@ async function refreshUserScopedData() {
 // 3. NAVEGACIÓN ENTRE MÓDULOS
 // ============================================================================
 async function switchModule(mod, opts = {}) {
+  if (PROTECTED_MODULES.has(mod) && !currentUser.loggedIn) {
+    pendingPostLoginModule = mod;
+    showToast(`Inicia sesión o regístrate para acceder a ${MODULE_LABELS[mod] || mod}.`, 'info');
+    openAuthModal('login');
+    if (!marketBootLoaded || (activeModule !== 'mercado' && activeModule !== 'noticias')) {
+      await switchModule('mercado', { replaceHash: true });
+    }
+    return;
+  }
+
+  if (mod === 'admin' && !isAdminUser()) {
+    showToast('Acceso restringido solo a administradores.', 'error');
+    if (!marketBootLoaded || activeModule !== 'mercado') {
+      await switchModule('mercado', { replaceHash: true });
+    }
+    return;
+  }
+
   activeModule = mod;
   activeCardPageId = null;
   document.querySelectorAll('.module-section').forEach(s => s.classList.add('hidden'));
@@ -1096,10 +1274,15 @@ async function switchModule(mod, opts = {}) {
       syncHashUrl(collectionTab === 'wishlist' ? '#coleccion/deseados' : '#coleccion', Boolean(opts.replaceHash));
     } else if (mod === 'amigos') {
       syncHashUrl(activeFriendCollection ? `#amigos/${encodeURIComponent(activeFriendCollection.user.userId)}` : '#amigos', Boolean(opts.replaceHash));
+    } else if (mod === 'noticias') {
+      syncHashUrl('#noticias', Boolean(opts.replaceHash));
+    } else if (mod === 'admin') {
+      syncHashUrl('#admin', Boolean(opts.replaceHash));
     }
   }
 
   if (mod === 'mercado') {
+    marketBootLoaded = true;
     renderSyntaxChips();
     await Promise.all([loadCarousel(), loadMarketTable()]);
   } else if (mod === 'mazos') {
@@ -1117,6 +1300,10 @@ async function switchModule(mod, opts = {}) {
     renderPortfolioChart();
   } else if (mod === 'amigos') {
     await loadSocialOverview();
+  } else if (mod === 'noticias') {
+    await loadNewsFeed();
+  } else if (mod === 'admin') {
+    await loadAdminPanel();
   }
 }
 
@@ -1355,11 +1542,14 @@ function renderCarousel() {
     return;
   }
 
-  strip.innerHTML = carouselCards.map(c => {
+  strip.innerHTML = carouselCards.map((c, idx) => {
     const trend = Number(c.trend7d || 0);
     const trendStr = (trend >= 0 ? '+' : '') + trend.toFixed(1) + '%';
     const trendCol = trend >= 0 ? 'var(--pos)' : 'var(--neg)';
     const ownedQty = getOwnedQtyForCard(c);
+    const imgOpts = idx < 6
+      ? { eager: true, priority: idx < 3 ? 'high' : undefined }
+      : {};
     return `
       <article data-hover-action="inspect-market" data-card-id="${Number(c.id)}" class="carousel-item bg-main border border-ui rounded-[6px] overflow-hidden flex flex-col">
         <div class="px-2.5 py-1.5 bg-surf border-b border-ui flex items-center justify-between gap-1">
@@ -1371,7 +1561,7 @@ function renderCarousel() {
         </div>
 
         <div class="p-2 bg-main cursor-pointer" data-action="open-card-page" data-card-id="${Number(c.id)}">
-          <div class="mtg-card-frame">${buildCardImageHtml(c, 'normal')}</div>
+          <div class="mtg-card-frame">${buildCardImageHtml(c, 'normal', imgOpts)}</div>
         </div>
 
         <div class="p-2.5 bg-surf border-t border-ui flex-1 flex flex-col justify-between gap-2">
@@ -1682,13 +1872,14 @@ function renderMarketTable() {
   }
 
   if (gridBody) {
-    gridBody.innerHTML = marketCards.map(c => {
+    gridBody.innerHTML = marketCards.map((c, idx) => {
       const cardKey = registerTransientCard(c);
       const isTransient = c.id === null || c.id === undefined;
       const trend = Number(c.trend7d || 0);
       const trendStr = (trend >= 0 ? '+' : '') + trend.toFixed(1) + '%';
       const trendCol = trend >= 0 ? 'var(--pos)' : 'var(--neg)';
       const ownedQty = getOwnedQtyForCard(c);
+      const imgOpts = idx < 6 ? { eager: true } : {};
       return `
         <article data-hover-action="inspect-market" data-card-id="${escapeHtml(cardKey)}" class="bg-surf border border-ui hover:border-[var(--accent)] rounded-[6px] overflow-hidden flex flex-col transition-colors">
           <div class="px-2 py-1 bg-surf border-b border-ui flex items-center justify-between gap-1 mono-num text-[10px]">
@@ -1696,7 +1887,7 @@ function renderMarketTable() {
             <span class="font-bold shrink-0" style="color:${trendCol}">${trendStr}</span>
           </div>
           <div class="p-2 bg-main cursor-pointer" data-action="open-card-page" data-card-id="${escapeHtml(cardKey)}">
-            <div class="mtg-card-frame">${buildCardImageHtml(c, 'normal')}</div>
+            <div class="mtg-card-frame">${buildCardImageHtml(c, 'normal', imgOpts)}</div>
           </div>
           <div class="p-2 bg-surf border-t border-ui flex-1 flex flex-col justify-between gap-1.5">
             <div>
@@ -1728,6 +1919,7 @@ function findCardByKey(cardKey) {
   const key = String(cardKey ?? '');
   if (!key) return null;
   if (transientCardsByKey.has(key)) return transientCardsByKey.get(key);
+  if (knownCardsByKey.has(key)) return knownCardsByKey.get(key);
   return (
     marketCards.find(c => getCardKey(c) === key || String(c.id) === key) ||
     carouselCards.find(c => getCardKey(c) === key || String(c.id) === key) ||
@@ -1810,7 +2002,7 @@ function inspectMarketCard(cardKey) {
   });
 
   document.getElementById('market-insp-set').textContent = `[${c.setCode || '---'}]`;
-  if (imgWrap) imgWrap.innerHTML = buildCardImageHtml(c, 'normal');
+  if (imgWrap) imgWrap.innerHTML = buildCardImageHtml(c, 'normal', { eager: true, priority: 'high', progressive: true });
   document.getElementById('market-insp-name').textContent = c.name || '—';
   document.getElementById('market-insp-mana').innerHTML = renderManaBadges(c.mana);
   document.getElementById('market-insp-type').textContent = c.typeLine || '—';
@@ -1842,6 +2034,7 @@ async function openCardDetailModal(cardKey) {
     const { id: cardId } = await ensurePersistedCard(cardKey);
     const detail = await Api.cards.detail(cardId);
     const c = detail.card;
+    registerTransientCard(c);
     const inWish = Boolean(detail.inWishlist);
     const offers = Array.isArray(detail.offers) ? detail.offers : [];
     const cardFormats = Array.isArray(c.formats) ? c.formats.map(f => String(f).toLowerCase()) : [];
@@ -1850,7 +2043,7 @@ async function openCardDetailModal(cardKey) {
     title.textContent = `${c.name} [${c.setCode}]`;
     body.innerHTML = `
       <div class="grid grid-cols-1 sm:grid-cols-[200px_1fr] gap-4">
-        <div class="mtg-card-frame">${buildCardImageHtml(c, 'normal')}</div>
+        <div class="mtg-card-frame">${buildCardImageHtml(c, 'normal', { eager: true, priority: 'high', progressive: true })}</div>
         <div class="space-y-3">
           <div class="flex items-start justify-between gap-2">
             <div>
@@ -1956,6 +2149,7 @@ async function openCardPage(cardIdOrKey, opts = {}) {
     if (seq !== cardPageSeq) return;
 
     const c = detail.card;
+    registerTransientCard(c);
     const inWish = Boolean(detail.inWishlist);
     const offers = Array.isArray(detail.offers) ? detail.offers : [];
     const cardFormats = Array.isArray(c.formats) ? c.formats.map(f => String(f).toLowerCase()) : [];
@@ -1979,7 +2173,7 @@ async function openCardPage(cardIdOrKey, opts = {}) {
     body.innerHTML = `
       <div class="card-page-grid">
         <div class="card-page-media space-y-3">
-          <div class="mtg-card-frame">${buildCardImageHtml(c, 'normal')}</div>
+          <div class="mtg-card-frame">${buildCardImageHtml(c, 'normal', { eager: true, priority: 'high', progressive: true })}</div>
           <div class="flex flex-wrap items-center gap-1.5">
             <span class="mono-num text-[10px] font-bold px-2 py-0.5 rounded-[4px] solid-badge">[${escapeHtml(c.setCode || 'MTG')}]</span>
             ${c.rarity ? `<span class="mono-num text-[10px] font-semibold px-2 py-0.5 rounded-[4px] solid-badge text-mut">${escapeHtml(c.rarity)}</span>` : ''}
@@ -2206,6 +2400,7 @@ function closeCardPage() {
 }
 
 async function quickAddCardToInventory(cardIdOrKey, conditionGrade = 'NM') {
+  if (!requireLoggedIn('Inicia sesión para añadir cartas a tu colección.')) return;
   try {
     const { id: cardId, card } = await ensurePersistedCard(cardIdOrKey);
     const cond = conditionGrade || card?.conditionGrade || 'NM';
@@ -2219,6 +2414,7 @@ async function quickAddCardToInventory(cardIdOrKey, conditionGrade = 'NM') {
 }
 
 async function toggleWishlist(cardId, from = 'modal') {
+  if (!requireLoggedIn('Inicia sesión para gestionar tu lista de deseados.')) return;
   try {
     const res = await Api.wishlist.toggle(cardId);
     showToast(res.inWishlist ? 'Añadida a tu lista de deseados.' : 'Quitada de tu lista de deseados.', 'success');
@@ -2343,6 +2539,7 @@ async function runScryfallSearch() {
 async function importScryfallCard(idx, targetAction = 'catalog') {
   const cardDto = scryfallResults[idx];
   if (!cardDto) return;
+  if (!requireLoggedIn('Inicia sesión o regístrate para importar cartas de Scryfall.')) return;
 
   try {
     const saved = await Api.scryfall.importCard(cardDto);
@@ -2409,6 +2606,9 @@ function getDeckMissingCardNames() {
 }
 
 function selectDeck(deckId) {
+  if (typeof toggleHandSimulator === 'function') toggleHandSimulator(false);
+  currentHandPool = [];
+  currentHandShown = [];
   activeDeckId = deckId;
   deckHubOpen = false;
   saveUserPrefs();
@@ -2420,6 +2620,9 @@ function selectDeck(deckId) {
 }
 
 function showDecksHub() {
+  if (typeof toggleHandSimulator === 'function') toggleHandSimulator(false);
+  currentHandPool = [];
+  currentHandShown = [];
   deckHubOpen = true;
   if (activeModule === 'mazos') {
     syncHashUrl('#mazos', false);
@@ -3344,6 +3547,7 @@ async function changeDeckCardQty(cardId, delta) {
 }
 
 async function addCardToActiveDeck(cardKey) {
+  if (!requireLoggedIn('Inicia sesión para añadir cartas a tus mazos.')) return;
   if (!decks.length) await loadDecks();
   const deck = getActiveDeck();
   if (!deck) {
@@ -3766,7 +3970,7 @@ function previewDeckCardObject(c) {
   if (imgWrap) {
     imgWrap.classList.remove('img-fallback-active');
     delete imgWrap.dataset.cardFallbackName;
-    imgWrap.innerHTML = buildCardImageHtml(c, 'normal');
+    imgWrap.innerHTML = buildCardImageHtml(c, 'normal', { eager: true, priority: 'high', progressive: true });
   }
   document.getElementById('deck-preview-set').textContent = `[${c.setCode || '---'}]`;
   const catSel = document.getElementById('deck-insp-category-select');
@@ -4418,8 +4622,8 @@ function renderTradeProposals() {
           </div>
         </div>
         <div class="flex items-center gap-1.5 shrink-0">
-          ${status !== 'ACEPTADO' ? `<button data-action="trade-status" data-proposal-id="${Number(p.id)}" data-status="ACEPTADO" class="px-2.5 py-1 rounded-[4px] btn-acc mono-num text-[10px] font-semibold cursor-pointer">Aceptar</button>` : ''}
-          ${status !== 'RECHAZADO' ? `<button data-action="trade-status" data-proposal-id="${Number(p.id)}" data-status="RECHAZADO" class="px-2.5 py-1 rounded-[4px] bg-main border border-ui hover:border-[var(--neg)] mono-num text-[10px] text-mut hover:text-[var(--neg)] cursor-pointer">Rechazar</button>` : ''}
+          ${status === 'PENDIENTE' ? `<button data-action="trade-status" data-proposal-id="${Number(p.id)}" data-status="ACEPTADO" class="px-2.5 py-1 rounded-[4px] btn-acc mono-num text-[10px] font-semibold cursor-pointer">Aceptar</button>` : ''}
+          ${status === 'PENDIENTE' ? `<button data-action="trade-status" data-proposal-id="${Number(p.id)}" data-status="RECHAZADO" class="px-2.5 py-1 rounded-[4px] bg-main border border-ui hover:border-[var(--neg)] mono-num text-[10px] text-mut hover:text-[var(--neg)] cursor-pointer">Rechazar</button>` : ''}
         </div>
       </div>
     `;
@@ -4923,15 +5127,22 @@ function renderInventoryTable() {
   }
 
   const getItemColors = (item) => {
-    const cardRef = findCardByKey(item.cardId);
-    const mana = Array.isArray(item.mana) ? item.mana : (Array.isArray(cardRef?.mana) ? cardRef.mana : []);
     const colors = new Set();
-    mana.forEach(tok => {
-      const up = String(tok || '').toUpperCase();
-      ['W', 'U', 'B', 'R', 'G'].forEach(col => {
-        if (up.includes(col)) colors.add(col);
+    if (Array.isArray(item.colors) && item.colors.length) {
+      item.colors.forEach(col => {
+        const up = String(col || '').toUpperCase();
+        if (['W', 'U', 'B', 'R', 'G', 'C'].includes(up)) colors.add(up);
       });
-    });
+    } else {
+      const cardRef = findCardByKey(item.cardId);
+      const mana = Array.isArray(item.mana) ? item.mana : (Array.isArray(cardRef?.mana) ? cardRef.mana : []);
+      mana.forEach(tok => {
+        const up = String(tok || '').toUpperCase();
+        ['W', 'U', 'B', 'R', 'G'].forEach(col => {
+          if (up.includes(col)) colors.add(col);
+        });
+      });
+    }
     if (!colors.size) colors.add('C');
     return colors;
   };
@@ -5299,6 +5510,7 @@ function renderOrdersHistory() {
 // 9. CESTA DE COMPRA AGRUPADA POR VENDEDOR → TRASPASO A MI COLECCIÓN
 // ============================================================================
 function openCartDrawer(show) {
+  if (show && !requireLoggedIn('Inicia sesión o regístrate para usar la cesta.')) return;
   const d = document.getElementById('cart-drawer');
   const cartBtn = document.getElementById('header-cart-btn');
   if (!d) return;
@@ -5326,6 +5538,7 @@ async function loadCart() {
 }
 
 async function addToCart(cardKey, opts = {}) {
+  if (!requireLoggedIn('Inicia sesión o regístrate para añadir cartas a la cesta.')) return;
   try {
     const { id: cardId, card } = await ensurePersistedCard(cardKey);
     const payload = {
@@ -5528,7 +5741,7 @@ async function checkSyncStatus() {
       await Promise.all([refreshMarket(), loadAllCatalogCards()]);
       const dbCount = data?.totalInDb ?? data?.totalCardsInDb ?? data?.totalCards ?? data?.cardCount ?? 0;
       if (status === 'ERROR' || status === 'FAILED') {
-        showToast(data?.message || 'Error al sincronizar catálogo Scryfall.', 'error');
+        showToast(data?.lastError || data?.message || 'Error al sincronizar catálogo Scryfall.', 'error');
       } else {
         showToast(`Catálogo H2 sincronizado: ${formatCountEs(dbCount)} cartas.`, 'success');
       }
@@ -5540,6 +5753,10 @@ async function checkSyncStatus() {
 }
 
 async function triggerBulkSync() {
+  if (!isAdminUser()) {
+    showToast('Solo los administradores pueden lanzar la sincronización manual.', 'info');
+    return;
+  }
   const btnEls = document.querySelectorAll('[data-action="trigger-bulk-sync"]');
   try {
     btnEls.forEach(b => {
@@ -5573,6 +5790,10 @@ function buildCommandPaletteBaseItems(query) {
     { id: 'nav-intercambios', group: 'Acciones', label: 'Ir a 3. Intercambios', hint: 'Módulo', run: () => switchModule('intercambios') },
     { id: 'nav-coleccion', group: 'Acciones', label: 'Ir a 4. Mi Colección', hint: 'Módulo', run: () => switchModule('coleccion') },
     { id: 'nav-amigos', group: 'Acciones', label: 'Ir a 5. Amigos', hint: 'Módulo', run: () => switchModule('amigos') },
+    { id: 'nav-noticias', group: 'Acciones', label: 'Ir a 6. Noticias', hint: 'Módulo', run: () => switchModule('noticias') },
+    ...(isAdminUser()
+      ? [{ id: 'nav-admin', group: 'Acciones', label: 'Ir a 7. Panel de Admin', hint: 'Admin', run: () => switchModule('admin') }]
+      : []),
     {
       id: 'toggle-theme',
       group: 'Acciones',
@@ -5582,7 +5803,7 @@ function buildCommandPaletteBaseItems(query) {
     },
     { id: 'open-cart', group: 'Acciones', label: 'Abrir Cesta de Compra', hint: 'Cesta', run: () => openCartDrawer(true) },
     { id: 'sync-h2', group: 'Acciones', label: 'Sincronizar catálogo H2 (Scryfall)', hint: 'H2', run: () => triggerBulkSync() },
-    { id: 'new-deck', group: 'Acciones', label: 'Crear nuevo mazo', hint: 'Mazos', run: () => { switchModule('mazos'); openNewDeckModal(); } },
+    { id: 'new-deck', group: 'Acciones', label: 'Crear nuevo mazo', hint: 'Mazos', run: () => { if (requireLoggedIn('Inicia sesión para crear un mazo.', 'mazos')) { switchModule('mazos'); openNewDeckModal(); } } },
     { id: 'open-scryfall', group: 'Acciones', label: 'Buscar en Scryfall API', hint: 'Scryfall', run: () => openScryfallModal('market', q) }
   ];
 
@@ -5799,12 +6020,16 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   // Cargar datos iniciales desde el backend
   await loadAuthSession();
-  await Promise.all([
+  const bootTasks = [
     loadAllCatalogCards(),
-    loadMarketTicker(),
-    loadInventory(),
-    loadCart()
-  ]);
+    loadMarketTicker()
+  ];
+  if (currentUser.loggedIn) {
+    bootTasks.push(loadInventory(), loadCart());
+  } else {
+    clearUserScopedState();
+  }
+  await Promise.all(bootTasks);
 
   if (window.location.hash && window.location.hash !== '#') {
     await applyHashRoute(window.location.hash);
@@ -5907,6 +6132,15 @@ document.addEventListener('DOMContentLoaded', async () => {
       if (activeModule === 'coleccion') renderPortfolioChart();
     }).observe(chartWrap);
   }
+
+  // Transición suave cuando termina de cargar la imagen progresiva de alta resolución
+  document.addEventListener('load', (e) => {
+    const target = e.target;
+    if (!target || target.tagName !== 'IMG') return;
+    if (target.classList.contains('mtg-img-hi')) {
+      target.classList.add('is-loaded');
+    }
+  }, true);
 
   // Fallback seguro de imágenes (captura eventos de error sin inline JS)
   document.addEventListener('error', (e) => {
@@ -6177,6 +6411,12 @@ document.addEventListener('DOMContentLoaded', async () => {
       );
     } else if (action === 'cart-qty') {
       updateCartQty(Number(actionEl.dataset.itemId), Number(actionEl.dataset.delta));
+    } else if (action === 'admin-toggle-role') {
+      toggleAdminUserRole(Number(actionEl.dataset.userId), actionEl.dataset.nextRole || 'USER', actionEl.dataset.handle || '');
+    } else if (action === 'admin-reset-pass') {
+      promptAdminResetPassword(Number(actionEl.dataset.userId), actionEl.dataset.handle || '');
+    } else if (action === 'admin-toggle-status') {
+      toggleAdminUserStatus(Number(actionEl.dataset.userId), actionEl.dataset.nextActive === 'true', actionEl.dataset.handle || '');
     }
   });
 
@@ -6195,6 +6435,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   });
 
   // Delegación global de hover para inspectores 63:88 y puntos del gráfico
+  let hoverInspectTimer = null;
   document.addEventListener('mouseover', (e) => {
     const dot = e.target.closest('.portfolio-dot');
     if (dot) {
@@ -6209,6 +6450,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     const hoverEl = e.target.closest('[data-hover-action]');
     if (!hoverEl) {
+      clearTimeout(hoverInspectTimer);
       lastHoverKey = '';
       return;
     }
@@ -6218,20 +6460,27 @@ document.addEventListener('DOMContentLoaded', async () => {
       const key = `market:${cardKey}`;
       if (cardKey && key !== lastHoverKey) {
         lastHoverKey = key;
-        inspectMarketCard(cardKey);
+        clearTimeout(hoverInspectTimer);
+        hoverInspectTimer = setTimeout(() => inspectMarketCard(cardKey), 45);
       }
     } else if (hAction === 'preview-deck') {
-      const key = `deck:${hoverEl.dataset.gidx}:${hoverEl.dataset.cidx}`;
+      const gidx = Number(hoverEl.dataset.gidx);
+      const cidx = Number(hoverEl.dataset.cidx);
+      const key = `deck:${gidx}:${cidx}`;
       if (key !== lastHoverKey) {
         lastHoverKey = key;
-        previewDeckCardByIdx(Number(hoverEl.dataset.gidx), Number(hoverEl.dataset.cidx));
+        clearTimeout(hoverInspectTimer);
+        hoverInspectTimer = setTimeout(() => previewDeckCardByIdx(gidx, cidx), 45);
       }
     } else if (hAction === 'preview-hand') {
       const idx = Number(hoverEl.dataset.handIdx);
       const key = `hand:${idx}`;
       if (key !== lastHoverKey && currentHandShown[idx]) {
         lastHoverKey = key;
-        previewDeckCardObject(currentHandShown[idx]);
+        clearTimeout(hoverInspectTimer);
+        hoverInspectTimer = setTimeout(() => {
+          if (currentHandShown[idx]) previewDeckCardObject(currentHandShown[idx]);
+        }, 45);
       }
     }
   });
@@ -6329,6 +6578,8 @@ document.addEventListener('DOMContentLoaded', async () => {
     else if (e.key === '3') switchModule('intercambios');
     else if (e.key === '4') switchModule('coleccion');
     else if (e.key === '5') switchModule('amigos');
+    else if (e.key === '6') switchModule('noticias');
+    else if (e.key === '7' && isAdminUser()) switchModule('admin');
   });
 });
 
@@ -6874,5 +7125,356 @@ function renderFriendCollectionItems() {
         </tr>
       `;
     }).join('');
+  }
+}
+
+
+// ============================================================================
+// 11. MÓDULO 6 — NOTICIAS / NEWS (PÚBLICO)
+// ============================================================================
+function formatNewsDate(rawIso) {
+  if (!rawIso) return 'Reciente';
+  const dt = new Date(rawIso);
+  if (Number.isNaN(dt.getTime())) return String(rawIso).slice(0, 10);
+  return dt.toLocaleDateString('es-ES', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit'
+  });
+}
+
+function formatNewsParagraphs(rawText) {
+  const escaped = escapeHtml(rawText || '');
+  return escaped.replace(/\r?\n/g, '<br>');
+}
+
+async function loadNewsFeed() {
+  const container = document.getElementById('news-feed-list');
+  if (!container) return;
+  try {
+    const list = await Api.news.list();
+    newsArticles = Array.isArray(list) ? list : [];
+    renderNewsFeed();
+  } catch (err) {
+    container.innerHTML = `<div class="col-span-full bg-surf border border-ui rounded-[6px] p-6 text-center mono-num text-xs" style="color:var(--neg);">${escapeHtml(err.message || 'No se pudieron cargar las noticias.')}</div>`;
+  }
+}
+
+function renderNewsFeed() {
+  const container = document.getElementById('news-feed-list');
+  const countBadge = document.getElementById('news-count-badge');
+  if (countBadge) {
+    countBadge.textContent = `${newsArticles.length} ${newsArticles.length === 1 ? 'artículo' : 'artículos'}`;
+  }
+  if (!container) return;
+
+  if (!newsArticles.length) {
+    container.innerHTML = `
+      <div class="col-span-full bg-surf border border-ui rounded-[6px] p-8 text-center space-y-2">
+        <div class="text-sm font-bold text-main">Todavía no hay noticias publicadas</div>
+        <p class="mono-num text-xs text-mut">Los administradores pueden publicar anuncios y novedades desde el Panel de Admin.</p>
+      </div>
+    `;
+    return;
+  }
+
+  container.innerHTML = newsArticles.map((art, idx) => {
+    const isFeatured = Boolean(art.pinned) || idx === 0;
+    const spanCls = isFeatured && art.pinned ? 'lg:col-span-2' : '';
+    return `
+      <article class="bg-surf border border-ui rounded-[6px] overflow-hidden flex flex-col ${spanCls}">
+        <div class="px-4 py-2.5 bg-alt border-b border-ui flex flex-wrap items-center justify-between gap-2">
+          <div class="flex items-center gap-1.5">
+            ${art.pinned ? '<span class="mono-num text-[10px] font-bold px-1.5 py-0.5 rounded-[3px] btn-acc uppercase">Fijada</span>' : ''}
+            <span class="mono-num text-[10px] font-bold px-1.5 py-0.5 rounded-[3px] bg-acc-soft uppercase">${escapeHtml(art.category || 'Anuncio')}</span>
+          </div>
+          <div class="mono-num text-[10px] text-mut">
+            Por <strong class="text-main">${escapeHtml(art.authorHandle || '@admin')}</strong> · ${escapeHtml(formatNewsDate(art.createdAt))}
+          </div>
+        </div>
+        <div class="p-4 space-y-2.5 flex-1">
+          <h2 class="text-base font-bold text-main leading-snug">${escapeHtml(art.title)}</h2>
+          ${art.summary ? `<p class="text-xs font-medium text-acc leading-relaxed">${escapeHtml(art.summary)}</p>` : ''}
+          <div class="text-xs text-main leading-relaxed pt-2 border-t border-ui">${formatNewsParagraphs(art.content)}</div>
+        </div>
+      </article>
+    `;
+  }).join('');
+}
+
+// ============================================================================
+// 12. MÓDULO 7 — PANEL DE ADMINISTRACIÓN (SOLO ADMIN)
+// ============================================================================
+async function loadAdminPanel() {
+  if (!isAdminUser()) {
+    showToast('Se requieren permisos de administrador.', 'error');
+    await switchModule('mercado', { replaceHash: true });
+    return;
+  }
+  try {
+    const [overview, newsList] = await Promise.all([
+      Api.admin.overview(),
+      Api.news.list()
+    ]);
+    adminOverview = overview;
+    newsArticles = Array.isArray(newsList) ? newsList : [];
+    renderAdminStats();
+    renderAdminUsersTable();
+    renderAdminNewsList();
+  } catch (err) {
+    showToast(err.message || 'No se pudo cargar el panel de administración.', 'error');
+  }
+}
+
+function renderAdminStats() {
+  const grid = document.getElementById('admin-stats-grid');
+  if (!grid || !adminOverview || !adminOverview.stats) return;
+  const s = adminOverview.stats;
+  const kpis = [
+    { label: 'Usuarios', val: s.totalUsers },
+    { label: 'Admins', val: s.adminCount, accent: true },
+    { label: 'Bloqueados', val: s.blockedCount, danger: s.blockedCount > 0 },
+    { label: 'Cartas H2', val: s.totalCards },
+    { label: 'Mazos', val: s.totalDecks },
+    { label: 'Pedidos', val: s.totalOrders },
+    { label: 'Noticias', val: s.totalNews }
+  ];
+  grid.innerHTML = kpis.map(k => `
+    <div class="bg-surf border border-ui rounded-[6px] p-3 space-y-0.5">
+      <div class="mono-num text-[10px] uppercase text-mut">${escapeHtml(k.label)}</div>
+      <div class="mono-num text-lg font-bold ${k.accent ? 'text-acc' : 'text-main'}" ${k.danger ? 'style="color:var(--neg);"' : ''}>${Number(k.val || 0).toLocaleString('es-ES')}</div>
+    </div>
+  `).join('');
+}
+
+function renderAdminUsersTable() {
+  const tbody = document.getElementById('admin-users-tbody');
+  if (!tbody) return;
+  const users = Array.isArray(adminOverview?.users) ? adminOverview.users : [];
+  const q = (document.getElementById('admin-user-search')?.value || '').trim().toLowerCase();
+
+  const filtered = q
+    ? users.filter(u =>
+        String(u.handle || '').toLowerCase().includes(q) ||
+        String(u.email || '').toLowerCase().includes(q) ||
+        String(u.role || '').toLowerCase().includes(q)
+      )
+    : users;
+
+  if (!filtered.length) {
+    tbody.innerHTML = `<tr><td colspan="6" class="py-6 px-4 text-center mono-num text-xs text-mut">No hay usuarios que coincidan con el filtro.</td></tr>`;
+    return;
+  }
+
+  tbody.innerHTML = filtered.map(u => {
+    const isAdmin = String(u.role || '').toUpperCase() === 'ADMIN';
+    const isActive = Boolean(u.active);
+    const isSelf = Boolean(u.currentUser);
+    const nextRole = isAdmin ? 'USER' : 'ADMIN';
+    const roleBtnLabel = isAdmin ? 'Quitar Admin' : 'Hacer Admin';
+    const statusBtnLabel = isActive ? 'Bloquear' : 'Desbloquear';
+
+    return `
+      <tr class="hover:bg-[var(--bg)] transition-colors">
+        <td class="py-2.5 px-3.5">
+          <div class="flex items-center gap-1.5">
+            <span class="text-xs font-bold text-main">${escapeHtml(u.handle)}</span>
+            ${isSelf ? '<span class="mono-num text-[9px] px-1 py-0.5 rounded-[3px] solid-badge text-mut">TÚ</span>' : ''}
+          </div>
+        </td>
+        <td class="py-2.5 px-3 mono-num text-xs text-mut">${escapeHtml(u.email)}</td>
+        <td class="py-2.5 px-3">
+          <span class="mono-num text-[10px] font-bold px-1.5 py-0.5 rounded-[3px] ${isAdmin ? 'bg-acc-soft' : 'solid-badge text-mut'} uppercase">${escapeHtml(u.role || 'USER')}</span>
+        </td>
+        <td class="py-2.5 px-3">
+          <span class="mono-num text-[10px] font-semibold px-1.5 py-0.5 rounded-[3px] border border-ui" style="color:${isActive ? 'var(--pos)' : 'var(--neg)'};">${isActive ? 'Activo' : 'Bloqueado'}</span>
+        </td>
+        <td class="py-2.5 px-3 mono-num text-xs text-right text-main">${Number(u.decksCount || 0)}</td>
+        <td class="py-2.5 px-3.5 text-right">
+          <div class="inline-flex flex-wrap justify-end items-center gap-1.5">
+            <button
+              type="button"
+              data-action="admin-toggle-role"
+              data-user-id="${Number(u.id)}"
+              data-next-role="${nextRole}"
+              data-handle="${escapeHtml(u.handle)}"
+              ${isSelf && isAdmin ? 'disabled title="No puedes quitarte Admin a ti mismo"' : ''}
+              class="px-2 py-1 rounded-[4px] ${isAdmin ? 'bg-main border border-ui text-main' : 'btn-acc'} mono-num text-[10px] font-semibold cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+            >${roleBtnLabel}</button>
+            <button
+              type="button"
+              data-action="admin-reset-pass"
+              data-user-id="${Number(u.id)}"
+              data-handle="${escapeHtml(u.handle)}"
+              ${isSelf ? 'disabled title="Cambia tu propia contraseña desde Mi cuenta"' : ''}
+              class="px-2 py-1 rounded-[4px] bg-main border border-ui hover:border-[var(--accent)] mono-num text-[10px] font-medium text-main cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+            >Reset clave</button>
+            <button
+              type="button"
+              data-action="admin-toggle-status"
+              data-user-id="${Number(u.id)}"
+              data-next-active="${!isActive}"
+              data-handle="${escapeHtml(u.handle)}"
+              ${isSelf ? 'disabled title="No puedes bloquear tu propia cuenta"' : ''}
+              class="px-2 py-1 rounded-[4px] bg-main border border-ui hover:border-[var(--neg)] mono-num text-[10px] font-medium text-main cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+            >${statusBtnLabel}</button>
+          </div>
+        </td>
+      </tr>
+    `;
+  }).join('');
+}
+
+async function toggleAdminUserRole(userId, nextRole, handle) {
+  const actionText = nextRole === 'ADMIN'
+    ? `¿Ascender a ${handle} a Administrador? Tendrá acceso al Panel de Admin.`
+    : `¿Quitar el rol de Administrador a ${handle}?`;
+  const ok = await openConfirmModal({
+    title: 'Cambiar rol de usuario',
+    message: actionText,
+    confirmLabel: nextRole === 'ADMIN' ? 'Hacer Admin' : 'Quitar Admin',
+    danger: nextRole !== 'ADMIN'
+  });
+  if (!ok) return;
+  try {
+    await Api.admin.updateRole(userId, nextRole);
+    showToast(`Rol de ${handle} actualizado a ${nextRole}.`, 'success');
+    await loadAdminPanel();
+  } catch (err) {
+    showToast(err.message || 'No se pudo cambiar el rol.', 'error');
+  }
+}
+
+async function toggleAdminUserStatus(userId, nextActive, handle) {
+  const actionText = nextActive
+    ? `¿Desbloquear la cuenta de ${handle}?`
+    : `¿Bloquear la cuenta de ${handle}? Se cerrará su sesión inmediatamente.`;
+  const ok = await openConfirmModal({
+    title: nextActive ? 'Desbloquear cuenta' : 'Bloquear cuenta',
+    message: actionText,
+    confirmLabel: nextActive ? 'Desbloquear' : 'Bloquear',
+    danger: !nextActive
+  });
+  if (!ok) return;
+  try {
+    await Api.admin.updateStatus(userId, nextActive);
+    showToast(nextActive ? `Cuenta ${handle} desbloqueada.` : `Cuenta ${handle} bloqueada.`, 'success');
+    await loadAdminPanel();
+  } catch (err) {
+    showToast(err.message || 'No se pudo actualizar el estado.', 'error');
+  }
+}
+
+async function promptAdminResetPassword(userId, handle) {
+  const newPass = window.prompt(`Introduce una nueva contraseña temporal para ${handle} (mínimo 6 caracteres):`);
+  if (newPass === null) return;
+  if (newPass.length < 6) {
+    showToast('La contraseña debe tener al menos 6 caracteres.', 'error');
+    return;
+  }
+  try {
+    await Api.admin.resetPassword(userId, newPass);
+    showToast(`Contraseña de ${handle} restablecida. Su sesión anterior ha sido cerrada.`, 'success');
+  } catch (err) {
+    showToast(err.message || 'No se pudo restablecer la contraseña.', 'error');
+  }
+}
+
+async function submitAdminNews() {
+  const titleEl = document.getElementById('admin-news-title');
+  const catEl = document.getElementById('admin-news-category');
+  const sumEl = document.getElementById('admin-news-summary');
+  const contentEl = document.getElementById('admin-news-content');
+  const pinnedEl = document.getElementById('admin-news-pinned');
+  const btn = document.getElementById('admin-news-submit-btn');
+
+  const title = (titleEl?.value || '').trim();
+  const category = (catEl?.value || 'Anuncio').trim();
+  const summary = (sumEl?.value || '').trim();
+  const content = (contentEl?.value || '').trim();
+  const pinned = Boolean(pinnedEl?.checked);
+
+  if (title.length < 3 || content.length < 5) {
+    showToast('Completa el título y el contenido de la noticia.', 'error');
+    return;
+  }
+
+  await withButtonLock(btn, 'Publicando...', async () => {
+    try {
+      await Api.news.create({ title, category, summary, content, pinned });
+      if (titleEl) titleEl.value = '';
+      if (sumEl) sumEl.value = '';
+      if (contentEl) contentEl.value = '';
+      if (pinnedEl) pinnedEl.checked = false;
+      showToast('Noticia publicada en 6. Noticias.', 'success');
+      await loadAdminPanel();
+    } catch (err) {
+      showToast(err.message || 'No se pudo publicar la noticia.', 'error');
+    }
+  });
+}
+
+function renderAdminNewsList() {
+  const listEl = document.getElementById('admin-news-list');
+  const countEl = document.getElementById('admin-news-count');
+  if (countEl) {
+    countEl.textContent = `${newsArticles.length} ${newsArticles.length === 1 ? 'artículo' : 'artículos'}`;
+  }
+  if (!listEl) return;
+
+  if (!newsArticles.length) {
+    listEl.innerHTML = `<div class="p-6 text-center mono-num text-xs text-mut">No hay noticias publicadas todavía.</div>`;
+    return;
+  }
+
+  listEl.innerHTML = newsArticles.map(art => `
+    <div class="p-3.5 flex flex-col sm:flex-row sm:items-start justify-between gap-3 hover:bg-[var(--bg)] transition-colors">
+      <div class="min-w-0 space-y-1">
+        <div class="flex flex-wrap items-center gap-1.5">
+          ${art.pinned ? '<span class="mono-num text-[9px] font-bold px-1.5 py-0.5 rounded-[3px] btn-acc uppercase">Fijada</span>' : ''}
+          <span class="mono-num text-[9px] font-bold px-1.5 py-0.5 rounded-[3px] bg-acc-soft uppercase">${escapeHtml(art.category || 'Anuncio')}</span>
+          <span class="mono-num text-[10px] text-mut">${escapeHtml(art.authorHandle || '@admin')} · ${escapeHtml(formatNewsDate(art.createdAt))}</span>
+        </div>
+        <div class="text-xs font-bold text-main">${escapeHtml(art.title)}</div>
+        <p class="text-[11px] text-mut line-clamp-2">${escapeHtml(art.summary || art.content || '')}</p>
+      </div>
+      <div class="flex items-center gap-1.5 shrink-0">
+        <button type="button" onclick="toggleAdminNewsPin(${Number(art.id)})" class="px-2 py-1 rounded-[4px] bg-main border border-ui hover:border-[var(--accent)] mono-num text-[10px] font-medium text-main cursor-pointer">
+          ${art.pinned ? 'Desfijar' : 'Fijar'}
+        </button>
+        <button type="button" onclick="deleteAdminNews(${Number(art.id)})" class="px-2 py-1 rounded-[4px] bg-main border border-ui hover:border-[var(--neg)] mono-num text-[10px] font-medium cursor-pointer" style="color:var(--neg);">
+          Eliminar
+        </button>
+      </div>
+    </div>
+  `).join('');
+}
+
+async function toggleAdminNewsPin(id) {
+  try {
+    await Api.news.togglePin(id);
+    showToast('Estado de fijado actualizado.', 'success');
+    await loadAdminPanel();
+  } catch (err) {
+    showToast(err.message || 'No se pudo actualizar la noticia.', 'error');
+  }
+}
+
+async function deleteAdminNews(id) {
+  const ok = await openConfirmModal({
+    title: 'Eliminar noticia',
+    message: '¿Seguro que quieres eliminar esta noticia?',
+    confirmLabel: 'Eliminar',
+    danger: true
+  });
+  if (!ok) return;
+  try {
+    await Api.news.remove(id);
+    showToast('Noticia eliminada.', 'success');
+    await loadAdminPanel();
+  } catch (err) {
+    showToast(err.message || 'No se pudo eliminar la noticia.', 'error');
   }
 }

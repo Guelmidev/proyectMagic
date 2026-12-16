@@ -106,13 +106,21 @@ public class DeckService {
             }
         }
 
+        Map<String, Integer> remainingOwnedByName = new HashMap<>(ownedMaps.byCardName());
         for (DeckCard dc : deck.getCards()) {
             Card card = dc.getCard();
             if (card == null || dc.getQuantity() == null || dc.getQuantity() <= 0) {
                 continue;
             }
-            int owned = resolveOwnedQty(ownedMaps, card);
-            int missing = Math.max(0, dc.getQuantity() - owned);
+            String nameKey = card.getName() != null ? card.getName().trim().toLowerCase(Locale.ROOT) : "";
+            int availableOwned = !nameKey.isEmpty()
+                    ? remainingOwnedByName.getOrDefault(nameKey, 0)
+                    : ownedMaps.byCardId().getOrDefault(card.getId(), 0);
+            int used = Math.min(availableOwned, dc.getQuantity());
+            if (!nameKey.isEmpty() && used > 0) {
+                remainingOwnedByName.put(nameKey, Math.max(0, availableOwned - used));
+            }
+            int missing = Math.max(0, dc.getQuantity() - used);
             if (missing <= 0) {
                 continue;
             }
@@ -127,8 +135,8 @@ public class DeckService {
                 nmItemByCardId.put(card.getId(), saved);
             }
             ownedMaps.byCardId().merge(card.getId(), missing, Integer::sum);
-            if (card.getName() != null) {
-                ownedMaps.byCardName().merge(card.getName().trim().toLowerCase(Locale.ROOT), missing, Integer::sum);
+            if (!nameKey.isEmpty()) {
+                ownedMaps.byCardName().merge(nameKey, missing, Integer::sum);
             }
         }
 

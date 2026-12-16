@@ -10,9 +10,9 @@ public final class AuthDtos {
     }
 
     public record RegisterRequest(
-            @NotBlank String handle,
+            @NotBlank @Size(min = 2, max = 40) String handle,
             @NotBlank @Email String email,
-            @NotBlank @Size(min = 4) String password) {
+            @NotBlank @Size(min = 6, max = 100) String password) {
     }
 
     public record LoginRequest(
@@ -25,7 +25,8 @@ public final class AuthDtos {
             String handle,
             String email,
             Double reputation,
-            Integer shipmentsCount) {
+            Integer shipmentsCount,
+            String role) {
     }
 
     public record MeResponse(
@@ -33,6 +34,12 @@ public final class AuthDtos {
             String handle,
             String email,
             Double reputation,
-            Integer shipmentsCount) {
+            Integer shipmentsCount,
+            String role) {
+    }
+
+    public record ChangePasswordRequest(
+            @NotBlank String currentPassword,
+            @NotBlank @Size(min = 6, max = 100) String newPassword) {
     }
 }

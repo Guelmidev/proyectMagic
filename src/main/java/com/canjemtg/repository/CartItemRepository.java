@@ -13,7 +13,7 @@ public interface CartItemRepository extends JpaRepository<CartItem, Long> {
 
     Optional<CartItem> findByOwnerAndCardAndSeller(AppUser owner, Card card, String seller);
 
-    Optional<CartItem> findByOwnerAndCardAndSellerAndConditionGrade(
+    Optional<CartItem> findFirstByOwnerAndCardAndSellerAndConditionGradeOrderByIdAsc(
             AppUser owner, Card card, String seller, String conditionGrade);
 
     Optional<CartItem> findByIdAndOwner(Long id, AppUser owner);
