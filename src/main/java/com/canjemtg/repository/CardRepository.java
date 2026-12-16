@@ -24,10 +24,10 @@ public interface CardRepository extends JpaRepository<Card, Long> {
 
     Optional<Card> findFirstByNameStartingWithIgnoreCase(String namePrefix);
 
-    @Query(value = "SELECT * FROM cards WHERE price_eur >= 0.50 AND LOWER(type_line) <> 'plane' AND LOWER(type_line) NOT LIKE 'plane —%' AND LOWER(type_line) NOT LIKE 'phenomenon%' AND LOWER(type_line) NOT LIKE 'scheme%' AND LOWER(type_line) NOT LIKE 'ongoing scheme%' AND LOWER(type_line) NOT LIKE 'vanguard%' ORDER BY RAND() LIMIT :limit", nativeQuery = true)
+    @Query(value = "SELECT * FROM cards WHERE price_eur >= 0.50 AND LOWER(type_line) <> 'plane' AND LOWER(type_line) NOT LIKE 'plane —%' AND LOWER(type_line) NOT LIKE 'phenomenon%' AND LOWER(type_line) NOT LIKE 'scheme%' AND LOWER(type_line) NOT LIKE 'ongoing scheme%' AND LOWER(type_line) NOT LIKE 'vanguard%' ORDER BY RANDOM() LIMIT :limit", nativeQuery = true)
     List<Card> findRandomPlayableCards(@Param("limit") int limit);
 
-    @Query(value = "SELECT * FROM cards WHERE LOWER(type_line) <> 'plane' AND LOWER(type_line) NOT LIKE 'plane —%' AND LOWER(type_line) NOT LIKE 'phenomenon%' AND LOWER(type_line) NOT LIKE 'scheme%' AND LOWER(type_line) NOT LIKE 'ongoing scheme%' AND LOWER(type_line) NOT LIKE 'vanguard%' ORDER BY RAND() LIMIT :limit", nativeQuery = true)
+    @Query(value = "SELECT * FROM cards WHERE LOWER(type_line) <> 'plane' AND LOWER(type_line) NOT LIKE 'plane —%' AND LOWER(type_line) NOT LIKE 'phenomenon%' AND LOWER(type_line) NOT LIKE 'scheme%' AND LOWER(type_line) NOT LIKE 'ongoing scheme%' AND LOWER(type_line) NOT LIKE 'vanguard%' ORDER BY RANDOM() LIMIT :limit", nativeQuery = true)
     List<Card> findRandomCards(@Param("limit") int limit);
 
     @Query(value = "SELECT * FROM cards WHERE price_eur >= 0.50 AND LOWER(type_line) <> 'plane' AND LOWER(type_line) NOT LIKE 'plane —%' AND LOWER(type_line) NOT LIKE 'phenomenon%' AND LOWER(type_line) NOT LIKE 'scheme%' AND LOWER(type_line) NOT LIKE 'ongoing scheme%' AND LOWER(type_line) NOT LIKE 'vanguard%' ORDER BY CASE WHEN edhrec_rank IS NULL THEN 999999 ELSE edhrec_rank END ASC, price_eur DESC LIMIT :limit", nativeQuery = true)
