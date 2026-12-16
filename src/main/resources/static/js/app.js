@@ -1569,6 +1569,10 @@ async function loadMoreMarketCards() {
   if (marketFeedLoadingMore || searchQuery.trim() || !marketFeedHasMore) return;
   const seq = marketSearchSeq;
   const modeAtStart = marketFeedMode;
+  const loadMoreBtn = document.getElementById('market-load-more-btn');
+  if (loadMoreBtn && document.activeElement === loadMoreBtn) {
+    loadMoreBtn.blur();
+  }
   marketFeedLoadingMore = true;
   updateMarketLoadMoreUI();
   try {
@@ -1583,11 +1587,14 @@ async function loadMoreMarketCards() {
     const seen = new Set(marketRandomSample.map(c => String(c.id)));
     const fresh = list.filter(c => !seen.has(String(c.id)));
     if (fresh.length) {
+      const savedScrollY = window.scrollY || window.pageYOffset || 0;
       marketRandomSample = [...marketRandomSample, ...fresh];
       marketCards = marketUserSorted ? sortMarketCardsLocal(marketRandomSample) : [...marketRandomSample];
       marketFeedOffset += list.length;
       marketFeedHasMore = list.length >= MARKET_FEED_PAGE_SIZE && marketFeedOffset < 600;
       renderMarketTable();
+      window.scrollTo({ top: savedScrollY, behavior: 'instant' });
+      requestAnimationFrame(() => window.scrollTo({ top: savedScrollY, behavior: 'instant' }));
     } else {
       marketFeedHasMore = false;
       showToast('No hay más cartas nuevas en esta categoría.', 'info');

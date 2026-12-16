@@ -1127,3 +1127,10 @@ html, body {
   color: var(--ink);
   border: 1px solid var(--border);
 }
+
+/* Evitar salto de scroll al fondo cuando se pulsa "Ver más" en Mercado */
+#market-load-more-wrap,
+#market-table-wrap,
+#market-grid-wrap {
+  overflow-anchor: none;
+}
