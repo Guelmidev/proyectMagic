@@ -25,3 +25,6 @@ RESEND_API_KEY=
 BREVO_API_KEY=
 MAIL_FROM=CANJE MTG <onboarding@resend.dev>
 APP_PUBLIC_URL=http://localhost:8080
+
+# Inicio de sesión con Google (OAuth 2.0 Client ID de Google Cloud Console)
+GOOGLE_CLIENT_ID=

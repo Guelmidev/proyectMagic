@@ -1008,11 +1008,105 @@ function renderAuthUI() {
   if (newsAdminBtn) newsAdminBtn.classList.toggle('hidden', !isAdmin);
 }
 
+let googleAuthConfig = { loaded: false, enabled: false, clientId: '' };
+let googleGsiInitialized = false;
+
+async function ensureGoogleSignInRendered() {
+  const section = document.getElementById('auth-google-section');
+  const container = document.getElementById('google-signin-btn');
+  if (!section || !container) return;
+
+  if (!googleAuthConfig.loaded) {
+    try {
+      const cfg = await Api.auth.config();
+      googleAuthConfig = {
+        loaded: true,
+        enabled: Boolean(cfg?.googleEnabled && cfg?.googleClientId),
+        clientId: String(cfg?.googleClientId || '')
+      };
+    } catch (e) {
+      googleAuthConfig = { loaded: true, enabled: false, clientId: '' };
+    }
+  }
+
+  if (!googleAuthConfig.enabled) {
+    section.classList.add('hidden');
+    return;
+  }
+
+  section.classList.remove('hidden');
+
+  const renderBtn = () => {
+    if (!window.google || !window.google.accounts || !window.google.accounts.id) {
+      return false;
+    }
+    if (!googleGsiInitialized) {
+      window.google.accounts.id.initialize({
+        client_id: googleAuthConfig.clientId,
+        callback: handleGoogleCredentialResponse
+      });
+      googleGsiInitialized = true;
+    }
+    container.innerHTML = '';
+    const isDark = document.documentElement.getAttribute('data-theme') === 'carbon';
+    window.google.accounts.id.renderButton(container, {
+      theme: isDark ? 'filled_black' : 'outline',
+      size: 'large',
+      width: 312,
+      text: 'continue_with',
+      shape: 'rectangular',
+      locale: 'es'
+    });
+    return true;
+  };
+
+  if (!renderBtn()) {
+    let attempts = 0;
+    const timer = setInterval(() => {
+      attempts++;
+      if (renderBtn() || attempts >= 20) {
+        clearInterval(timer);
+      }
+    }, 250);
+  }
+}
+
+async function handleGoogleCredentialResponse(response) {
+  const credential = response?.credential;
+  if (!credential) {
+    showAuthError('Google no devolvió una credencial válida.');
+    return;
+  }
+  try {
+    const res = await Api.auth.googleLogin(credential);
+    currentUser = {
+      loggedIn: true,
+      handle: res.handle,
+      email: res.email,
+      reputation: res.reputation ?? 100.0,
+      shipmentsCount: res.shipmentsCount ?? 0,
+      role: res.role || 'USER'
+    };
+    renderAuthUI();
+    closeAuthModal();
+    showToast(`Sesión iniciada con Google como ${currentUser.handle}`, 'success');
+    await refreshUserScopedData();
+    if (pendingPostLoginModule) {
+      const nextMod = pendingPostLoginModule;
+      pendingPostLoginModule = null;
+      await switchModule(nextMod);
+    }
+  } catch (err) {
+    showAuthError(err.message || 'No se pudo iniciar sesión con Google.');
+  }
+}
+
 function setAuthTab(tab) {
   const loginForm = document.getElementById('auth-login-form');
   const regForm = document.getElementById('auth-register-form');
   const forgotForm = document.getElementById('auth-forgot-form');
   const resetForm = document.getElementById('auth-reset-form');
+  const googleSection = document.getElementById('auth-google-section');
   const errBox = document.getElementById('auth-error-msg');
   if (errBox) {
     errBox.textContent = '';
@@ -1023,6 +1117,13 @@ function setAuthTab(tab) {
   if (regForm) regForm.classList.toggle('hidden', tab !== 'register');
   if (forgotForm) forgotForm.classList.toggle('hidden', tab !== 'forgot');
   if (resetForm) resetForm.classList.toggle('hidden', tab !== 'reset');
+  if (googleSection) {
+    if (tab === 'login' || tab === 'register') {
+      ensureGoogleSignInRendered();
+    } else {
+      googleSection.classList.add('hidden');
+    }
+  }
 
   document.querySelectorAll('.authtab-btn').forEach(btn => {
     const act = btn.getAttribute('data-authtab') === tab;

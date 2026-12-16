@@ -1323,4 +1323,18 @@ class CanjeMtgApiIntegrationTests {
                                 """))
                 .andExpect(status().isBadRequest());
     }
+
+    @Test
+    void authConfigAndGoogleLoginRejectUnconfiguredOrInvalidToken() throws Exception {
+        mockMvc.perform(get("/api/auth/config"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.googleEnabled", is(false)));
+
+        mockMvc.perform(post("/api/auth/google")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                { "credential": "fake.google.token" }
+                                """))
+                .andExpect(status().isServiceUnavailable());
+    }
 }

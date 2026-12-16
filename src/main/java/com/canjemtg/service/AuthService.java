@@ -1,8 +1,10 @@
 package com.canjemtg.service;
 
+import com.canjemtg.dto.AuthDtos.AuthConfigResponse;
 import com.canjemtg.dto.AuthDtos.AuthResponse;
 import com.canjemtg.dto.AuthDtos.ChangePasswordRequest;
 import com.canjemtg.dto.AuthDtos.ForgotPasswordRequest;
+import com.canjemtg.dto.AuthDtos.GoogleLoginRequest;
 import com.canjemtg.dto.AuthDtos.LoginRequest;
 import com.canjemtg.dto.AuthDtos.MeResponse;
 import com.canjemtg.dto.AuthDtos.MessageResponse;
@@ -42,6 +44,7 @@ public class AuthService {
     private final PasswordResetTokenRepository passwordResetTokenRepository;
     private final PasswordEncoder passwordEncoder;
     private final EmailService emailService;
+    private final GoogleTokenVerifier googleTokenVerifier;
 
     @Transactional(readOnly = true)
     public Optional<AppUser> resolveOptionalUser(String token) {
@@ -216,6 +219,76 @@ public class AuthService {
                 saved.getShipmentsCount(),
                 saved.getEffectiveRole()
         );
+    }
+
+    @Transactional(readOnly = true)
+    public AuthConfigResponse getAuthConfig() {
+        boolean enabled = googleTokenVerifier.isConfigured();
+        return new AuthConfigResponse(enabled, enabled ? googleTokenVerifier.getClientId() : "");
+    }
+
+    @Transactional
+    public AuthResponse loginWithGoogle(GoogleLoginRequest req) {
+        GoogleTokenVerifier.GoogleProfile profile = googleTokenVerifier.verifyIdToken(req.credential());
+        Optional<AppUser> existingOpt = appUserRepository.findByEmailIgnoreCase(profile.email());
+
+        AppUser user;
+        if (existingOpt.isPresent()) {
+            user = existingOpt.get();
+            if (!user.isActiveAccount()) {
+                throw new ResponseStatusException(
+                        HttpStatus.FORBIDDEN,
+                        "Esta cuenta ha sido desactivada por un administrador");
+            }
+        } else {
+            String handle = generateUniqueHandle(profile.email(), profile.name());
+            String randomSecret = generateRawToken();
+            user = new AppUser(handle, profile.email(), passwordEncoder.encode(randomSecret));
+            user.setReputation(100.0);
+            user.setShipmentsCount(0);
+            user.setRole("USER");
+            user.setActive(true);
+            user = appUserRepository.save(user);
+            deckRepository.save(new Deck(user, "Mi Primer Mazo", "Commander"));
+        }
+
+        String rawToken = generateRawToken();
+        user.setAuthToken(hashToken(rawToken));
+        user.setAuthTokenExpiresAt(LocalDateTime.now().plusDays(TOKEN_TTL_DAYS));
+        AppUser saved = appUserRepository.save(user);
+
+        return new AuthResponse(
+                rawToken,
+                saved.getHandle(),
+                saved.getEmail(),
+                saved.getReputation(),
+                saved.getShipmentsCount(),
+                saved.getEffectiveRole()
+        );
+    }
+
+    private String generateUniqueHandle(String email, String name) {
+        String rawBase = (email != null && email.contains("@"))
+                ? email.substring(0, email.indexOf('@'))
+                : (name != null ? name : "jugador");
+        String cleaned = rawBase.toLowerCase()
+                .replaceAll("[^a-z0-9._-]", "_")
+                .replaceAll("_+", "_")
+                .replaceAll("^[_.-]+|[_.-]+$", "");
+        if (cleaned.length() < 2) {
+            cleaned = "jugador";
+        }
+        if (cleaned.length() > 30) {
+            cleaned = cleaned.substring(0, 30);
+        }
+
+        String candidate = "@" + cleaned;
+        int suffix = 1;
+        while (appUserRepository.findByHandleIgnoreCase(candidate).isPresent()) {
+            suffix++;
+            candidate = "@" + cleaned + suffix;
+        }
+        return candidate;
     }
 
     @Transactional

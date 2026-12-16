@@ -55,4 +55,13 @@ public final class AuthDtos {
     public record MessageResponse(
             String message) {
     }
+
+    public record GoogleLoginRequest(
+            @NotBlank String credential) {
+    }
+
+    public record AuthConfigResponse(
+            boolean googleEnabled,
+            String googleClientId) {
+    }
 }

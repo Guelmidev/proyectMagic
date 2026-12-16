@@ -1,8 +1,10 @@
 package com.canjemtg.controller;
 
+import com.canjemtg.dto.AuthDtos.AuthConfigResponse;
 import com.canjemtg.dto.AuthDtos.AuthResponse;
 import com.canjemtg.dto.AuthDtos.ChangePasswordRequest;
 import com.canjemtg.dto.AuthDtos.ForgotPasswordRequest;
+import com.canjemtg.dto.AuthDtos.GoogleLoginRequest;
 import com.canjemtg.dto.AuthDtos.LoginRequest;
 import com.canjemtg.dto.AuthDtos.MeResponse;
 import com.canjemtg.dto.AuthDtos.MessageResponse;
@@ -34,6 +36,12 @@ public class AuthController {
     private final AuthService authService;
     private final AuthRateLimiter authRateLimiter;
 
+    @GetMapping("/config")
+    @Operation(summary = "Obtener configuración pública de métodos de autenticación (Google Sign-In)")
+    public AuthConfigResponse config() {
+        return authService.getAuthConfig();
+    }
+
     @GetMapping("/me")
     @Operation(summary = "Obtener perfil de la sesión actual")
     public MeResponse me(@RequestHeader(value = "X-Auth-Token", required = false) String token) {
@@ -53,6 +61,13 @@ public class AuthController {
     public AuthResponse login(@Valid @RequestBody LoginRequest req, HttpServletRequest request) {
         authRateLimiter.checkLogin(extractClientIp(request));
         return authService.login(req);
+    }
+
+    @PostMapping("/google")
+    @Operation(summary = "Iniciar sesión o registrarse con Google Identity Services")
+    public AuthResponse googleLogin(@Valid @RequestBody GoogleLoginRequest req, HttpServletRequest request) {
+        authRateLimiter.checkLogin(extractClientIp(request));
+        return authService.loginWithGoogle(req);
     }
 
     @PostMapping("/change-password")

@@ -165,11 +165,20 @@ const Api = (() => {
 
     // --- Auth ---
     auth: {
+      config: () => request('/api/auth/config'),
       me: () => request('/api/auth/me'),
       login: async (emailOrHandle, password) => {
         const data = await request('/api/auth/login', {
           method: 'POST',
           body: { emailOrHandle, password }
+        });
+        if (data && data.token) setToken(data.token);
+        return data;
+      },
+      googleLogin: async (credential) => {
+        const data = await request('/api/auth/google', {
+          method: 'POST',
+          body: { credential }
         });
         if (data && data.token) setToken(data.token);
         return data;
