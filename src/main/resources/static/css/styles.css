@@ -1112,6 +1112,9 @@ body {
 }
 
 @media (max-width: 768px) {
+  .market-ticker-label {
+    display: none;
+  }
   .main-stage {
     padding: 12px;
   }

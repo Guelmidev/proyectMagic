@@ -27,33 +27,33 @@
 </head>
 <body>
   <!-- ========================================================================
-       BARRA SUPERIOR DE ESTUDIO (38PX) — 2 TEMAS, LOGIN Y CESTA
+       BARRA SUPERIOR DE ESTUDIO — LOGO, TEMA, NOTIFICACIONES, LOGIN Y BANDEJA
        ======================================================================== -->
   <header class="sticky top-0 z-40 min-h-[38px] bg-surf border-b border-ui px-3 py-1.5 flex flex-wrap items-center justify-between gap-2">
-    <div class="flex flex-wrap items-center gap-2">
-      <div class="flex items-center gap-1.5 pr-2 border-r border-ui">
-        <span class="w-2 h-2 rounded-[2px]" style="background-color: var(--accent);"></span>
-        <span class="mono-num text-xs font-bold tracking-tight text-main">CANJE · MTG</span>
+    <div class="flex items-center gap-2 min-w-0">
+      <button type="button" onclick="switchModule('mercado')" title="Ir al inicio (Explorador)" aria-label="CANJE MTG — Ir al inicio" class="flex items-center gap-1.5 pr-2 border-r border-ui bg-transparent border-0 cursor-pointer hover:opacity-85 transition-opacity">
+        <span class="w-2 h-2 rounded-[2px] shrink-0" style="background-color: var(--accent);"></span>
+        <span class="mono-num text-xs font-bold tracking-tight text-main whitespace-nowrap">CANJE · MTG</span>
         <span class="hidden sm:inline mono-num text-[10px] text-mut">canje.gg</span>
-      </div>
+      </button>
 
       <div class="flex items-center gap-1" role="group" aria-label="Selector de tema">
-        <button onclick="setTheme('tiza')" data-theme-btn="tiza" aria-label="Tema Tiza y Jade" aria-pressed="true" class="theme-btn px-2 py-0.5 rounded-[4px] mono-num text-[11px] font-medium border border-ui cursor-pointer">
-          Tiza<span class="hidden sm:inline"> y Jade</span>
+        <button onclick="setTheme('tiza')" data-theme-btn="tiza" title="Tema claro (Tiza y Jade)" aria-label="Tema claro" aria-pressed="true" class="theme-btn px-2 py-0.5 rounded-[4px] text-xs border border-ui cursor-pointer flex items-center justify-center leading-none">
+          ☀️
         </button>
-        <button onclick="setTheme('carbon')" data-theme-btn="carbon" aria-label="Tema Carbón y Salvia" aria-pressed="false" class="theme-btn px-2 py-0.5 rounded-[4px] mono-num text-[11px] font-medium border border-ui cursor-pointer">
-          Carbón<span class="hidden sm:inline"> y Salvia</span>
+        <button onclick="setTheme('carbon')" data-theme-btn="carbon" title="Tema oscuro (Carbón y Salvia)" aria-label="Tema oscuro" aria-pressed="false" class="theme-btn px-2 py-0.5 rounded-[4px] text-xs border border-ui cursor-pointer flex items-center justify-center leading-none">
+          🌙
         </button>
       </div>
     </div>
 
-    <div class="flex items-center gap-2 shrink-0 ml-auto sm:ml-0">
-      <button id="cmd-palette-trigger-btn" type="button" data-action="open-cmd-palette" title="Paleta de comandos (Ctrl+K / ⌘K)" aria-label="Abrir paleta de comandos" class="px-2 py-0.5 rounded-[4px] bg-main border border-ui hover:border-[var(--accent)] mono-num text-[11px] font-medium text-mut hover:text-main flex items-center gap-1 cursor-pointer">
+    <div class="flex flex-wrap items-center justify-end gap-1.5 sm:gap-2 ml-auto">
+      <button id="cmd-palette-trigger-btn" type="button" data-action="open-cmd-palette" title="Paleta de comandos (Ctrl+K / ⌘K)" aria-label="Abrir paleta de comandos" class="hidden sm:flex px-2 py-0.5 rounded-[4px] bg-main border border-ui hover:border-[var(--accent)] mono-num text-[11px] font-medium text-mut hover:text-main items-center gap-1 cursor-pointer">
         <span>⌘K</span>
       </button>
       <span class="hidden lg:inline mono-num text-[10px] text-mut" title="Atajos: ⌘K paleta · / buscar · 1-5 módulos · Esc cerrar">Atajos: ⌘K · / · 1-5 · Esc</span>
-      <span class="lg:hidden px-2 py-0.5 rounded-[4px] bg-main border border-ui mono-num text-[11px] font-semibold text-acc" title="Valor de cartera">
-        <span class="text-mut font-normal">Cartera</span> <span id="mobile-portfolio-val">€0,00</span>
+      <span class="lg:hidden px-2 py-0.5 rounded-[4px] bg-main border border-ui mono-num text-[11px] font-semibold text-acc whitespace-nowrap" title="Valor de cartera">
+        <span class="hidden sm:inline text-mut font-normal">Cartera </span><span id="mobile-portfolio-val">€0,00</span>
       </span>
       <button id="notif-bell-btn" type="button" onclick="switchModule('notificaciones')" title="Notificaciones" aria-label="Abrir notificaciones" class="relative px-2 py-1 rounded-[4px] bg-main border border-ui hover:border-[var(--accent)] text-main flex items-center justify-center cursor-pointer">
         <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -62,18 +62,18 @@
         </svg>
         <span id="notif-bell-badge" class="hidden absolute -top-1.5 -right-1.5 min-w-[16px] h-4 px-1 rounded-full btn-acc mono-num text-[9px] font-bold flex items-center justify-center leading-none">0</span>
       </button>
-      <button id="auth-header-btn" onclick="openAuthModal()" class="px-2.5 py-0.5 rounded-[4px] bg-main border border-ui hover:border-[var(--accent)] mono-num text-[11px] font-medium text-main flex items-center gap-1.5 cursor-pointer">
-        <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+      <button id="auth-header-btn" onclick="openAuthModal()" class="px-2 py-1 sm:px-2.5 sm:py-0.5 rounded-[4px] bg-main border border-ui hover:border-[var(--accent)] mono-num text-[11px] font-medium text-main flex items-center gap-1.5 cursor-pointer max-w-[130px] sm:max-w-none">
+        <svg class="ui-icon shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
           <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>
         </svg>
-        <span id="auth-header-label">Iniciar sesión</span>
+        <span id="auth-header-label" class="truncate">Iniciar sesión</span>
       </button>
-      <button id="header-cart-btn" onclick="openCartDrawer(true)" aria-expanded="false" aria-controls="cart-drawer" title="Bandeja rápida para añadir cartas en lote a Mi Colección" class="px-2.5 py-0.5 rounded-[4px] btn-acc mono-num text-[11px] font-semibold flex items-center gap-1.5 cursor-pointer">
-        <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+      <button id="header-cart-btn" onclick="openCartDrawer(true)" aria-expanded="false" aria-controls="cart-drawer" title="Bandeja rápida para añadir cartas en lote a Mi Colección" class="px-2 py-1 sm:px-2.5 sm:py-0.5 rounded-[4px] btn-acc mono-num text-[11px] font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap">
+        <svg class="ui-icon shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
           <path d="M22 12h-6l-2 3h-4l-2-3H2"/>
           <path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/>
         </svg>
-        <span>Bandeja</span>
+        <span class="hidden sm:inline">Bandeja</span>
         <span id="header-cart-count" class="px-1 rounded-[3px] btn-acc-badge">0</span>
       </button>
     </div>
