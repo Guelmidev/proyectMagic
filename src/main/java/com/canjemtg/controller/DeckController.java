@@ -3,10 +3,13 @@ package com.canjemtg.controller;
 import com.canjemtg.dto.CardDtos.CardDto;
 import com.canjemtg.dto.DeckDtos.DeckCardCategoryRequest;
 import com.canjemtg.dto.DeckDtos.DeckCardChangeRequest;
+import com.canjemtg.dto.DeckDtos.DeckCombosResponse;
 import com.canjemtg.dto.DeckDtos.DeckCreateRequest;
 import com.canjemtg.dto.DeckDtos.DeckDto;
 import com.canjemtg.dto.DeckDtos.DeckImportRequest;
 import com.canjemtg.dto.DeckDtos.DeckImportResultDto;
+import com.canjemtg.dto.DeckDtos.DeckImportUrlRequest;
+import com.canjemtg.dto.DeckDtos.DeckOptimizeResultDto;
 import com.canjemtg.dto.DeckDtos.DeckTokenDto;
 import com.canjemtg.dto.DeckDtos.DeckUpdateRequest;
 import com.canjemtg.service.DeckService;
@@ -113,5 +116,37 @@ public class DeckController {
             @PathVariable Long id,
             @RequestHeader(value = "X-Auth-Token", required = false) String token) {
         return deckService.addMissingToInventory(id, token);
+    }
+
+    @PostMapping("/import-url")
+    @Operation(summary = "Importar un mazo nuevo desde una URL de Archidekt o Moxfield")
+    public DeckImportResultDto importDeckFromUrl(
+            @Valid @RequestBody DeckImportUrlRequest request,
+            @RequestHeader(value = "X-Auth-Token", required = false) String token) {
+        return deckService.importDeckFromUrl(request.url(), token);
+    }
+
+    @PostMapping("/{id}/clone")
+    @Operation(summary = "Clonar un mazo existente")
+    public DeckDto cloneDeck(
+            @PathVariable Long id,
+            @RequestHeader(value = "X-Auth-Token", required = false) String token) {
+        return deckService.cloneDeck(id, token);
+    }
+
+    @PostMapping("/{id}/optimize-printings")
+    @Operation(summary = "Cambiar las cartas del mazo a sus ediciones más baratas en EUR")
+    public DeckOptimizeResultDto optimizePrintings(
+            @PathVariable Long id,
+            @RequestHeader(value = "X-Auth-Token", required = false) String token) {
+        return deckService.optimizePrintings(id, token);
+    }
+
+    @GetMapping("/{id}/combos")
+    @Operation(summary = "Detectar combos del mazo usando Commander Spellbook")
+    public DeckCombosResponse getDeckCombos(
+            @PathVariable Long id,
+            @RequestHeader(value = "X-Auth-Token", required = false) String token) {
+        return deckService.getDeckCombos(id, token);
     }
 }

@@ -291,7 +291,21 @@ const Api = (() => {
       addMissingToInventory: (id) =>
         request(`/api/decks/${encodeURIComponent(id)}/add-missing-to-inventory`, {
           method: 'POST'
-        })
+        }),
+      importUrl: (url) =>
+        request('/api/decks/import-url', {
+          method: 'POST',
+          body: { url }
+        }),
+      clone: (id) =>
+        request(`/api/decks/${encodeURIComponent(id)}/clone`, {
+          method: 'POST'
+        }),
+      optimizePrintings: (id) =>
+        request(`/api/decks/${encodeURIComponent(id)}/optimize-printings`, {
+          method: 'POST'
+        }),
+      combos: (id) => request(`/api/decks/${encodeURIComponent(id)}/combos`)
     },
 
     // --- Inventory & Wishlist ---
@@ -315,6 +329,11 @@ const Api = (() => {
       remove: (itemId) =>
         request(`/api/inventory/${encodeURIComponent(itemId)}`, {
           method: 'DELETE'
+        }),
+      swapPrint: (itemId, chosenPrint) =>
+        request(`/api/inventory/${encodeURIComponent(itemId)}/print`, {
+          method: 'POST',
+          body: chosenPrint
         }),
       exportCsv: async () => {
         const headers = { Accept: 'text/csv, text/plain, */*' };
@@ -361,6 +380,7 @@ const Api = (() => {
     // --- Cart & Orders ---
     cart: {
       get: () => request('/api/cart'),
+      clear: () => request('/api/cart', { method: 'DELETE' }),
       addItem: ({ cardId, seller, conditionGrade, unitPrice, quantity = 1 }) =>
         request('/api/cart/items', {
           method: 'POST',

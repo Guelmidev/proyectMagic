@@ -418,6 +418,9 @@ body {
   text-align: left;
   white-space: nowrap;
 }
+.nav-btn.hidden {
+  display: none !important;
+}
 .nav-btn:hover {
   background-color: var(--surface-2);
   color: var(--ink);

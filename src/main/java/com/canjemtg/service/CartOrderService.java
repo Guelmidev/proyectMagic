@@ -58,6 +58,16 @@ public class CartOrderService {
     }
 
     @Transactional
+    public CartSummaryDto clearCart(String token) {
+        AppUser user = authService.resolveUser(token);
+        List<CartItem> items = cartItemRepository.findByOwnerOrderByIdAsc(user);
+        if (!items.isEmpty()) {
+            cartItemRepository.deleteAll(items);
+        }
+        return buildCartSummary(List.of());
+    }
+
+    @Transactional
     public CartSummaryDto addToCart(AddCartItemRequest req, String token) {
         if (req == null || req.cardId() == null) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Debes indicar una carta válida");

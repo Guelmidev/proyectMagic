@@ -112,6 +112,39 @@ public class InventoryService {
         return buildInventoryResponse(user);
     }
 
+    @Transactional
+    public InventoryResponse swapInventoryPrint(Long itemId, CardDto chosenPrint, String token) {
+        if (chosenPrint == null || chosenPrint.name() == null || chosenPrint.name().isBlank()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Edición de carta inválida");
+        }
+        AppUser user = authService.resolveUser(token);
+        InventoryItem item = inventoryItemRepository.findByIdAndOwner(itemId, user)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Carta de inventario no encontrada"));
+
+        CardDto importedDto = scryfallService.importCard(chosenPrint);
+        Card newCard = cardRepository.findById(importedDto.id())
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "No se pudo importar la edición"));
+
+        if (!item.getCard().getId().equals(newCard.getId())) {
+            List<InventoryItem> allUserItems = inventoryItemRepository.findByOwnerOrderByIdAsc(user);
+            InventoryItem duplicate = allUserItems.stream()
+                    .filter(existing -> !existing.getId().equals(item.getId())
+                            && existing.getCard() != null
+                            && existing.getCard().getId().equals(newCard.getId()))
+                    .findFirst()
+                    .orElse(null);
+            if (duplicate != null) {
+                duplicate.setQuantity(Math.min(999, duplicate.getQuantity() + item.getQuantity()));
+                inventoryItemRepository.save(duplicate);
+                inventoryItemRepository.delete(item);
+            } else {
+                item.setCard(newCard);
+                inventoryItemRepository.save(item);
+            }
+        }
+        return buildInventoryResponse(user);
+    }
+
     @Transactional(readOnly = true)
     public String exportInventoryCsv(String token) {
         AppUser user = authService.resolveUser(token);

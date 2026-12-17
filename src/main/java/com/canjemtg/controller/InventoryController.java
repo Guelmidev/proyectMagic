@@ -56,6 +56,15 @@ public class InventoryController {
         return inventoryService.deleteInventoryItem(itemId, token);
     }
 
+    @PostMapping("/api/inventory/{itemId}/print")
+    @Operation(summary = "Cambiar la edición/set de una carta en el inventario")
+    public InventoryResponse swapInventoryPrint(
+            @PathVariable Long itemId,
+            @RequestBody CardDto chosenPrint,
+            @RequestHeader(value = "X-Auth-Token", required = false) String token) {
+        return inventoryService.swapInventoryPrint(itemId, chosenPrint, token);
+    }
+
     @GetMapping(value = "/api/inventory/export.csv", produces = "text/csv; charset=UTF-8")
     @Operation(summary = "Exportar colección en formato CSV")
     public ResponseEntity<String> exportInventoryCsv(

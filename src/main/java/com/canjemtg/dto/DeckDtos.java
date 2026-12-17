@@ -51,10 +51,35 @@ public final class DeckDtos {
             @NotBlank String deckList) {
     }
 
+    public record DeckImportUrlRequest(
+            @NotBlank String url) {
+    }
+
     public record DeckImportResultDto(
             DeckDto deck,
             int importedCount,
             List<String> notFound) {
+    }
+
+    public record DeckOptimizeResultDto(
+            DeckDto deck,
+            int swappedCount,
+            BigDecimal savedEur) {
+    }
+
+    public record DeckComboDto(
+            String id,
+            List<String> cards,
+            List<String> missingCards,
+            String prerequisites,
+            String steps,
+            List<String> produces,
+            String url) {
+    }
+
+    public record DeckCombosResponse(
+            List<DeckComboDto> included,
+            List<DeckComboDto> almostIncluded) {
     }
 
     public record DeckGroupDto(

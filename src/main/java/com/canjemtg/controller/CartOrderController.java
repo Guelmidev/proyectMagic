@@ -39,6 +39,12 @@ public class CartOrderController {
         return cartOrderService.updateCartItem(itemId, request, token);
     }
 
+    @DeleteMapping("/api/cart")
+    @Operation(summary = "Vaciar completamente la cesta/bandeja")
+    public CartSummaryDto clearCart(@RequestHeader(value = "X-Auth-Token", required = false) String token) {
+        return cartOrderService.clearCart(token);
+    }
+
     @PostMapping("/api/cart/optimize")
     @Operation(summary = "Agrupar toda la cesta en un único vendedor")
     public CartSummaryDto optimize(@RequestHeader(value = "X-Auth-Token", required = false) String token) {

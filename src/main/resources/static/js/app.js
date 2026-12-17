@@ -1025,6 +1025,101 @@ function renderAuthUI() {
   if (newsAdminBtn) newsAdminBtn.classList.toggle('hidden', !isAdmin);
 }
 
+function openUserMenuOrAuth() {
+  if (currentUser && currentUser.loggedIn) {
+    openUserSettingsModal();
+  } else {
+    openAuthModal('login');
+  }
+}
+
+function openUserSettingsModal() {
+  const modal = document.getElementById('user-settings-modal');
+  if (!modal) return;
+  const sub = document.getElementById('user-settings-subtitle');
+  const handleEl = document.getElementById('settings-profile-handle');
+  const roleEl = document.getElementById('settings-profile-role');
+  const emailEl = document.getElementById('settings-profile-email');
+  const statsEl = document.getElementById('settings-profile-stats');
+  const tickerToggle = document.getElementById('settings-ticker-toggle');
+
+  if (sub) sub.textContent = currentUser.handle || '@usuario';
+  if (handleEl) handleEl.textContent = currentUser.handle || '@usuario';
+  if (roleEl) roleEl.textContent = isAdminUser() ? 'ADMIN' : 'USUARIO';
+  if (emailEl) emailEl.textContent = currentUser.email || 'Sin correo asociado';
+  if (statsEl) {
+    const repLabel = typeof currentUser.reputation === 'number' ? `${currentUser.reputation.toFixed(1)}%` : (currentUser.reputation || '100%');
+    statsEl.textContent = `Reputación: ${repLabel} · ${currentUser.shipmentsCount ?? 0} intercambios`;
+  }
+  if (tickerToggle) {
+    tickerToggle.checked = localStorage.getItem('canje_mtg_hide_ticker') !== '1';
+  }
+  const form = document.getElementById('settings-password-form');
+  if (form) form.reset();
+
+  modal.classList.remove('hidden');
+  modal.classList.add('flex');
+  openOverlayFocus(modal);
+}
+
+function closeUserSettingsModal() {
+  const modal = document.getElementById('user-settings-modal');
+  if (!modal) return;
+  modal.classList.add('hidden');
+  modal.classList.remove('flex');
+  closeOverlayFocus(modal);
+}
+
+function toggleMarketTickerPref(show) {
+  try {
+    localStorage.setItem('canje_mtg_hide_ticker', show ? '0' : '1');
+  } catch (e) {}
+  const bar = document.getElementById('market-ticker-bar');
+  if (bar) bar.classList.toggle('hidden', !show);
+}
+
+function clearLocalPrintsCache() {
+  if (typeof cardPrintsCache !== 'undefined' && cardPrintsCache && typeof cardPrintsCache.clear === 'function') {
+    cardPrintsCache.clear();
+  }
+  showToast('Caché local de ediciones limpiada.', 'success');
+}
+
+async function submitUserSettingsPassword(event) {
+  event.preventDefault();
+  const cur = document.getElementById('settings-current-pw')?.value || '';
+  const nw = document.getElementById('settings-new-pw')?.value || '';
+  const cf = document.getElementById('settings-confirm-pw')?.value || '';
+  if (nw.length < 6) {
+    showToast('La nueva contraseña debe tener al menos 6 caracteres.', 'error');
+    return;
+  }
+  if (nw !== cf) {
+    showToast('Las contraseñas nuevas no coinciden.', 'error');
+    return;
+  }
+  try {
+    const res = await Api.auth.changePassword(cur, nw);
+    if (res && res.token) {
+      Api.setToken(res.token);
+    }
+    const form = document.getElementById('settings-password-form');
+    if (form) form.reset();
+    showToast('Contraseña actualizada correctamente.', 'success');
+  } catch (err) {
+    showToast(err.message || 'No se pudo cambiar la contraseña.', 'error');
+  }
+}
+
+(function applyInitialTickerPref() {
+  try {
+    if (localStorage.getItem('canje_mtg_hide_ticker') === '1') {
+      const bar = document.getElementById('market-ticker-bar');
+      if (bar) bar.classList.add('hidden');
+    }
+  } catch (e) {}
+})();
+
 let googleAuthConfig = { loaded: false, enabled: false, clientId: '' };
 let googleGsiInitialized = false;
 
@@ -3653,11 +3748,85 @@ function closeDeckPrintModal() {
   closeOverlayFocus(modal);
 }
 
+async function openInventoryPrintModal(itemId, cardName) {
+  const modal = document.getElementById('deck-print-modal');
+  const body = document.getElementById('deck-print-modal-body');
+  const subtitle = document.getElementById('deck-print-modal-subtitle');
+  if (!modal || !body || !itemId || !cardName) return;
+
+  const seq = ++deckPrintModalSeq;
+  const currentCard = (inventoryData.items || []).find(i => String(i.id) === String(itemId));
+  deckPrintModalContext = { mode: 'inventory', itemId, cardName, currentCard };
+  if (subtitle) subtitle.textContent = `${cardName} · actual [${currentCard?.setCode || '---'}] (Mi Colección)`;
+
+  const wasClosed = modal.classList.contains('hidden');
+  modal.classList.remove('hidden');
+  modal.classList.add('flex');
+  if (wasClosed) openOverlayFocus(modal);
+
+  body.innerHTML = `<div class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3">${renderMarketGridSkeleton(8)}</div>`;
+
+  try {
+    const key = cardName.trim().toLowerCase();
+    let prints = cardPrintsCache.get(key);
+    if (!prints) {
+      const fetched = await Api.scryfall.prints(cardName);
+      if (seq !== deckPrintModalSeq || !deckPrintModalContext) return;
+      prints = Array.isArray(fetched) ? fetched : [];
+      cardPrintsCache.set(key, prints);
+    }
+    if (seq !== deckPrintModalSeq || !deckPrintModalContext) return;
+    deckPrintModalPrints = prints;
+    if (!prints.length) {
+      body.innerHTML = '<div class="py-8 text-center text-xs text-mut">No se encontraron otras ediciones en papel en Scryfall.</div>';
+      return;
+    }
+    body.innerHTML = `
+      <div class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3">
+        ${prints.map((p, idx) => {
+          const isCurrent = currentCard && (
+            (currentCard.imageNormalUrl && p.imageNormalUrl && currentCard.imageNormalUrl === p.imageNormalUrl) ||
+            (currentCard.setCode && p.setCode && currentCard.setCode.toUpperCase() === p.setCode.toUpperCase() && !currentCard.imageNormalUrl)
+          );
+          const imgHtml = p.imageSmallUrl || p.imageNormalUrl
+            ? `<img src="${escapeHtml(p.imageSmallUrl || p.imageNormalUrl)}" alt="${escapeHtml(p.name)} [${escapeHtml(p.setCode)}]" loading="lazy" class="w-full h-full object-cover" />`
+            : `<div class="w-full h-full flex items-center justify-center mono-num text-[10px] text-mut">${escapeHtml(p.setCode || 'MTG')}</div>`;
+          return `
+            <button
+              type="button"
+              data-action="apply-deck-print"
+              data-print-idx="${idx}"
+              class="text-left p-2 rounded-[5px] border ${isCurrent ? 'border-[var(--accent)] bg-acc-soft' : 'border-ui bg-main hover:border-[var(--accent)]'} flex flex-col gap-1.5 cursor-pointer"
+            >
+              <div class="mtg-card-frame">${imgHtml}</div>
+              <div class="flex items-center justify-between gap-1">
+                <span class="mono-num text-[11px] font-bold ${isCurrent ? 'text-acc' : 'text-main'}">[${escapeHtml(p.setCode || 'MTG')}]</span>
+                <span class="mono-num text-[11px] font-bold text-main">${formatEur(p.priceEur)}</span>
+              </div>
+              <div class="mono-num text-[10px] text-mut truncate">${isCurrent ? '✓ Edición actual' : escapeHtml(p.rarity || '')}</div>
+            </button>
+          `;
+        }).join('')}
+      </div>
+    `;
+  } catch (err) {
+    if (seq !== deckPrintModalSeq || !deckPrintModalContext) return;
+    body.innerHTML = `<div class="py-8 text-center text-xs" style="color:var(--neg);">Error al cargar ediciones: ${escapeHtml(err.message || 'Error')}</div>`;
+  }
+}
+
 async function applyDeckPrintSelection(idx) {
   const chosen = deckPrintModalPrints[idx];
   const ctx = deckPrintModalContext;
   if (!chosen || !ctx) return;
   try {
+    if (ctx.mode === 'inventory') {
+      inventoryData = await Api.inventory.swapPrint(ctx.itemId, chosen);
+      closeDeckPrintModal();
+      renderInventoryModule();
+      showToast(`Edición en Mi Colección actualizada a [${chosen.setCode}] (${formatEur(chosen.priceEur)}).`, 'success');
+      return;
+    }
     const updated = await Api.decks.swapPrint(ctx.deckId, ctx.deckCardId, chosen);
     replaceDeckInState(updated);
     closeDeckPrintModal();
@@ -3666,7 +3835,7 @@ async function applyDeckPrintSelection(idx) {
     if (refreshed) previewDeckCardObject(refreshed);
     showToast(`Edición actualizada a [${chosen.setCode}] (${formatEur(chosen.priceEur)}).`, 'success');
   } catch (err) {
-    showToast(err.message || 'No se pudo cambiar la edición en el mazo.', 'error');
+    showToast(err.message || 'No se pudo cambiar la edición.', 'error');
   }
 }
 
@@ -5863,7 +6032,7 @@ function renderInventoryTable() {
       return `
         <article class="bg-surf border border-ui hover:border-[var(--accent)] rounded-[5px] overflow-hidden flex flex-col transition-colors">
           <div class="px-2 py-1 bg-surf border-b border-ui flex items-center justify-between gap-1 mono-num text-[10px]">
-            <span class="font-bold text-acc truncate"><span data-inv-qty-num="${Number(i.id)}">${m.qty}</span>x [${escapeHtml(i.setCode || 'MTG')}]</span>
+            <button type="button" data-action="open-inv-print-modal" data-item-id="${Number(i.id)}" data-card-name="${escapeHtml(i.name)}" title="Cambiar edición / colección" class="font-bold text-acc hover:underline truncate cursor-pointer"><span data-inv-qty-num="${Number(i.id)}">${m.qty}</span>x [${escapeHtml(i.setCode || 'MTG')}] ✎</button>
             <div class="flex items-center gap-1 shrink-0">
               ${deckBadgeHtml}
               <span class="px-1 rounded-[3px] solid-badge text-[9px] font-semibold text-mut shrink-0">${escapeHtml(i.conditionGrade || 'NM')}</span>
@@ -5916,7 +6085,9 @@ function renderInventoryTable() {
             <button data-action="open-detail" data-card-id="${Number(i.cardId)}" class="text-xs font-semibold text-main hover:text-[var(--accent)] text-left cursor-pointer">${escapeHtml(i.name)}${deckBadgeHtml}</button>
           </div>
         </td>
-        <td class="py-2 px-3 mono-num text-xs text-mut">[${escapeHtml(i.setCode)}]</td>
+        <td class="py-2 px-3 mono-num text-xs">
+          <button type="button" data-action="open-inv-print-modal" data-item-id="${Number(i.id)}" data-card-name="${escapeHtml(i.name)}" title="Cambiar edición / colección" class="px-1.5 py-0.5 rounded-[3px] bg-main border border-ui hover:border-[var(--accent)] text-mut hover:text-main cursor-pointer">[${escapeHtml(i.setCode)}] ✎</button>
+        </td>
         <td class="py-2 px-3 mono-num text-xs text-mut">${escapeHtml(i.rarity || '—')}</td>
         <td class="py-2 px-3 mono-num text-xs text-main">${escapeHtml(i.conditionGrade || 'NM')}</td>
         <td class="py-2 px-3 mono-num text-xs text-right text-mut" title="Coste unitario: ${escapeHtml(formatEur(m.costPrice))}">${formatEur(m.marketPrice)}</td>
@@ -6277,6 +6448,18 @@ async function updateCartQty(itemId, delta) {
   }
 }
 
+async function clearCartAll() {
+  if (!cartData.items || !cartData.items.length) return;
+  if (!confirm('¿Vaciar toda la bandeja de colección?')) return;
+  try {
+    cartData = await Api.cart.clear();
+    renderCart();
+    showToast('Bandeja vaciada.', 'success');
+  } catch (err) {
+    showToast(err.message || 'No se pudo vaciar la Bandeja.', 'error');
+  }
+}
+
 function renderCart() {
   const items = cartData.items || [];
   const totalUnits = cartData.totalUnits ?? items.reduce((a, b) => a + Number(b.quantity || 0), 0);
@@ -6288,6 +6471,14 @@ function renderCart() {
       void badgeEl.offsetWidth;
       badgeEl.classList.add('badge-pop');
     }
+  }
+  const fabCountEl = document.getElementById('mobile-floating-tray-count');
+  if (fabCountEl) {
+    fabCountEl.textContent = String(totalUnits);
+  }
+  const clearBtn = document.getElementById('cart-clear-btn');
+  if (clearBtn) {
+    clearBtn.classList.toggle('hidden', items.length === 0);
   }
   lastCartCount = totalUnits;
 
@@ -7000,6 +7191,8 @@ document.addEventListener('DOMContentLoaded', async () => {
       selectCardPrint(Number(actionEl.dataset.printIdx));
     } else if (action === 'open-deck-print-modal') {
       openDeckPrintModal(actionEl.dataset.deckCardId, actionEl.dataset.cardName);
+    } else if (action === 'open-inv-print-modal') {
+      openInventoryPrintModal(actionEl.dataset.itemId, actionEl.dataset.cardName);
     } else if (action === 'apply-deck-print') {
       applyDeckPrintSelection(Number(actionEl.dataset.printIdx));
     } else if (action === 'save-deck-custom-cat') {
@@ -9247,6 +9440,219 @@ function renderNotificationsView() {
       </article>
     `;
   }).join('');
+}
+
+// ============================================================================
+// 13B. IMPORTAR MAZO POR URL, MENÚ "MÁS", COMBOS Y VERSIONES MÁS BARATAS
+// ============================================================================
+function toggleDeckMoreMenu(event) {
+  if (event) event.stopPropagation();
+  const menu = document.getElementById('deck-more-menu');
+  if (!menu) return;
+  menu.classList.toggle('hidden');
+}
+
+function closeDeckMoreMenu() {
+  const menu = document.getElementById('deck-more-menu');
+  if (menu) menu.classList.add('hidden');
+}
+
+document.addEventListener('click', (e) => {
+  const menu = document.getElementById('deck-more-menu');
+  const btn = document.getElementById('deck-more-menu-btn');
+  if (menu && !menu.classList.contains('hidden') && !menu.contains(e.target) && (!btn || !btn.contains(e.target))) {
+    menu.classList.add('hidden');
+  }
+});
+
+function openImportUrlDeckModal() {
+  const modal = document.getElementById('import-url-deck-modal');
+  const input = document.getElementById('import-url-deck-input');
+  const status = document.getElementById('import-url-deck-status');
+  if (!modal) return;
+  if (input) input.value = '';
+  if (status) {
+    status.textContent = '';
+    status.classList.add('hidden');
+  }
+  modal.classList.remove('hidden');
+  modal.classList.add('flex');
+  openOverlayFocus(modal);
+  if (input) setTimeout(() => input.focus(), 50);
+}
+
+function closeImportUrlDeckModal() {
+  const modal = document.getElementById('import-url-deck-modal');
+  if (!modal) return;
+  modal.classList.add('hidden');
+  modal.classList.remove('flex');
+  closeOverlayFocus(modal);
+}
+
+async function submitImportUrlDeck(event) {
+  event.preventDefault();
+  const input = document.getElementById('import-url-deck-input');
+  const status = document.getElementById('import-url-deck-status');
+  const submitBtn = document.getElementById('import-url-deck-submit');
+  const url = input ? input.value.trim() : '';
+  if (!url) return;
+
+  if (submitBtn) submitBtn.disabled = true;
+  if (status) {
+    status.textContent = 'Descargando mazo e importando cartas... (puede tardar unos segundos)';
+    status.classList.remove('hidden');
+  }
+  try {
+    const res = await Api.decks.importUrl(url);
+    if (res && res.deck) {
+      decks.unshift(res.deck);
+      activeDeckId = res.deck.id;
+      closeImportUrlDeckModal();
+      switchModule('mazos');
+      openDeckEditor(res.deck.id);
+      const nf = Array.isArray(res.notFound) ? res.notFound.length : 0;
+      showToast(`Mazo "${res.deck.name}" importado (${res.importedCount} cartas${nf ? `, ${nf} no encontradas` : ''}).`, 'success');
+    }
+  } catch (err) {
+    if (status) {
+      status.textContent = err.message || 'Error al importar el mazo desde URL.';
+      status.classList.remove('hidden');
+    }
+    showToast(err.message || 'No se pudo importar el mazo desde URL.', 'error');
+  } finally {
+    if (submitBtn) submitBtn.disabled = false;
+  }
+}
+
+async function optimizeActiveDeckPrintings() {
+  const deck = getActiveDeck();
+  if (!deck) return;
+  showToast('Buscando ediciones más baratas en Scryfall...', 'info');
+  try {
+    const res = await Api.decks.optimizePrintings(deck.id);
+    if (res && res.deck) {
+      replaceDeckInState(res.deck);
+      renderDeckModule();
+      const saved = Number(res.savedEur || 0);
+      if (res.swappedCount > 0) {
+        showToast(`Optimizado: ${res.swappedCount} cartas cambiadas a su edición más barata (ahorro aprox. ${formatEur(saved)}).`, 'success');
+      } else {
+        showToast('Tu mazo ya utiliza las ediciones más económicas disponibles.', 'info');
+      }
+    }
+  } catch (err) {
+    showToast(err.message || 'No se pudieron optimizar las ediciones.', 'error');
+  }
+}
+
+async function cloneActiveDeck() {
+  const deck = getActiveDeck();
+  if (!deck) return;
+  try {
+    const cloned = await Api.decks.clone(deck.id);
+    if (cloned) {
+      decks.unshift(cloned);
+      activeDeckId = cloned.id;
+      openDeckEditor(cloned.id);
+      showToast(`Mazo clonado como "${cloned.name}".`, 'success');
+    }
+  } catch (err) {
+    showToast(err.message || 'No se pudo clonar el mazo.', 'error');
+  }
+}
+
+function exportActiveDeckTxt() {
+  const deck = getActiveDeck();
+  if (!deck) return;
+  const cards = flattenDeckCards(deck);
+  if (!cards.length) {
+    showToast('El mazo no tiene cartas para exportar.', 'info');
+    return;
+  }
+  const lines = cards.map(c => `${c.quantity || 1} ${c.name} (${(c.setCode || '').toUpperCase()})`);
+  const blob = new Blob([lines.join('\n')], { type: 'text/plain;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `${(deck.name || 'mazo').replace(/[^a-z0-9_-]+/gi, '_')}.txt`;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  showToast(`Mazo exportado (${cards.length} líneas).`, 'success');
+}
+
+async function openDeckCombosModal() {
+  const deck = getActiveDeck();
+  const modal = document.getElementById('deck-combos-modal');
+  const body = document.getElementById('deck-combos-body');
+  const subtitle = document.getElementById('deck-combos-subtitle');
+  if (!deck || !modal || !body) return;
+
+  if (subtitle) subtitle.textContent = `${deck.name} · consultando Commander Spellbook...`;
+  body.innerHTML = '<div class="py-10 text-center mono-num text-xs text-mut">Buscando combos incluidos y casi completos...</div>';
+  modal.classList.remove('hidden');
+  modal.classList.add('flex');
+  openOverlayFocus(modal);
+
+  try {
+    const data = await Api.decks.combos(deck.id);
+    const included = Array.isArray(data?.included) ? data.included : [];
+    const almost = Array.isArray(data?.almostIncluded) ? data.almostIncluded : [];
+    if (subtitle) {
+      subtitle.textContent = `${deck.name} · ${included.length} combos incluidos · ${almost.length} casi incluidos`;
+    }
+    if (!included.length && !almost.length) {
+      body.innerHTML = '<div class="py-10 text-center text-xs text-mut">No se han detectado combos registrados en Commander Spellbook para las cartas actuales de este mazo.</div>';
+      return;
+    }
+
+    const renderComboCard = (combo, isAlmost) => `
+      <div class="p-3 rounded-[5px] bg-main border border-ui space-y-2">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="flex flex-wrap items-center gap-1">
+            ${(combo.cards || []).map(c => {
+              const isMissing = (combo.missingCards || []).includes(c);
+              return `<span class="mono-num text-[11px] px-1.5 py-0.5 rounded-[3px] ${isMissing ? 'bg-surf border border-[var(--neg)] text-[var(--neg)]' : 'bg-acc-soft text-main font-semibold'}">${escapeHtml(c)}${isMissing ? ' (falta)' : ''}</span>`;
+            }).join('<span class="text-mut text-[10px]">+</span>')}
+          </div>
+          <a href="${escapeHtml(combo.url || 'https://commanderspellbook.com/')}" target="_blank" rel="noopener noreferrer" class="mono-num text-[10px] text-acc hover:underline shrink-0">Ver en Spellbook ↗</a>
+        </div>
+        ${(combo.produces && combo.produces.length) ? `<div class="mono-num text-[11px] text-acc font-semibold">Resultado: ${escapeHtml(combo.produces.join(' · '))}</div>` : ''}
+        ${combo.prerequisites ? `<div class="text-[11px] text-mut"><strong>Requisitos:</strong> ${escapeHtml(combo.prerequisites)}</div>` : ''}
+        ${combo.steps ? `<div class="text-[11px] text-main whitespace-pre-line leading-relaxed">${escapeHtml(combo.steps)}</div>` : ''}
+      </div>
+    `;
+
+    let html = '';
+    if (included.length) {
+      html += `
+        <div class="space-y-2">
+          <div class="mono-num text-[11px] font-bold uppercase text-acc">Combos incluidos en el mazo (${included.length})</div>
+          ${included.map(c => renderComboCard(c, false)).join('')}
+        </div>
+      `;
+    }
+    if (almost.length) {
+      html += `
+        <div class="space-y-2 pt-2 border-t border-ui">
+          <div class="mono-num text-[11px] font-bold uppercase text-mut">Casi incluidos · falta 1 carta (${almost.length})</div>
+          ${almost.map(c => renderComboCard(c, true)).join('')}
+        </div>
+      `;
+    }
+    body.innerHTML = html;
+  } catch (err) {
+    body.innerHTML = `<div class="py-8 text-center text-xs" style="color:var(--neg);">Error al consultar combos: ${escapeHtml(err.message || 'Error')}</div>`;
+  }
+}
+
+function closeDeckCombosModal() {
+  const modal = document.getElementById('deck-combos-modal');
+  if (!modal) return;
+  modal.classList.add('hidden');
+  modal.classList.remove('flex');
+  closeOverlayFocus(modal);
 }
 
 // ============================================================================

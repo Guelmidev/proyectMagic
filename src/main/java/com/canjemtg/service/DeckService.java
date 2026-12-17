@@ -4,13 +4,23 @@ import com.canjemtg.dto.CardDtos.CardDto;
 import com.canjemtg.dto.DeckDtos.DeckCardCategoryRequest;
 import com.canjemtg.dto.DeckDtos.DeckCardChangeRequest;
 import com.canjemtg.dto.DeckDtos.DeckCardDto;
+import com.canjemtg.dto.DeckDtos.DeckComboDto;
+import com.canjemtg.dto.DeckDtos.DeckCombosResponse;
 import com.canjemtg.dto.DeckDtos.DeckCreateRequest;
 import com.canjemtg.dto.DeckDtos.DeckDto;
 import com.canjemtg.dto.DeckDtos.DeckGroupDto;
 import com.canjemtg.dto.DeckDtos.DeckImportRequest;
 import com.canjemtg.dto.DeckDtos.DeckImportResultDto;
+import com.canjemtg.dto.DeckDtos.DeckOptimizeResultDto;
 import com.canjemtg.dto.DeckDtos.DeckTokenDto;
 import com.canjemtg.dto.DeckDtos.DeckUpdateRequest;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.time.Duration;
 import com.canjemtg.entity.AppUser;
 import com.canjemtg.entity.Card;
 import com.canjemtg.entity.Deck;
@@ -710,5 +720,304 @@ public class DeckService {
         if ("Commander".equalsIgnoreCase(cat)) return 0;
         if (CAT_LANDS.equalsIgnoreCase(cat)) return 90;
         return 10;
+    }
+
+    private static final Pattern ARCHIDEKT_URL_PATTERN = Pattern.compile("archidekt\\.com/decks/(\\d+)", Pattern.CASE_INSENSITIVE);
+    private static final Pattern MOXFIELD_URL_PATTERN = Pattern.compile("moxfield\\.com/decks/([A-Za-z0-9_-]+)", Pattern.CASE_INSENSITIVE);
+
+    private final ObjectMapper objectMapper = new ObjectMapper();
+    private final HttpClient externalHttpClient = HttpClient.newBuilder()
+            .connectTimeout(Duration.ofSeconds(10))
+            .followRedirects(HttpClient.Redirect.NORMAL)
+            .build();
+
+    @Transactional
+    public DeckImportResultDto importDeckFromUrl(String rawUrl, String token) {
+        if (rawUrl == null || rawUrl.isBlank()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Debes indicar una URL de Archidekt o Moxfield");
+        }
+        String url = rawUrl.trim();
+        Matcher archMatcher = ARCHIDEKT_URL_PATTERN.matcher(url);
+        Matcher moxMatcher = MOXFIELD_URL_PATTERN.matcher(url);
+
+        String deckName;
+        String deckFormat;
+        StringBuilder deckListBuilder = new StringBuilder();
+
+        try {
+            if (archMatcher.find()) {
+                String archId = archMatcher.group(1);
+                HttpRequest req = HttpRequest.newBuilder()
+                        .uri(URI.create("https://archidekt.com/api/decks/" + archId + "/"))
+                        .timeout(Duration.ofSeconds(15))
+                        .header("User-Agent", "CanjeMTG/1.0")
+                        .header("Accept", "application/json")
+                        .GET()
+                        .build();
+                HttpResponse<String> resp = externalHttpClient.send(req, HttpResponse.BodyHandlers.ofString());
+                if (resp.statusCode() < 200 || resp.statusCode() >= 300) {
+                    throw new ResponseStatusException(HttpStatus.BAD_GATEWAY,
+                            "Archidekt devolvió HTTP " + resp.statusCode() + ". Comprueba que el mazo sea público.");
+                }
+                JsonNode root = objectMapper.readTree(resp.body());
+                deckName = root.path("name").asText("Mazo Archidekt #" + archId);
+                deckFormat = mapArchidektFormat(root.path("deckFormat").asInt(3));
+                JsonNode cardsNode = root.path("cards");
+                if (cardsNode.isArray()) {
+                    for (JsonNode entry : cardsNode) {
+                        int qty = entry.path("quantity").asInt(1);
+                        String cardName = entry.path("card").path("oracleCard").path("name").asText("");
+                        if (cardName.isBlank()) continue;
+                        boolean skip = false;
+                        JsonNode cats = entry.path("categories");
+                        if (cats.isArray()) {
+                            for (JsonNode c : cats) {
+                                String cn = c.asText("").toLowerCase(Locale.ROOT);
+                                if (cn.equals("maybeboard") || cn.equals("sideboard")) {
+                                    skip = true;
+                                    break;
+                                }
+                            }
+                        }
+                        if (!skip && qty > 0) {
+                            deckListBuilder.append(qty).append(" ").append(cardName).append("\n");
+                        }
+                    }
+                }
+            } else if (moxMatcher.find()) {
+                String moxId = moxMatcher.group(1);
+                HttpRequest req = HttpRequest.newBuilder()
+                        .uri(URI.create("https://api2.moxfield.com/v3/decks/all/" + moxId))
+                        .timeout(Duration.ofSeconds(15))
+                        .header("User-Agent", "CanjeMTG/1.0")
+                        .header("Accept", "application/json")
+                        .GET()
+                        .build();
+                HttpResponse<String> resp = externalHttpClient.send(req, HttpResponse.BodyHandlers.ofString());
+                if (resp.statusCode() < 200 || resp.statusCode() >= 300) {
+                    throw new ResponseStatusException(HttpStatus.BAD_GATEWAY,
+                            "Moxfield devolvió HTTP " + resp.statusCode() + ". Comprueba que el mazo sea público.");
+                }
+                JsonNode root = objectMapper.readTree(resp.body());
+                deckName = root.path("name").asText("Mazo Moxfield");
+                deckFormat = normalizeExternalFormat(root.path("format").asText("commander"));
+                appendMoxfieldBoard(root.path("boards").path("commanders").path("cards"), deckListBuilder);
+                appendMoxfieldBoard(root.path("boards").path("mainboard").path("cards"), deckListBuilder);
+                if (deckListBuilder.isEmpty()) {
+                    appendMoxfieldBoard(root.path("commanders"), deckListBuilder);
+                    appendMoxfieldBoard(root.path("mainboard"), deckListBuilder);
+                }
+            } else {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                        "URL no reconocida. Introduce un enlace válido de archidekt.com/decks/... o moxfield.com/decks/...");
+            }
+        } catch (ResponseStatusException ex) {
+            throw ex;
+        } catch (Exception ex) {
+            throw new ResponseStatusException(HttpStatus.BAD_GATEWAY,
+                    "No se pudo descargar el mazo desde la URL indicada: " + ex.getMessage());
+        }
+
+        if (deckListBuilder.isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "No se encontraron cartas en el mazo remoto.");
+        }
+
+        DeckDto created = createDeck(new DeckCreateRequest(deckName, deckFormat), token);
+        return importDeckList(created.id(), new DeckImportRequest(deckListBuilder.toString()), token);
+    }
+
+    private void appendMoxfieldBoard(JsonNode boardNode, StringBuilder sb) {
+        if (boardNode == null || !boardNode.isObject()) return;
+        boardNode.fields().forEachRemaining(entry -> {
+            JsonNode val = entry.getValue();
+            int qty = val.path("quantity").asInt(1);
+            String name = val.path("card").path("name").asText(entry.getKey());
+            if (!name.isBlank() && qty > 0) {
+                sb.append(qty).append(" ").append(name).append("\n");
+            }
+        });
+    }
+
+    private String mapArchidektFormat(int formatId) {
+        return switch (formatId) {
+            case 1 -> "Standard";
+            case 2 -> "Modern";
+            case 3 -> "Commander";
+            case 4 -> "Legacy";
+            case 6 -> "Pauper";
+            case 15 -> "Pioneer";
+            default -> "Commander";
+        };
+    }
+
+    private String normalizeExternalFormat(String raw) {
+        if (raw == null) return "Commander";
+        String lower = raw.trim().toLowerCase(Locale.ROOT);
+        if (lower.contains("commander") || lower.contains("edh")) return "Commander";
+        if (lower.contains("modern")) return "Modern";
+        if (lower.contains("standard")) return "Standard";
+        if (lower.contains("pioneer")) return "Pioneer";
+        if (lower.contains("legacy")) return "Legacy";
+        if (lower.contains("pauper")) return "Pauper";
+        return "Commander";
+    }
+
+    @Transactional
+    public DeckDto cloneDeck(Long deckId, String token) {
+        AppUser user = authService.resolveUser(token);
+        Deck source = deckRepository.findByIdAndOwner(deckId, user)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Mazo no encontrado"));
+
+        Deck copy = new Deck();
+        copy.setOwner(user);
+        copy.setName(source.getName() + " (Copia)");
+        copy.setFormat(source.getFormat());
+        copy.setCoverImageUrl(source.getCoverImageUrl());
+        Deck saved = deckRepository.save(copy);
+
+        for (DeckCard dc : source.getCards()) {
+            DeckCard clonedCard = new DeckCard();
+            clonedCard.setDeck(saved);
+            clonedCard.setCard(dc.getCard());
+            clonedCard.setQuantity(dc.getQuantity());
+            clonedCard.setCategory(dc.getCategory());
+            saved.getCards().add(clonedCard);
+        }
+        deckRepository.save(saved);
+        return toDto(saved, computeOwnedMaps(user));
+    }
+
+    @Transactional
+    public DeckOptimizeResultDto optimizePrintings(Long deckId, String token) {
+        AppUser user = authService.resolveUser(token);
+        Deck deck = deckRepository.findByIdAndOwner(deckId, user)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Mazo no encontrado"));
+
+        int swapped = 0;
+        BigDecimal savedEur = BigDecimal.ZERO;
+
+        for (DeckCard dc : new ArrayList<>(deck.getCards())) {
+            Card current = dc.getCard();
+            if (current == null || current.getName() == null || current.getName().isBlank()) continue;
+            BigDecimal currentPrice = current.getPriceEur() != null ? current.getPriceEur() : BigDecimal.ZERO;
+            if (currentPrice.compareTo(new BigDecimal("0.05")) <= 0) continue;
+
+            try {
+                List<CardDto> prints = scryfallService.listPrintsByName(current.getName());
+                CardDto cheapest = prints.stream()
+                        .filter(p -> p.priceEur() != null && p.priceEur().compareTo(BigDecimal.ZERO) > 0)
+                        .min(Comparator.comparing(CardDto::priceEur))
+                        .orElse(null);
+
+                if (cheapest != null && cheapest.priceEur().compareTo(currentPrice) < 0) {
+                    CardDto imported = scryfallService.importCard(cheapest);
+                    Card cheaperCard = cardRepository.findById(imported.id()).orElse(null);
+                    if (cheaperCard != null && !cheaperCard.getId().equals(current.getId())) {
+                        BigDecimal diff = currentPrice.subtract(cheapest.priceEur())
+                                .multiply(BigDecimal.valueOf(dc.getQuantity() != null ? dc.getQuantity() : 1));
+                        savedEur = savedEur.add(diff);
+                        dc.setCard(cheaperCard);
+                        swapped++;
+                    }
+                }
+            } catch (Exception ignored) {
+                // Continue optimizing remaining cards if one lookup fails
+            }
+        }
+
+        deckRepository.save(deck);
+        return new DeckOptimizeResultDto(toDto(deck, computeOwnedMaps(user)), swapped, savedEur);
+    }
+
+    @Transactional(readOnly = true)
+    public DeckCombosResponse getDeckCombos(Long deckId, String token) {
+        AppUser user = authService.resolveUser(token);
+        Deck deck = deckRepository.findByIdAndOwner(deckId, user)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Mazo no encontrado"));
+
+        List<Map<String, Object>> mainList = new ArrayList<>();
+        for (DeckCard dc : deck.getCards()) {
+            if (dc.getCard() != null && dc.getCard().getName() != null) {
+                mainList.add(Map.of(
+                        "card", dc.getCard().getName(),
+                        "quantity", dc.getQuantity() != null ? dc.getQuantity() : 1
+                ));
+            }
+        }
+        if (mainList.isEmpty()) {
+            return new DeckCombosResponse(List.of(), List.of());
+        }
+
+        try {
+            String body = objectMapper.writeValueAsString(Map.of("main", mainList));
+            HttpRequest req = HttpRequest.newBuilder()
+                    .uri(URI.create("https://backend.commanderspellbook.com/find-my-combos"))
+                    .timeout(Duration.ofSeconds(15))
+                    .header("Content-Type", "application/json")
+                    .header("Accept", "application/json")
+                    .header("User-Agent", "CanjeMTG/1.0")
+                    .POST(HttpRequest.BodyPublishers.ofString(body))
+                    .build();
+
+            HttpResponse<String> resp = externalHttpClient.send(req, HttpResponse.BodyHandlers.ofString());
+            if (resp.statusCode() < 200 || resp.statusCode() >= 300) {
+                throw new ResponseStatusException(HttpStatus.BAD_GATEWAY,
+                        "Commander Spellbook devolvió HTTP " + resp.statusCode());
+            }
+
+            JsonNode root = objectMapper.readTree(resp.body());
+            JsonNode results = root.path("results");
+            Set<String> deckCardNamesLower = new java.util.HashSet<>();
+            for (DeckCard dc : deck.getCards()) {
+                if (dc.getCard() != null && dc.getCard().getName() != null) {
+                    deckCardNamesLower.add(dc.getCard().getName().trim().toLowerCase(Locale.ROOT));
+                }
+            }
+
+            List<DeckComboDto> included = parseCombosArray(results.path("included"), deckCardNamesLower, 15);
+            List<DeckComboDto> almost = parseCombosArray(results.path("almostIncluded"), deckCardNamesLower, 10);
+            return new DeckCombosResponse(included, almost);
+        } catch (ResponseStatusException ex) {
+            throw ex;
+        } catch (Exception ex) {
+            throw new ResponseStatusException(HttpStatus.BAD_GATEWAY,
+                    "No se pudieron consultar los combos en Commander Spellbook: " + ex.getMessage());
+        }
+    }
+
+    private List<DeckComboDto> parseCombosArray(JsonNode arr, Set<String> deckCardNamesLower, int limit) {
+        List<DeckComboDto> list = new ArrayList<>();
+        if (arr == null || !arr.isArray()) return list;
+        for (JsonNode node : arr) {
+            if (list.size() >= limit) break;
+            String id = node.path("id").asText("");
+            List<String> cards = new ArrayList<>();
+            List<String> missing = new ArrayList<>();
+            JsonNode uses = node.path("uses");
+            if (uses.isArray()) {
+                for (JsonNode u : uses) {
+                    String cname = u.path("card").path("name").asText("");
+                    if (!cname.isBlank()) {
+                        cards.add(cname);
+                        if (!deckCardNamesLower.contains(cname.trim().toLowerCase(Locale.ROOT))) {
+                            missing.add(cname);
+                        }
+                    }
+                }
+            }
+            List<String> produces = new ArrayList<>();
+            JsonNode prodNode = node.path("produces");
+            if (prodNode.isArray()) {
+                for (JsonNode p : prodNode) {
+                    String fname = p.path("feature").path("name").asText("");
+                    if (!fname.isBlank()) produces.add(fname);
+                }
+            }
+            String prereq = node.path("otherPrerequisites").asText("");
+            String steps = node.path("description").asText("");
+            String url = id.isBlank() ? "https://commanderspellbook.com/" : "https://commanderspellbook.com/combo/" + id + "/";
+            list.add(new DeckComboDto(id, cards, missing, prereq, steps, produces, url));
+        }
+        return list;
     }
 }

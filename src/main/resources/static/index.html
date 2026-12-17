@@ -4,6 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>CANJE · MTG — Explorador, Mazos, Intercambios y Colección</title>
+  <link rel="icon" type="image/svg+xml" href="favicon.svg" />
   <link rel="stylesheet" href="css/tailwind.min.css" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -29,46 +30,51 @@
   <!-- ========================================================================
        BARRA SUPERIOR DE ESTUDIO — LOGO, TEMA, NOTIFICACIONES, LOGIN Y BANDEJA
        ======================================================================== -->
-  <header class="sticky top-0 z-40 min-h-[38px] bg-surf border-b border-ui px-3 py-1.5 flex flex-wrap items-center justify-between gap-2">
-    <div class="flex items-center gap-2 min-w-0">
-      <button type="button" onclick="switchModule('mercado')" title="Ir al inicio (Explorador)" aria-label="CANJE MTG — Ir al inicio" class="flex items-center gap-1.5 pr-2 border-r border-ui bg-transparent border-0 cursor-pointer hover:opacity-85 transition-opacity">
+  <header class="sticky top-0 z-40 min-h-[38px] bg-surf border-b border-ui px-2.5 sm:px-3 py-1.5 flex flex-nowrap items-center justify-between gap-1.5 sm:gap-2">
+    <div class="flex items-center gap-1.5 sm:gap-2 min-w-0 shrink-0">
+      <button type="button" onclick="switchModule('mercado')" title="Ir al inicio (Explorador)" aria-label="CANJE MTG — Ir al inicio" class="flex items-center gap-1.5 pr-1.5 sm:pr-2 border-r border-ui bg-transparent border-0 cursor-pointer hover:opacity-85 transition-opacity">
         <span class="w-2 h-2 rounded-[2px] shrink-0" style="background-color: var(--accent);"></span>
-        <span class="mono-num text-xs font-bold tracking-tight text-main whitespace-nowrap">CANJE · MTG</span>
+        <span class="mono-num text-[11px] sm:text-xs font-bold tracking-tight text-main whitespace-nowrap">CANJE · MTG</span>
         <span class="hidden sm:inline mono-num text-[10px] text-mut">canje.gg</span>
       </button>
 
       <div class="flex items-center gap-1" role="group" aria-label="Selector de tema">
-        <button onclick="setTheme('tiza')" data-theme-btn="tiza" title="Tema claro (Tiza y Jade)" aria-label="Tema claro" aria-pressed="true" class="theme-btn px-2 py-0.5 rounded-[4px] text-xs border border-ui cursor-pointer flex items-center justify-center leading-none">
-          ☀️
+        <button onclick="setTheme('tiza')" data-theme-btn="tiza" title="Tema claro (Tiza y Jade)" aria-label="Tema claro" aria-pressed="true" class="theme-btn px-1.5 sm:px-2 py-1 rounded-[4px] border border-ui cursor-pointer flex items-center justify-center leading-none">
+          <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="4"/>
+            <path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/>
+          </svg>
         </button>
-        <button onclick="setTheme('carbon')" data-theme-btn="carbon" title="Tema oscuro (Carbón y Salvia)" aria-label="Tema oscuro" aria-pressed="false" class="theme-btn px-2 py-0.5 rounded-[4px] text-xs border border-ui cursor-pointer flex items-center justify-center leading-none">
-          🌙
+        <button onclick="setTheme('carbon')" data-theme-btn="carbon" title="Tema oscuro (Carbón y Salvia)" aria-label="Tema oscuro" aria-pressed="false" class="theme-btn px-1.5 sm:px-2 py-1 rounded-[4px] border border-ui cursor-pointer flex items-center justify-center leading-none">
+          <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>
+          </svg>
         </button>
       </div>
     </div>
 
-    <div class="flex flex-wrap items-center justify-end gap-1.5 sm:gap-2 ml-auto">
+    <div class="flex flex-nowrap items-center justify-end gap-1 sm:gap-2 ml-auto min-w-0">
       <button id="cmd-palette-trigger-btn" type="button" data-action="open-cmd-palette" title="Paleta de comandos (Ctrl+K / ⌘K)" aria-label="Abrir paleta de comandos" class="hidden sm:flex px-2 py-0.5 rounded-[4px] bg-main border border-ui hover:border-[var(--accent)] mono-num text-[11px] font-medium text-mut hover:text-main items-center gap-1 cursor-pointer">
         <span>⌘K</span>
       </button>
       <span class="hidden lg:inline mono-num text-[10px] text-mut" title="Atajos: ⌘K paleta · / buscar · 1-5 módulos · Esc cerrar">Atajos: ⌘K · / · 1-5 · Esc</span>
-      <span class="lg:hidden px-2 py-0.5 rounded-[4px] bg-main border border-ui mono-num text-[11px] font-semibold text-acc whitespace-nowrap" title="Valor de cartera">
+      <span class="lg:hidden px-1.5 sm:px-2 py-0.5 rounded-[4px] bg-main border border-ui mono-num text-[10px] sm:text-[11px] font-semibold text-acc whitespace-nowrap" title="Valor de cartera">
         <span class="hidden sm:inline text-mut font-normal">Cartera </span><span id="mobile-portfolio-val">€0,00</span>
       </span>
-      <button id="notif-bell-btn" type="button" onclick="switchModule('notificaciones')" title="Notificaciones" aria-label="Abrir notificaciones" class="relative px-2 py-1 rounded-[4px] bg-main border border-ui hover:border-[var(--accent)] text-main flex items-center justify-center cursor-pointer">
+      <button id="notif-bell-btn" type="button" onclick="switchModule('notificaciones')" title="Notificaciones" aria-label="Abrir notificaciones" class="relative px-1.5 sm:px-2 py-1 rounded-[4px] bg-main border border-ui hover:border-[var(--accent)] text-main flex items-center justify-center cursor-pointer shrink-0">
         <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
           <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/>
           <path d="M13.73 21a2 2 0 0 1-3.46 0"/>
         </svg>
         <span id="notif-bell-badge" class="hidden absolute -top-1.5 -right-1.5 min-w-[16px] h-4 px-1 rounded-full btn-acc mono-num text-[9px] font-bold flex items-center justify-center leading-none">0</span>
       </button>
-      <button id="auth-header-btn" onclick="openAuthModal()" class="px-2 py-1 sm:px-2.5 sm:py-0.5 rounded-[4px] bg-main border border-ui hover:border-[var(--accent)] mono-num text-[11px] font-medium text-main flex items-center gap-1.5 cursor-pointer max-w-[130px] sm:max-w-none">
+      <button id="auth-header-btn" onclick="openUserMenuOrAuth()" title="Cuenta y opciones de usuario" aria-label="Cuenta y opciones de usuario" class="px-1.5 sm:px-2.5 py-1 sm:py-0.5 rounded-[4px] bg-main border border-ui hover:border-[var(--accent)] mono-num text-[11px] font-medium text-main flex items-center gap-1.5 cursor-pointer shrink-0">
         <svg class="ui-icon shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
           <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>
         </svg>
-        <span id="auth-header-label" class="truncate">Iniciar sesión</span>
+        <span id="auth-header-label" class="hidden sm:inline truncate max-w-[140px]">Iniciar sesión</span>
       </button>
-      <button id="header-cart-btn" onclick="openCartDrawer(true)" aria-expanded="false" aria-controls="cart-drawer" title="Bandeja rápida para añadir cartas en lote a Mi Colección" class="px-2 py-1 sm:px-2.5 sm:py-0.5 rounded-[4px] btn-acc mono-num text-[11px] font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap">
+      <button id="header-cart-btn" onclick="openCartDrawer(true)" aria-expanded="false" aria-controls="cart-drawer" title="Bandeja rápida para añadir cartas en lote a Mi Colección" class="px-1.5 sm:px-2.5 py-1 sm:py-0.5 rounded-[4px] btn-acc mono-num text-[11px] font-semibold inline-flex items-center justify-center gap-1 sm:gap-1.5 cursor-pointer whitespace-nowrap shrink-0">
         <svg class="ui-icon shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
           <path d="M22 12h-6l-2 3h-4l-2-3H2"/>
           <path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/>
@@ -371,9 +377,14 @@
               </div>
               <p class="mono-num text-[11px] text-mut mt-0.5">Selecciona un mazo para editarlo o personaliza su nombre y portada.</p>
             </div>
-            <button type="button" onclick="openNewDeckModal()" class="h-8 px-3 rounded-[4px] btn-acc mono-num text-xs font-semibold cursor-pointer">
-              + Nuevo mazo
-            </button>
+            <div class="flex flex-wrap items-center gap-2">
+              <button type="button" onclick="openImportUrlDeckModal()" class="h-8 px-3 rounded-[4px] bg-main border border-ui hover:border-[var(--accent)] mono-num text-xs font-semibold text-main cursor-pointer">
+                🔗 Importar URL (Archidekt / Moxfield)
+              </button>
+              <button type="button" onclick="openNewDeckModal()" class="h-8 px-3 rounded-[4px] btn-acc mono-num text-xs font-semibold cursor-pointer">
+                + Nuevo mazo
+              </button>
+            </div>
           </div>
           <div id="decks-hub-grid" class="deck-boxes-grid"></div>
         </div>
@@ -404,6 +415,52 @@
               <button onclick="openNewDeckModal()" class="h-8 px-2.5 rounded-[4px] bg-main border border-ui hover:border-[var(--accent)] mono-num text-[11px] font-medium text-main cursor-pointer">
                 + Nuevo mazo
               </button>
+              <div class="relative">
+                <button id="deck-more-menu-btn" type="button" onclick="toggleDeckMoreMenu(event)" class="h-8 px-2.5 rounded-[4px] bg-alt border border-ui hover:border-[var(--accent)] mono-num text-[11px] font-semibold text-main flex items-center gap-1 cursor-pointer">
+                  <span>⋮ Más</span>
+                </button>
+                <div id="deck-more-menu" class="hidden absolute right-0 sm:left-0 mt-1.5 w-[280px] sm:w-[460px] bg-surf border border-ui rounded-[6px] shadow-xl z-50 p-3 grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+                  <div class="space-y-1">
+                    <div class="mono-num text-[10px] font-bold uppercase text-mut pb-1 border-b border-ui">Editar / Optimizar</div>
+                    <button type="button" onclick="closeDeckMoreMenu(); optimizeActiveDeckPrintings();" class="w-full text-left px-2 py-1.5 rounded-[4px] hover:bg-[var(--surface-2)] text-main flex items-center gap-2 cursor-pointer">
+                      <span>⚡</span><span>Versiones más baratas</span>
+                    </button>
+                    <button type="button" onclick="closeDeckMoreMenu(); openImportUrlDeckModal();" class="w-full text-left px-2 py-1.5 rounded-[4px] hover:bg-[var(--surface-2)] text-main flex items-center gap-2 cursor-pointer">
+                      <span>🔗</span><span>Importar desde URL</span>
+                    </button>
+                    <button type="button" onclick="closeDeckMoreMenu(); document.querySelector('[data-action=&quot;open-edit-deck-modal&quot;]')?.click();" class="w-full text-left px-2 py-1.5 rounded-[4px] hover:bg-[var(--surface-2)] text-main flex items-center gap-2 cursor-pointer">
+                      <span>✎</span><span>Ajustes del mazo</span>
+                    </button>
+                  </div>
+                  <div class="space-y-1">
+                    <div class="mono-num text-[10px] font-bold uppercase text-mut pb-1 border-b border-ui">Info del Mazo</div>
+                    <button type="button" onclick="closeDeckMoreMenu(); openDeckCombosModal();" class="w-full text-left px-2 py-1.5 rounded-[4px] hover:bg-[var(--surface-2)] text-main flex items-center gap-2 cursor-pointer">
+                      <span>∞</span><span>Combos (Spellbook)</span>
+                    </button>
+                    <button type="button" onclick="closeDeckMoreMenu(); document.getElementById('deck-composition-panel')?.scrollIntoView({behavior:'smooth'});" class="w-full text-left px-2 py-1.5 rounded-[4px] hover:bg-[var(--surface-2)] text-main flex items-center gap-2 cursor-pointer">
+                      <span>📊</span><span>Estadísticas</span>
+                    </button>
+                    <button type="button" onclick="closeDeckMoreMenu(); document.getElementById('deck-hypergeom-panel')?.scrollIntoView({behavior:'smooth'});" class="w-full text-left px-2 py-1.5 rounded-[4px] hover:bg-[var(--surface-2)] text-main flex items-center gap-2 cursor-pointer">
+                      <span>🎲</span><span>Probabilidad mano</span>
+                    </button>
+                  </div>
+                  <div class="space-y-1">
+                    <div class="mono-num text-[10px] font-bold uppercase text-mut pb-1 border-b border-ui">Otros</div>
+                    <button type="button" onclick="closeDeckMoreMenu(); exportActiveDeckTxt();" class="w-full text-left px-2 py-1.5 rounded-[4px] hover:bg-[var(--surface-2)] text-main flex items-center gap-2 cursor-pointer">
+                      <span>⬇</span><span>Exportar mazo (.txt)</span>
+                    </button>
+                    <button type="button" onclick="closeDeckMoreMenu(); cloneActiveDeck();" class="w-full text-left px-2 py-1.5 rounded-[4px] hover:bg-[var(--surface-2)] text-main flex items-center gap-2 cursor-pointer">
+                      <span>📑</span><span>Clonar mazo</span>
+                    </button>
+                    <button type="button" onclick="closeDeckMoreMenu(); addMissingDeckCardsToInventory();" class="w-full text-left px-2 py-1.5 rounded-[4px] hover:bg-[var(--surface-2)] text-main flex items-center gap-2 cursor-pointer">
+                      <span>＋</span><span>Añadir a colección</span>
+                    </button>
+                    <button type="button" onclick="closeDeckMoreMenu(); document.querySelector('[data-action=&quot;copy-deck-link&quot;]')?.click();" class="w-full text-left px-2 py-1.5 rounded-[4px] hover:bg-[var(--surface-2)] text-main flex items-center gap-2 cursor-pointer">
+                      <span>↗</span><span>Compartir enlace</span>
+                    </button>
+                  </div>
+                </div>
+              </div>
               <button id="delete-deck-btn" onclick="deleteActiveDeck()" class="h-8 px-2 rounded-[4px] bg-main border border-ui hover:border-[var(--neg)] mono-num text-[11px] text-mut hover:text-[var(--neg)] cursor-pointer">
                 Eliminar
               </button>
@@ -1767,6 +1824,26 @@
   </div>
 
   <!-- ========================================================================
+       BANDEJA FLOTANTE EN MÓVIL (FAB)
+       ======================================================================== -->
+  <button
+    id="mobile-floating-tray-btn"
+    type="button"
+    onclick="openCartDrawer(true)"
+    aria-label="Abrir bandeja de colección"
+    title="Bandeja de colección"
+    class="lg:hidden fixed bottom-5 right-4 z-40 h-12 px-3.5 rounded-full btn-acc shadow-lg flex items-center gap-2 mono-num text-xs font-semibold cursor-pointer"
+    style="box-shadow: 0 6px 20px rgba(0, 0, 0, 0.28);"
+  >
+    <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+      <path d="M22 12h-6l-2 3h-4l-2-3H2"/>
+      <path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/>
+    </svg>
+    <span>Bandeja</span>
+    <span id="mobile-floating-tray-count" class="px-1.5 py-0.5 rounded-full btn-acc-badge text-[11px] font-bold">0</span>
+  </button>
+
+  <!-- ========================================================================
        CAJÓN LATERAL DESLIZABLE — BANDEJA DE COLECCIÓN (AÑADIR EN LOTE)
        ======================================================================== -->
   <div id="cart-drawer" role="dialog" aria-modal="true" aria-labelledby="cart-drawer-title" aria-hidden="true" onclick="if (event.target === this) openCartDrawer(false)" class="fixed inset-0 z-50 justify-end bg-black/45">
@@ -1777,6 +1854,7 @@
           <div id="cart-sellers-summary" class="mono-num text-[10px] text-mut">0 cartas preparadas</div>
         </div>
         <div class="flex items-center gap-1.5">
+          <button id="cart-clear-btn" type="button" onclick="clearCartAll()" title="Borrar todas las cartas de la bandeja" class="hidden px-2 py-0.5 rounded-[4px] bg-surf border border-ui hover:border-red-500/60 hover:text-red-500 mono-num text-[11px] text-mut cursor-pointer">Borrar todo</button>
           <button type="button" onclick="openCartDrawer(false)" class="px-2 py-0.5 rounded-[4px] bg-surf border border-ui mono-num text-[11px] text-mut hover:text-main cursor-pointer">Cerrar</button>
         </div>
       </div>
@@ -1825,6 +1903,118 @@
         />
       </div>
       <div id="cmd-palette-list" role="listbox" class="flex-1 overflow-y-auto p-2 space-y-1"></div>
+    </div>
+  </div>
+
+  <!-- ========================================================================
+       MODAL IMPORTAR MAZO DESDE URL (ARCHIDEKT / MOXFIELD)
+       ======================================================================== -->
+  <div id="import-url-deck-modal" role="dialog" aria-modal="true" aria-labelledby="import-url-deck-title" onmousedown="this.dataset.bd = (event.target === this ? '1' : '0')" onclick="if (event.target === this && this.dataset.bd === '1') closeImportUrlDeckModal()" class="fixed inset-0 z-[58] hidden items-center justify-center bg-black/55 p-3">
+    <div class="bg-surf border border-ui rounded-[6px] w-full max-w-md overflow-hidden shadow-xl">
+      <div class="px-4 py-3 border-b border-ui bg-alt flex items-center justify-between">
+        <h2 id="import-url-deck-title" class="mono-num text-xs font-bold uppercase text-main">Importar Mazo desde URL</h2>
+        <button type="button" onclick="closeImportUrlDeckModal()" class="px-2 py-0.5 rounded-[4px] bg-surf border border-ui mono-num text-[11px] text-mut hover:text-main cursor-pointer">Cerrar</button>
+      </div>
+      <form onsubmit="submitImportUrlDeck(event)" class="p-4 space-y-3">
+        <p class="text-xs text-mut leading-relaxed">
+          Pega el enlace público de un mazo de <strong>Archidekt</strong> o <strong>Moxfield</strong>. Se creará un nuevo mazo automáticamente con todas sus cartas.
+        </p>
+        <input
+          id="import-url-deck-input"
+          type="url"
+          required
+          placeholder="https://archidekt.com/decks/... o https://www.moxfield.com/decks/..."
+          class="w-full h-9 px-3 rounded-[4px] bg-main border border-ui focus:border-[var(--accent)] mono-num text-xs text-main"
+        />
+        <div id="import-url-deck-status" class="hidden mono-num text-[11px] text-mut"></div>
+        <div class="flex items-center justify-end gap-2 pt-1">
+          <button type="button" onclick="closeImportUrlDeckModal()" class="px-3 py-1.5 rounded-[4px] bg-main border border-ui mono-num text-xs text-mut hover:text-main cursor-pointer">Cancelar</button>
+          <button id="import-url-deck-submit" type="submit" class="px-3.5 py-1.5 rounded-[4px] btn-acc mono-num text-xs font-semibold cursor-pointer">Importar mazo</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ========================================================================
+       MODAL COMBOS DEL MAZO (COMMANDER SPELLBOOK)
+       ======================================================================== -->
+  <div id="deck-combos-modal" role="dialog" aria-modal="true" aria-labelledby="deck-combos-title" onmousedown="this.dataset.bd = (event.target === this ? '1' : '0')" onclick="if (event.target === this && this.dataset.bd === '1') closeDeckCombosModal()" class="fixed inset-0 z-[58] hidden items-center justify-center bg-black/55 p-3">
+    <div class="bg-surf border border-ui rounded-[6px] w-full max-w-2xl overflow-hidden shadow-xl flex flex-col max-h-[85vh]">
+      <div class="px-4 py-3 border-b border-ui bg-alt flex items-center justify-between">
+        <div>
+          <h2 id="deck-combos-title" class="mono-num text-xs font-bold uppercase text-main">Combos del Mazo · Commander Spellbook</h2>
+          <div id="deck-combos-subtitle" class="mono-num text-[10px] text-mut">Analizando sinergias...</div>
+        </div>
+        <button type="button" onclick="closeDeckCombosModal()" class="px-2 py-0.5 rounded-[4px] bg-surf border border-ui mono-num text-[11px] text-mut hover:text-main cursor-pointer">Cerrar</button>
+      </div>
+      <div id="deck-combos-body" class="p-4 overflow-y-auto space-y-4"></div>
+    </div>
+  </div>
+
+  <!-- ========================================================================
+       MODAL DE OPCIONES DE USUARIO
+       ======================================================================== -->
+  <div id="user-settings-modal" role="dialog" aria-modal="true" aria-labelledby="user-settings-title" onmousedown="this.dataset.bd = (event.target === this ? '1' : '0')" onclick="if (event.target === this && this.dataset.bd === '1') closeUserSettingsModal()" class="fixed inset-0 z-[58] hidden items-center justify-center bg-black/55 p-3">
+    <div class="bg-surf border border-ui rounded-[6px] w-full max-w-md overflow-hidden shadow-xl flex flex-col max-h-[88vh]">
+      <div class="px-4 py-3 border-b border-ui bg-alt flex items-center justify-between">
+        <div>
+          <h2 id="user-settings-title" class="mono-num text-xs font-bold uppercase text-main">Opciones de Usuario</h2>
+          <div id="user-settings-subtitle" class="mono-num text-[10px] text-mut">@usuario</div>
+        </div>
+        <button type="button" onclick="closeUserSettingsModal()" class="px-2 py-0.5 rounded-[4px] bg-surf border border-ui mono-num text-[11px] text-mut hover:text-main cursor-pointer">Cerrar</button>
+      </div>
+      <div class="p-4 overflow-y-auto space-y-4">
+        <!-- Resumen de perfil -->
+        <div class="p-3 rounded-[5px] bg-main border border-ui space-y-1">
+          <div class="flex items-center justify-between gap-2">
+            <span id="settings-profile-handle" class="text-xs font-bold text-main">@usuario</span>
+            <span id="settings-profile-role" class="mono-num text-[10px] px-1.5 py-0.5 rounded-[3px] bg-acc-soft font-semibold uppercase">USER</span>
+          </div>
+          <div id="settings-profile-email" class="mono-num text-[11px] text-mut">—</div>
+          <div id="settings-profile-stats" class="mono-num text-[10px] text-mut">Reputación: 100% · 0 intercambios</div>
+        </div>
+
+        <!-- Preferencias de interfaz -->
+        <div class="space-y-2">
+          <div class="mono-num text-[10px] font-bold uppercase tracking-wider text-mut">Preferencias de Interfaz</div>
+          <div class="p-3 rounded-[5px] bg-main border border-ui space-y-2.5">
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-xs text-main">Tema visual</span>
+              <div class="flex items-center gap-1">
+                <button type="button" onclick="setTheme('tiza')" class="px-2 py-1 rounded-[4px] bg-surf border border-ui hover:border-[var(--accent)] mono-num text-[11px] text-main cursor-pointer">Tiza (Claro)</button>
+                <button type="button" onclick="setTheme('carbon')" class="px-2 py-1 rounded-[4px] bg-surf border border-ui hover:border-[var(--accent)] mono-num text-[11px] text-main cursor-pointer">Carbón (Oscuro)</button>
+              </div>
+            </div>
+            <label class="flex items-center justify-between gap-2 cursor-pointer">
+              <span class="text-xs text-main">Mostrar barra de cotizaciones (ticker)</span>
+              <input id="settings-ticker-toggle" type="checkbox" onchange="toggleMarketTickerPref(this.checked)" class="w-4 h-4 accent-[var(--accent)] cursor-pointer" checked />
+            </label>
+          </div>
+        </div>
+
+        <!-- Cambiar contraseña -->
+        <form id="settings-password-form" onsubmit="submitUserSettingsPassword(event)" class="space-y-2">
+          <div class="mono-num text-[10px] font-bold uppercase tracking-wider text-mut">Seguridad · Cambiar Contraseña</div>
+          <div class="p-3 rounded-[5px] bg-main border border-ui space-y-2">
+            <input id="settings-current-pw" type="password" required autocomplete="current-password" placeholder="Contraseña actual" class="w-full h-8 px-2.5 rounded-[4px] bg-surf border border-ui focus:border-[var(--accent)] text-xs text-main" />
+            <input id="settings-new-pw" type="password" required minlength="6" autocomplete="new-password" placeholder="Nueva contraseña (mín. 6 caracteres)" class="w-full h-8 px-2.5 rounded-[4px] bg-surf border border-ui focus:border-[var(--accent)] text-xs text-main" />
+            <input id="settings-confirm-pw" type="password" required minlength="6" autocomplete="new-password" placeholder="Repetir nueva contraseña" class="w-full h-8 px-2.5 rounded-[4px] bg-surf border border-ui focus:border-[var(--accent)] text-xs text-main" />
+            <button type="submit" class="w-full py-1.5 rounded-[4px] btn-acc mono-num text-xs font-semibold cursor-pointer">Actualizar contraseña</button>
+          </div>
+        </form>
+
+        <!-- Acciones rápidas de datos y cuenta -->
+        <div class="space-y-2">
+          <div class="mono-num text-[10px] font-bold uppercase tracking-wider text-mut">Datos y Cuenta</div>
+          <div class="grid grid-cols-2 gap-2">
+            <button type="button" onclick="exportInventoryCsv(this)" class="py-1.5 px-2.5 rounded-[4px] bg-main border border-ui hover:border-[var(--accent)] mono-num text-[11px] font-medium text-main cursor-pointer">Exportar Colección CSV</button>
+            <button type="button" onclick="clearLocalPrintsCache()" class="py-1.5 px-2.5 rounded-[4px] bg-main border border-ui hover:border-[var(--accent)] mono-num text-[11px] font-medium text-main cursor-pointer">Limpiar caché local</button>
+          </div>
+          <button type="button" onclick="closeUserSettingsModal(); logoutUser();" class="w-full py-1.5 rounded-[4px] bg-main border border-ui hover:border-[var(--neg)] mono-num text-xs font-semibold text-mut hover:text-[var(--neg)] cursor-pointer">
+            Cerrar sesión
+          </button>
+        </div>
+      </div>
     </div>
   </div>
 
