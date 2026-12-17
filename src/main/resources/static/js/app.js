@@ -2145,10 +2145,6 @@ function findCardByKey(cardKey) {
   );
 }
 
-function findCardById(cardId) {
-  return findCardByKey(cardId);
-}
-
 async function ensurePersistedCard(cardOrKey) {
   if (cardOrKey && typeof cardOrKey === 'object') {
     if (cardOrKey.id !== null && cardOrKey.id !== undefined) {
@@ -2782,7 +2778,7 @@ async function importScryfallCard(idx, targetAction = 'catalog') {
       closeScryfallModal();
     } else if (targetAction === 'cart') {
       await addToCart(saved.id, {
-        seller: saved.seller || 'MadridSingles',
+        seller: 'Colección',
         conditionGrade: saved.conditionGrade || 'NM',
         unitPrice: saved.priceEur
       });
@@ -6168,7 +6164,7 @@ function renderOrdersHistory() {
 }
 
 // ============================================================================
-// 9. CESTA DE COMPRA AGRUPADA POR VENDEDOR → TRASPASO A MI COLECCIÓN
+// 9. BANDEJA DE COLECCIÓN (AÑADIR EN LOTE) → TRASPASO A MI COLECCIÓN
 // ============================================================================
 function openCartDrawer(show) {
   if (show && !requireLoggedIn('Inicia sesión o regístrate para usar la Bandeja de Colección.')) return;
@@ -6256,7 +6252,7 @@ async function addToCart(cardKey, opts = {}) {
     const { id: cardId, card } = await ensurePersistedCard(cardKey);
     const payload = {
       cardId: Number(cardId),
-      seller: opts.seller || card?.seller || 'MadridSingles',
+      seller: opts.seller || 'Colección',
       conditionGrade: opts.conditionGrade || card?.conditionGrade || 'NM',
       unitPrice: typeof opts.unitPrice === 'number' ? opts.unitPrice : Number(card?.priceEur || 0),
       quantity: opts.quantity || 1
@@ -6278,17 +6274,6 @@ async function updateCartQty(itemId, delta) {
     renderCart();
   } catch (err) {
     showToast(err.message || 'No se pudo actualizar la Bandeja.', 'error');
-  }
-}
-
-async function optimizeCartSellers() {
-  if (!cartData.items || !cartData.items.length) return;
-  try {
-    cartData = await Api.cart.optimize();
-    renderCart();
-    showToast('Cesta optimizada: todo agrupado en 1 envío con MadridSingles.', 'success');
-  } catch (err) {
-    showToast(err.message || 'No se pudo optimizar la cesta.', 'error');
   }
 }
 
@@ -6348,13 +6333,9 @@ function renderCart() {
   }
 
   const estimatedMarketValue = cartData.subtotal ?? items.reduce((acc, it) => acc + Number(it.unitPrice || 0) * Number(it.quantity || 0), 0);
-  const subEl = document.getElementById('cart-subtotal');
   const pkgEl = document.getElementById('cart-pkg-count');
-  const shipEl = document.getElementById('cart-shipping');
   const totEl = document.getElementById('cart-total');
-  if (subEl) subEl.textContent = formatEur(estimatedMarketValue);
   if (pkgEl) pkgEl.textContent = String(totalUnits);
-  if (shipEl) shipEl.textContent = formatEur(0);
   if (totEl) totEl.textContent = formatEur(estimatedMarketValue);
 }
 
@@ -6984,7 +6965,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       if (actionEl.dataset.cardId) addToCart(actionEl.dataset.cardId, { triggerBtn: actionEl });
     } else if (action === 'add-cart-offer') {
       addToCart(actionEl.dataset.cardId, {
-        seller: actionEl.dataset.seller || 'MadridSingles',
+        seller: 'Colección',
         conditionGrade: actionEl.dataset.cond || 'NM',
         unitPrice: Number(actionEl.dataset.price || 0),
         triggerBtn: actionEl

@@ -371,10 +371,6 @@ const Api = (() => {
           method: 'PATCH',
           body: { delta }
         }),
-      optimize: () =>
-        request('/api/cart/optimize', {
-          method: 'POST'
-        }),
       addMissingFromDeck: (deckId) =>
         request(`/api/cart/missing-from-deck/${encodeURIComponent(deckId)}`, {
           method: 'POST'
