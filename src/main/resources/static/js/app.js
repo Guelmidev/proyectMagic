@@ -165,7 +165,7 @@ let cartData = {
 };
 
 let tradeWorkbench = {
-  partnerHandle: '@iker_mtg',
+  partnerHandle: '',
   myCards: [],
   theirCards: [],
   proposals: []
@@ -4555,7 +4555,7 @@ async function loadTradeWorkbench(requestedPartner) {
     const data = await Api.trades.workbench(partnerArg);
     const prevPartner = tradeWorkbench?.partnerHandle;
     tradeWorkbench = {
-      partnerHandle: data?.partnerHandle || '@iker_mtg',
+      partnerHandle: data?.partnerHandle || '',
       availablePartners: Array.isArray(data?.availablePartners) ? data.availablePartners : [],
       myCards: Array.isArray(data?.myCards) ? data.myCards : [],
       theirCards: Array.isArray(data?.theirCards) ? data.theirCards : [],
@@ -4734,10 +4734,16 @@ function setTradeCardQty(side, cardId, qty, maxQty = 1) {
 }
 
 function renderTradeWorkbench() {
-  const partner = tradeWorkbench.partnerHandle || '@amigo';
-  document.getElementById('trade-partner-title').textContent = partner;
-  document.getElementById('trade-partner-offer').textContent = partner;
-  document.getElementById('trade-partner-folder').textContent = partner;
+  const partner = (tradeWorkbench.partnerHandle || '').trim();
+  const hasPartner = Boolean(partner);
+  document.getElementById('trade-partner-title').textContent = hasPartner ? partner : 'ningún amigo aún';
+  document.getElementById('trade-partner-offer').textContent = hasPartner ? partner : 'amigo';
+  document.getElementById('trade-partner-folder').textContent = hasPartner ? partner : 'tu amigo';
+
+  const proposeBtn = document.getElementById('propose-trade-btn');
+  const autoBalBtn = document.getElementById('auto-balance-trade-btn');
+  if (proposeBtn) proposeBtn.disabled = !hasPartner;
+  if (autoBalBtn) autoBalBtn.disabled = !hasPartner;
 
   const partnerSelect = document.getElementById('trade-partner-select');
   if (partnerSelect) {
@@ -4833,6 +4839,15 @@ function renderTradeWorkbench() {
 
   const renderRow = (list, side) => {
     if (!list.length) {
+      if (side === 'their' && !hasPartner) {
+        return `<div class="p-6 text-center space-y-2.5">
+          <div class="text-xs text-mut">Aún no tienes amigos añadidos para intercambiar cartas.</div>
+          <button type="button" onclick="switchModule('amigos')" class="px-3 py-1.5 rounded-[4px] btn-acc mono-num text-[11px] font-semibold cursor-pointer">Ir a 5. Amigos</button>
+        </div>`;
+      }
+      if (side === 'my' && !tradeWorkbench.myCards.length) {
+        return `<div class="p-6 text-center text-xs text-mut">Tu colección está vacía. Añade cartas desde el Explorador o Mi Colección para ofrecerlas.</div>`;
+      }
       return `<div class="p-6 text-center text-xs text-mut">No hay cartas que coincidan en esta carpeta.</div>`;
     }
     const selSet = side === 'my' ? selectedMyTradeIds : selectedTheirTradeIds;

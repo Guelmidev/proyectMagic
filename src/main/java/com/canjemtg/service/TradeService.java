@@ -40,16 +40,7 @@ import org.springframework.web.server.ResponseStatusException;
 @RequiredArgsConstructor
 public class TradeService {
 
-    private static final String DEFAULT_PARTNER = "@iker_mtg";
     private static final Set<String> VALID_STATUSES = Set.of("PENDIENTE", "ACEPTADO", "RECHAZADO");
-    private static final List<String> PARTNER_SHOWCASE_NAMES = List.of(
-            "The One Ring",
-            "Rhystic Study",
-            "Fierce Guardianship",
-            "Psychic Frog",
-            "Force of Will",
-            "Mana Drain"
-    );
 
     private final TradeProposalRepository tradeProposalRepository;
     private final InventoryItemRepository inventoryItemRepository;
@@ -78,49 +69,30 @@ public class TradeService {
 
         String activePartner = normalizeHandle(requestedPartner);
         if (activePartner == null || activePartner.equalsIgnoreCase(user.getHandle())) {
-            activePartner = !availablePartners.isEmpty() ? availablePartners.get(0) : DEFAULT_PARTNER;
+            activePartner = !availablePartners.isEmpty() ? availablePartners.get(0) : "";
         }
 
         List<InventoryItem> inventory = inventoryItemRepository.findByOwnerOrderByIdAsc(user);
-        List<TradeCardDto> myCards;
-        if (!inventory.isEmpty()) {
-            myCards = inventory.stream()
-                    .filter(inv -> inv.getCard() != null && inv.getQuantity() != null && inv.getQuantity() > 0)
-                    .map(inv -> toTradeCardDto(inv.getCard(), inv.getConditionGrade(),
-                            inv.getCard().getPriceEur() != null ? inv.getCard().getPriceEur() : inv.getUnitPrice(),
-                            inv.getQuantity()))
-                    .toList();
-        } else {
-            myCards = cardRepository.findAll().stream()
-                    .limit(6)
-                    .map(card -> toTradeCardDto(card, card.getConditionGrade(), card.getPriceEur(), 1))
-                    .toList();
-        }
+        List<TradeCardDto> myCards = inventory.stream()
+                .filter(inv -> inv.getCard() != null && inv.getQuantity() != null && inv.getQuantity() > 0)
+                .map(inv -> toTradeCardDto(inv.getCard(), inv.getConditionGrade(),
+                        inv.getCard().getPriceEur() != null ? inv.getCard().getPriceEur() : inv.getUnitPrice(),
+                        inv.getQuantity()))
+                .toList();
 
         List<TradeCardDto> theirCards = new ArrayList<>();
-        Optional<AppUser> partnerUserOpt = appUserRepository.findByHandleIgnoreCase(activePartner);
-        if (partnerUserOpt.isPresent()) {
-            List<InventoryItem> partnerInv = inventoryItemRepository.findByOwnerOrderByIdAsc(partnerUserOpt.get());
-            for (InventoryItem inv : partnerInv) {
-                if (inv.getCard() != null && inv.getQuantity() != null && inv.getQuantity() > 0) {
-                    theirCards.add(toTradeCardDto(inv.getCard(), inv.getConditionGrade(),
-                            inv.getCard().getPriceEur() != null ? inv.getCard().getPriceEur() : inv.getUnitPrice(),
-                            inv.getQuantity()));
+        if (!activePartner.isBlank()) {
+            Optional<AppUser> partnerUserOpt = appUserRepository.findByHandleIgnoreCase(activePartner);
+            if (partnerUserOpt.isPresent()) {
+                List<InventoryItem> partnerInv = inventoryItemRepository.findByOwnerOrderByIdAsc(partnerUserOpt.get());
+                for (InventoryItem inv : partnerInv) {
+                    if (inv.getCard() != null && inv.getQuantity() != null && inv.getQuantity() > 0) {
+                        theirCards.add(toTradeCardDto(inv.getCard(), inv.getConditionGrade(),
+                                inv.getCard().getPriceEur() != null ? inv.getCard().getPriceEur() : inv.getUnitPrice(),
+                                inv.getQuantity()));
+                    }
                 }
             }
-        }
-        if (theirCards.isEmpty() && partnerUserOpt.isEmpty()) {
-            for (String cardName : PARTNER_SHOWCASE_NAMES) {
-                Optional<Card> found = cardRepository.findFirstByNameIgnoreCase(cardName);
-                found.ifPresent(card -> theirCards.add(
-                        toTradeCardDto(card, card.getConditionGrade(), card.getPriceEur(), 1)));
-            }
-        }
-        if (theirCards.isEmpty() && partnerUserOpt.isEmpty()) {
-            cardRepository.findAll().stream()
-                    .limit(6)
-                    .forEach(card -> theirCards.add(
-                            toTradeCardDto(card, card.getConditionGrade(), card.getPriceEur(), 1)));
         }
 
         List<TradeProposalDto> proposals = tradeProposalRepository
@@ -149,8 +121,10 @@ public class TradeService {
 
         AppUser user = authService.resolveUser(token);
         String partner = normalizeHandle(req != null ? req.partnerHandle() : null);
-        if (partner == null) {
-            partner = DEFAULT_PARTNER;
+        if (partner == null || partner.isBlank()) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "Debes seleccionar un amigo con el que intercambiar");
         }
         if (partner.equalsIgnoreCase(user.getHandle())) {
             throw new ResponseStatusException(
