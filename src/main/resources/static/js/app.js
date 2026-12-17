@@ -1011,7 +1011,7 @@ function renderAuthUI() {
     label.textContent = isAdmin ? `${currentUser.handle} · ADMIN` : currentUser.handle;
     handleEl.textContent = currentUser.handle;
     const repLabel = typeof currentUser.reputation === 'number' ? `${currentUser.reputation.toFixed(1)}%` : (currentUser.reputation || '100%');
-    statsEl.textContent = `${repLabel} · ${currentUser.shipmentsCount ?? 0} envíos`;
+    statsEl.textContent = `${repLabel} · ${currentUser.shipmentsCount ?? 0} intercambios`;
     loggedBox.classList.remove('hidden');
     guestBox.classList.add('hidden');
   } else {
@@ -1187,7 +1187,7 @@ function openAuthModal(defaultTab = 'login') {
     if (roleEl) roleEl.textContent = isAdminUser() ? 'ADMIN' : 'USER';
     const repLabel = typeof currentUser.reputation === 'number' ? `${currentUser.reputation.toFixed(1)}%` : (currentUser.reputation || '100%');
     document.getElementById('auth-profile-stats').textContent =
-      `Reputación ${repLabel} · ${currentUser.shipmentsCount ?? 0} envíos completados`;
+      `Reputación ${repLabel} · ${currentUser.shipmentsCount ?? 0} intercambios completados`;
     formView.classList.add('hidden');
     profileView.classList.remove('hidden');
     const cpMsg = document.getElementById('change-pass-msg');
@@ -1952,7 +1952,7 @@ async function loadMarketTable(forceFreshRandom = true, shuffleFeed = false) {
     if (gridBody) {
       gridBody.innerHTML = `<div class="col-span-full">${renderErrorState('Error al cargar el catálogo del mercado.', 'retry-market')}</div>`;
     }
-    showToast('Error al cargar el catálogo del mercado.', 'error');
+    showToast('Error al cargar el catálogo de cartas.', 'error');
     return;
   }
 
@@ -2069,7 +2069,7 @@ function renderMarketTable() {
                 <button data-action="open-card-page" data-card-id="${escapeHtml(cardKey)}" class="text-xs font-semibold text-main hover:text-[var(--accent)] text-left block truncate cursor-pointer">
                   ${escapeHtml(c.name)} ${c.foil ? '<span class="mono-num text-[9px] px-1 py-[1px] rounded-[3px] bg-acc-soft ml-1">FOIL</span>' : ''}${isTransient ? '<span class="mono-num text-[9px] px-1 py-[1px] rounded-[3px] solid-badge ml-1">SCRYFALL</span>' : ''}${ownedQty > 0 ? `<span class="mono-num text-[9px] font-semibold px-1 py-[1px] rounded-[3px] bg-acc-soft ml-1">Tienes ${ownedQty}</span>` : ''}
                 </button>
-                <div class="mono-num text-[10px] text-mut truncate">${escapeHtml(c.typeLine || '')} · ${escapeHtml(c.seller || 'MadridSingles')}</div>
+                <div class="mono-num text-[10px] text-mut truncate">${escapeHtml(c.typeLine || '')}${c.rarity ? ` · ${escapeHtml(c.rarity)}` : ''}</div>
               </div>
             </div>
           </td>
@@ -2223,7 +2223,7 @@ function inspectMarketCard(cardKey) {
   document.getElementById('market-insp-type').textContent = c.typeLine || '—';
   document.getElementById('market-insp-oracle').innerHTML = formatOracleText(c.oracleText);
   document.getElementById('market-insp-price').textContent = formatEur(c.priceEur);
-  document.getElementById('market-insp-seller').textContent = c.seller || 'MadridSingles';
+  document.getElementById('market-insp-seller').textContent = `${c.rarity || 'Carta'} · ${c.conditionGrade || 'NM'}`;
 
   const cartBtn = document.getElementById('market-insp-cart-btn');
   const deckBtn = document.getElementById('market-insp-deck-btn');
@@ -2251,7 +2251,13 @@ async function openCardDetailModal(cardKey) {
     const c = detail.card;
     registerTransientCard(c);
     const inWish = Boolean(detail.inWishlist);
-    const offers = Array.isArray(detail.offers) ? detail.offers : [];
+    const basePrice = Number(c.priceEur || 0);
+    const gradeRows = [
+      { cond: 'NM', label: 'Near Mint (NM)', price: basePrice },
+      { cond: 'EX', label: 'Excellent (EX)', price: Number((basePrice * 0.9).toFixed(2)) },
+      { cond: 'GD', label: 'Good (GD)', price: Number((basePrice * 0.78).toFixed(2)) }
+    ];
+    const ownedInCol = getOwnedQtyForCard(c);
     const cardFormats = Array.isArray(c.formats) ? c.formats.map(f => String(f).toLowerCase()) : [];
     const formatsAll = ['standard', 'pioneer', 'modern', 'commander', 'legacy', 'pauper'];
 
@@ -2280,19 +2286,21 @@ async function openCardDetailModal(cardKey) {
           </div>
 
           <div>
-            <div class="mono-num text-[10px] uppercase font-bold text-mut mb-1.5">Ofertas verificadas</div>
+            <div class="flex items-center justify-between mb-1.5">
+              <span class="mono-num text-[10px] uppercase font-bold text-mut">Valoración por estado · Añadir a Bandeja</span>
+              <span class="mono-num text-[10px] text-acc font-semibold">${ownedInCol > 0 ? `Tienes ${ownedInCol} en colección` : '0 en tu colección'}</span>
+            </div>
             <div class="divide-y divide-[var(--border)] border border-ui rounded-[4px]">
-              ${offers.map(o => `
+              ${gradeRows.map(g => `
                 <div class="px-2.5 py-1.5 flex items-center justify-between text-xs bg-main">
-                  <span class="font-medium text-main">${escapeHtml(o.seller)} <span class="mono-num text-[10px] text-mut">(${escapeHtml(o.conditionGrade || 'NM')})</span></span>
+                  <span class="font-medium text-main">${escapeHtml(g.label)}</span>
                   <div class="flex items-center gap-2">
-                    <span class="mono-num font-bold text-main">${formatEur(o.priceEur)}</span>
+                    <span class="mono-num font-bold text-main">${formatEur(g.price)}</span>
                     <button
                       data-action="add-cart-offer"
                       data-card-id="${Number(c.id)}"
-                      data-seller="${escapeHtml(o.seller || 'MadridSingles')}"
-                      data-cond="${escapeHtml(o.conditionGrade || 'NM')}"
-                      data-price="${Number(o.priceEur || 0)}"
+                      data-cond="${escapeHtml(g.cond)}"
+                      data-price="${Number(g.price || 0)}"
                       class="px-2 py-0.5 rounded-[3px] btn-acc mono-num text-[10px] cursor-pointer"
                     >+ Bandeja</button>
                   </div>
@@ -2332,7 +2340,7 @@ async function openCardPage(cardIdOrKey, opts = {}) {
     cardPageOriginModule = MODULE_LABELS[activeModule] ? activeModule : 'mercado';
     cardPageOriginScrollY = window.scrollY || 0;
   }
-  const originLabel = MODULE_LABELS[cardPageOriginModule] || 'Mercado';
+  const originLabel = MODULE_LABELS[cardPageOriginModule] || 'Explorador';
   lastCardPageKey = cardIdOrKey;
 
   if (backBtn) {
@@ -2366,7 +2374,13 @@ async function openCardPage(cardIdOrKey, opts = {}) {
     const c = detail.card;
     registerTransientCard(c);
     const inWish = Boolean(detail.inWishlist);
-    const offers = Array.isArray(detail.offers) ? detail.offers : [];
+    const basePrice = Number(c.priceEur || 0);
+    const gradeRows = [
+      { cond: 'NM', label: 'Near Mint (NM)', price: basePrice },
+      { cond: 'EX', label: 'Excellent (EX)', price: Number((basePrice * 0.9).toFixed(2)) },
+      { cond: 'GD', label: 'Good (GD)', price: Number((basePrice * 0.78).toFixed(2)) }
+    ];
+    const ownedInCol = getOwnedQtyForCard(c);
     const cardFormats = Array.isArray(c.formats) ? c.formats.map(f => String(f).toLowerCase()) : [];
     const formatsAll = ['standard', 'pioneer', 'modern', 'commander', 'legacy', 'pauper'];
 
@@ -2410,7 +2424,7 @@ async function openCardPage(cardIdOrKey, opts = {}) {
             <div class="flex flex-wrap items-center gap-2.5 pt-2">
               <span class="mono-num text-2xl font-bold text-main">${formatEur(c.priceEur)}</span>
               <span class="mono-num text-xs font-bold px-2 py-0.5 rounded-[4px] solid-badge" style="color:${trendCol}">${trendArrow} ${trendStr} · 7D</span>
-              <span class="mono-num text-[11px] text-mut">Vendedor destacado: <strong class="text-main">${escapeHtml(c.seller || 'MadridSingles')}</strong></span>
+              <span class="mono-num text-[11px] px-2 py-0.5 rounded-[4px] ${ownedInCol > 0 ? 'bg-acc-soft font-semibold' : 'solid-badge text-mut'}">${ownedInCol > 0 ? `En tu colección: ${ownedInCol}` : 'No está en tu colección'}</span>
             </div>
           </div>
 
@@ -2420,7 +2434,7 @@ async function openCardPage(cardIdOrKey, opts = {}) {
           </div>
 
           <div class="flex flex-wrap items-center gap-2">
-            <button type="button" data-action="add-cart" data-card-id="${Number(c.id)}" class="px-3.5 py-2 rounded-[4px] btn-acc mono-num text-xs font-semibold cursor-pointer">+ Añadir a cesta</button>
+            <button type="button" data-action="add-cart" data-card-id="${Number(c.id)}" class="px-3.5 py-2 rounded-[4px] btn-acc mono-num text-xs font-semibold cursor-pointer">+ Añadir a Bandeja</button>
             <button type="button" data-action="add-deck" data-card-id="${Number(c.id)}" class="px-3.5 py-2 rounded-[4px] bg-alt border border-ui hover:border-[var(--accent)] mono-num text-xs font-medium text-main cursor-pointer">+ Añadir al mazo</button>
             <button type="button" data-action="add-inv-quick" data-card-id="${Number(c.id)}" data-cond="${escapeHtml(c.conditionGrade || 'NM')}" class="px-3.5 py-2 rounded-[4px] bg-main border border-ui hover:border-[var(--accent)] mono-num text-xs font-medium text-main cursor-pointer">+ Añadir a colección</button>
             <button type="button" data-action="toggle-wishlist" data-card-id="${Number(c.id)}" data-from="card-page" class="px-3.5 py-2 rounded-[4px] bg-main border border-ui hover:border-[var(--accent)] mono-num text-xs font-medium text-main cursor-pointer">${inWish ? '★ En Deseados' : '☆ Añadir a Deseados'}</button>
@@ -2443,43 +2457,36 @@ async function openCardPage(cardIdOrKey, opts = {}) {
 
           <div class="space-y-2">
             <div class="flex items-center justify-between">
-              <span class="mono-num text-[10px] uppercase font-bold text-mut">Ofertas de Vendedores Verificados</span>
-              <span class="mono-num text-[10px] text-mut">${offers.length} ${offers.length === 1 ? 'oferta' : 'ofertas'}</span>
+              <span class="mono-num text-[10px] uppercase font-bold text-mut">Referencia de Valor por Estado de Conservación</span>
+              <span class="mono-num text-[10px] text-mut">Cotización EUR</span>
             </div>
             <div class="border border-ui rounded-[5px] overflow-hidden">
               <div class="table-scroll-wrap">
-                <table class="data-table text-left" style="min-width: 440px;">
+                <table class="data-table text-left" style="min-width: 400px;">
                   <thead>
                     <tr class="border-b border-ui bg-alt mono-num text-[10px] uppercase text-mut">
-                      <th class="py-2 px-3 font-semibold">Vendedor</th>
                       <th class="py-2 px-3 font-semibold">Estado</th>
-                      <th class="py-2 px-3 font-semibold text-right">Precio</th>
-                      <th class="py-2 px-3 font-semibold text-right">Acción</th>
+                      <th class="py-2 px-3 font-semibold text-right">Valor Ref.</th>
+                      <th class="py-2 px-3 font-semibold text-right">Bandeja</th>
                     </tr>
                   </thead>
                   <tbody class="divide-y divide-[var(--border)] bg-main">
-                    ${offers.length ? offers.map(o => `
+                    ${gradeRows.map(g => `
                       <tr class="hover:bg-[var(--surface-2)]/60">
-                        <td class="py-2 px-3 text-xs font-medium text-main">${escapeHtml(o.seller || 'MadridSingles')}</td>
-                        <td class="py-2 px-3 mono-num text-xs text-mut">${escapeHtml(o.conditionGrade || 'NM')}</td>
-                        <td class="py-2 px-3 mono-num text-xs font-bold text-main text-right">${formatEur(o.priceEur)}</td>
+                        <td class="py-2 px-3 text-xs font-medium text-main">${escapeHtml(g.label)}</td>
+                        <td class="py-2 px-3 mono-num text-xs font-bold text-main text-right">${formatEur(g.price)}</td>
                         <td class="py-2 px-3 text-right">
                           <button
                             type="button"
                             data-action="add-cart-offer"
                             data-card-id="${Number(c.id)}"
-                            data-seller="${escapeHtml(o.seller || 'MadridSingles')}"
-                            data-cond="${escapeHtml(o.conditionGrade || 'NM')}"
-                            data-price="${Number(o.priceEur || 0)}"
+                            data-cond="${escapeHtml(g.cond)}"
+                            data-price="${Number(g.price || 0)}"
                             class="px-2.5 py-1 rounded-[4px] btn-acc mono-num text-[10px] font-semibold cursor-pointer"
                           >+ Bandeja</button>
                         </td>
                       </tr>
-                    `).join('') : `
-                      <tr>
-                        <td colspan="4" class="py-4 px-3 text-center text-xs text-mut">No hay ofertas verificadas disponibles en este momento.</td>
-                      </tr>
-                    `}
+                    `).join('')}
                   </tbody>
                 </table>
               </div>
@@ -3899,7 +3906,7 @@ function renderDeckModule() {
 
   const missingBtn = document.getElementById('deck-missing-btn');
   missingBtn.textContent = missingCopiesTotal > 0
-    ? `+ Comprar faltantes (${missingCopiesTotal} · ${formatEur(missingCostTotal)})`
+    ? `+ Faltantes a Bandeja (${missingCopiesTotal} · ${formatEur(missingCostTotal)})`
     : '✓ Todas en tu colección';
   const missingInvBtn = document.getElementById('deck-add-missing-inv-btn');
   if (missingInvBtn) {
@@ -4383,7 +4390,7 @@ async function addMissingDeckCardsToCart() {
       showToast(`Ya tienes todas las cartas de "${deck.name}" en tu colección.`);
       return;
     }
-    showToast(`Añadidas ${res.addedCopies} copias faltantes de "${deck.name}" a la cesta.`);
+    showToast(`Añadidas ${res.addedCopies} copias faltantes de "${deck.name}" a la Bandeja.`);
     openCartDrawer(true);
   } catch (err) {
     showToast(err.message || 'No se pudieron añadir las cartas faltantes.');
@@ -5445,9 +5452,9 @@ function renderWishlistGrid() {
       <div class="py-10 text-center space-y-3">
         <div class="space-y-1">
           <div class="text-xs font-semibold text-main">Tu lista de deseados está vacía.</div>
-          <div class="mono-num text-[11px] text-mut">Abre la ficha de cualquier carta en Mercado y pulsa <strong>☆ Añadir a Deseados</strong>.</div>
+          <div class="mono-num text-[11px] text-mut">Abre la ficha de cualquier carta en el Explorador y pulsa <strong>☆ Añadir a Deseados</strong>.</div>
         </div>
-        <button type="button" data-action="go-market" class="px-3 py-1.5 rounded-[4px] btn-acc mono-num text-[11px] font-semibold cursor-pointer">Explorar Mercado</button>
+        <button type="button" data-action="go-market" class="px-3 py-1.5 rounded-[4px] btn-acc mono-num text-[11px] font-semibold cursor-pointer">Ir al Explorador</button>
       </div>
     `;
     return;
@@ -5833,7 +5840,7 @@ function renderInventoryTable() {
       <div class="py-10 px-4 text-center space-y-3">
         <div class="text-xs text-mut">Tu colección aún no tiene cartas registradas.</div>
         <div class="flex flex-wrap items-center justify-center gap-2">
-          <button type="button" data-action="go-market" class="px-3 py-1.5 rounded-[4px] btn-acc mono-num text-[11px] font-semibold cursor-pointer">Explorar Mercado</button>
+          <button type="button" data-action="go-market" class="px-3 py-1.5 rounded-[4px] btn-acc mono-num text-[11px] font-semibold cursor-pointer">Ir al Explorador</button>
           <button type="button" data-action="open-import-csv" class="px-3 py-1.5 rounded-[4px] bg-surf border border-ui hover:border-[var(--accent)] mono-num text-[11px] font-semibold text-main cursor-pointer">Importar CSV</button>
         </div>
       </div>
@@ -6130,9 +6137,9 @@ function renderOrdersHistory() {
   const panel = document.getElementById('orders-history-panel');
   if (!badge || !panel) return;
 
-  badge.textContent = `${ordersList.length} ${ordersList.length === 1 ? 'pedido' : 'pedidos'}`;
+  badge.textContent = `${ordersList.length} ${ordersList.length === 1 ? 'lote' : 'lotes'}`;
   if (!ordersList.length) {
-    panel.innerHTML = `<div class="p-6 text-center text-xs text-mut">Todavía no has completado ningún pedido.</div>`;
+    panel.innerHTML = `<div class="p-6 text-center text-xs text-mut">Todavía no has guardado ningún lote desde la Bandeja de Colección.</div>`;
     return;
   }
 
@@ -6140,18 +6147,18 @@ function renderOrdersHistory() {
     <div class="p-3.5 space-y-2 bg-surf">
       <div class="flex flex-wrap items-center justify-between gap-2">
         <div class="flex items-center gap-2 flex-wrap">
-          <span class="mono-num text-xs font-bold text-main">Pedido #${escapeHtml(o.id)}</span>
-          <span class="status-badge status-completado">${escapeHtml(o.status || 'COMPLETADO')}</span>
-          <span class="mono-num text-[10px] text-mut">${formatDateShort(o.createdAt)} · ${o.packageCount ?? 1} paq.</span>
+          <span class="mono-num text-xs font-bold text-main">Lote #${escapeHtml(o.id)}</span>
+          <span class="status-badge status-completado">GUARDADO</span>
+          <span class="mono-num text-[10px] text-mut">${formatDateShort(o.createdAt)}</span>
         </div>
         <div class="mono-num text-xs font-bold text-acc">
-          ${formatEur(o.total)} <span class="text-[10px] font-normal text-mut">(envío ${formatEur(o.shippingCost)})</span>
+          Ref. ${formatEur(o.subtotal ?? o.total)}
         </div>
       </div>
       <div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
         ${(o.items || []).map(it => `
           <div class="px-2.5 py-1.5 rounded-[4px] bg-main border border-ui flex items-center justify-between gap-2 text-xs">
-            <span class="truncate"><strong class="mono-num text-acc">${it.quantity}x</strong> ${escapeHtml(it.cardName)} <span class="mono-num text-[10px] text-mut">[${escapeHtml(it.setCode)}] · ${escapeHtml(it.seller)}</span></span>
+            <span class="truncate"><strong class="mono-num text-acc">${it.quantity}x</strong> ${escapeHtml(it.cardName)} <span class="mono-num text-[10px] text-mut">[${escapeHtml(it.setCode)}]</span></span>
             <span class="mono-num text-[11px] font-semibold text-main shrink-0">${formatEur(it.unitPrice)}</span>
           </div>
         `).join('')}
@@ -6164,7 +6171,7 @@ function renderOrdersHistory() {
 // 9. CESTA DE COMPRA AGRUPADA POR VENDEDOR → TRASPASO A MI COLECCIÓN
 // ============================================================================
 function openCartDrawer(show) {
-  if (show && !requireLoggedIn('Inicia sesión o regístrate para usar la cesta.')) return;
+  if (show && !requireLoggedIn('Inicia sesión o regístrate para usar la Bandeja de Colección.')) return;
   const d = document.getElementById('cart-drawer');
   const cartBtn = document.getElementById('header-cart-btn');
   if (!d) return;
@@ -6241,7 +6248,7 @@ function resetCartAddFeedback(btnEl) {
 }
 
 async function addToCart(cardKey, opts = {}) {
-  if (!requireLoggedIn('Inicia sesión o regístrate para añadir cartas a la cesta.')) return;
+  if (!requireLoggedIn('Inicia sesión o regístrate para añadir cartas a la Bandeja.')) return;
   const triggerBtn = opts.triggerBtn || null;
   // Feedback visual inmediato en el botón pulsado (sin esperar latencia de red)
   triggerCartAddFeedback(triggerBtn, { pulseHeader: false });
@@ -6270,7 +6277,7 @@ async function updateCartQty(itemId, delta) {
     cartData = await Api.cart.updateItem(itemId, delta);
     renderCart();
   } catch (err) {
-    showToast(err.message || 'No se pudo actualizar la cesta.', 'error');
+    showToast(err.message || 'No se pudo actualizar la Bandeja.', 'error');
   }
 }
 
@@ -6485,7 +6492,7 @@ async function triggerBulkSync() {
 function buildCommandPaletteBaseItems(query) {
   const q = String(query || '').trim().toLowerCase();
   const actions = [
-    { id: 'nav-mercado', group: 'Acciones', label: 'Ir a 1. Mercado', hint: 'Módulo', run: () => switchModule('mercado') },
+    { id: 'nav-mercado', group: 'Acciones', label: 'Ir a 1. Explorador', hint: 'Módulo', run: () => switchModule('mercado') },
     { id: 'nav-mazos', group: 'Acciones', label: 'Ir a 2. Mazos', hint: 'Módulo', run: () => switchModule('mazos') },
     { id: 'nav-intercambios', group: 'Acciones', label: 'Ir a 3. Intercambios', hint: 'Módulo', run: () => switchModule('intercambios') },
     { id: 'nav-coleccion', group: 'Acciones', label: 'Ir a 4. Mi Colección', hint: 'Módulo', run: () => switchModule('coleccion') },
@@ -6501,7 +6508,7 @@ function buildCommandPaletteBaseItems(query) {
       hint: 'Tema',
       run: () => setTheme(activeTheme === 'tiza' ? 'carbon' : 'tiza')
     },
-    { id: 'open-cart', group: 'Acciones', label: 'Abrir Cesta de Compra', hint: 'Cesta', run: () => openCartDrawer(true) },
+    { id: 'open-cart', group: 'Acciones', label: 'Abrir Bandeja de Colección', hint: 'Bandeja', run: () => openCartDrawer(true) },
     { id: 'sync-h2', group: 'Acciones', label: 'Sincronizar catálogo H2 (Scryfall)', hint: 'H2', run: () => triggerBulkSync() },
     { id: 'new-deck', group: 'Acciones', label: 'Crear nuevo mazo', hint: 'Mazos', run: () => { if (requireLoggedIn('Inicia sesión para crear un mazo.', 'mazos')) { switchModule('mazos'); openNewDeckModal(); } } },
     { id: 'open-scryfall', group: 'Acciones', label: 'Buscar en Scryfall API', hint: 'Scryfall', run: () => openScryfallModal('market', q) }
@@ -8783,7 +8790,7 @@ function renderAdminStats() {
     { label: 'Bloqueados', val: s.blockedCount, danger: s.blockedCount > 0 },
     { label: 'Cartas H2', val: s.totalCards },
     { label: 'Mazos', val: s.totalDecks },
-    { label: 'Pedidos', val: s.totalOrders },
+    { label: 'Lotes', val: s.totalOrders },
     { label: 'Noticias', val: s.totalNews }
   ];
   grid.innerHTML = kpis.map(k => `
