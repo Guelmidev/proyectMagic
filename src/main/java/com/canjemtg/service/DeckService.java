@@ -14,8 +14,8 @@ import com.canjemtg.dto.DeckDtos.DeckImportResultDto;
 import com.canjemtg.dto.DeckDtos.DeckOptimizeResultDto;
 import com.canjemtg.dto.DeckDtos.DeckTokenDto;
 import com.canjemtg.dto.DeckDtos.DeckUpdateRequest;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -828,14 +828,14 @@ public class DeckService {
 
     private void appendMoxfieldBoard(JsonNode boardNode, StringBuilder sb) {
         if (boardNode == null || !boardNode.isObject()) return;
-        boardNode.fields().forEachRemaining(entry -> {
+        for (Map.Entry<String, JsonNode> entry : boardNode.properties()) {
             JsonNode val = entry.getValue();
             int qty = val.path("quantity").asInt(1);
             String name = val.path("card").path("name").asText(entry.getKey());
             if (!name.isBlank() && qty > 0) {
                 sb.append(qty).append(" ").append(name).append("\n");
             }
-        });
+        }
     }
 
     private String mapArchidektFormat(int formatId) {
@@ -884,7 +884,7 @@ public class DeckService {
             saved.getCards().add(clonedCard);
         }
         deckRepository.save(saved);
-        return toDto(saved, computeOwnedMaps(user));
+        return toDeckDto(saved, computeOwnedMaps(user));
     }
 
     @Transactional
@@ -926,7 +926,7 @@ public class DeckService {
         }
 
         deckRepository.save(deck);
-        return new DeckOptimizeResultDto(toDto(deck, computeOwnedMaps(user)), swapped, savedEur);
+        return new DeckOptimizeResultDto(toDeckDto(deck, computeOwnedMaps(user)), swapped, savedEur);
     }
 
     @Transactional(readOnly = true)
