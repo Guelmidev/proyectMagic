@@ -5885,7 +5885,7 @@ async function loadCart() {
   cartInitialLoaded = true;
 }
 
-function triggerCartAddFeedback(btnEl) {
+function triggerCartAddFeedback(btnEl, { pulseHeader = true } = {}) {
   if (btnEl && btnEl instanceof HTMLElement) {
     if (!btnEl.dataset.origCartLabel) {
       btnEl.dataset.origCartLabel = btnEl.innerHTML;
@@ -5908,19 +5908,37 @@ function triggerCartAddFeedback(btnEl) {
         btnEl.innerHTML = btnEl.dataset.origCartLabel;
       }
       btnEl._cartSweepTimer = null;
-    }, 850);
+    }, 1050);
   }
 
-  const cartHeaderBtn = document.getElementById('header-cart-btn');
-  if (cartHeaderBtn) {
-    cartHeaderBtn.classList.remove('cart-badge-pulse');
-    void cartHeaderBtn.offsetWidth;
-    cartHeaderBtn.classList.add('cart-badge-pulse');
+  if (pulseHeader) {
+    const cartHeaderBtn = document.getElementById('header-cart-btn');
+    if (cartHeaderBtn) {
+      cartHeaderBtn.classList.remove('cart-badge-pulse');
+      void cartHeaderBtn.offsetWidth;
+      cartHeaderBtn.classList.add('cart-badge-pulse');
+    }
+  }
+}
+
+function resetCartAddFeedback(btnEl) {
+  if (btnEl && btnEl instanceof HTMLElement) {
+    if (btnEl._cartSweepTimer) {
+      clearTimeout(btnEl._cartSweepTimer);
+      btnEl._cartSweepTimer = null;
+    }
+    btnEl.classList.remove('is-added-sweep');
+    if (btnEl.dataset.origCartLabel) {
+      btnEl.innerHTML = btnEl.dataset.origCartLabel;
+    }
   }
 }
 
 async function addToCart(cardKey, opts = {}) {
   if (!requireLoggedIn('Inicia sesión o regístrate para añadir cartas a la cesta.')) return;
+  const triggerBtn = opts.triggerBtn || null;
+  // Feedback visual inmediato en el botón pulsado (sin esperar latencia de red)
+  triggerCartAddFeedback(triggerBtn, { pulseHeader: false });
   try {
     const { id: cardId, card } = await ensurePersistedCard(cardKey);
     const payload = {
@@ -5933,9 +5951,10 @@ async function addToCart(cardKey, opts = {}) {
 
     cartData = await Api.cart.addItem(payload);
     renderCart();
-    triggerCartAddFeedback(opts.triggerBtn || null);
+    triggerCartAddFeedback(null, { pulseHeader: true });
     showToast(`Añadida: ${card?.name || 'Carta'} (${formatEur(payload.unitPrice)} · ${payload.seller})`, 'success');
   } catch (err) {
+    resetCartAddFeedback(triggerBtn);
     showToast(err.message || 'No se pudo añadir a la cesta.', 'error');
   }
 }
