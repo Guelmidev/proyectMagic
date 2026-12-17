@@ -44,10 +44,19 @@ public class DirectMessage {
     @Column(nullable = false)
     private LocalDateTime createdAt = LocalDateTime.now();
 
+    @Builder.Default
+    @Column(name = "is_read")
+    private Boolean readByRecipient = false;
+
     public DirectMessage(AppUser sender, AppUser recipient, String content) {
         this.sender = sender;
         this.recipient = recipient;
         this.content = content;
         this.createdAt = LocalDateTime.now();
+        this.readByRecipient = false;
+    }
+
+    public boolean isRead() {
+        return Boolean.TRUE.equals(readByRecipient);
     }
 }

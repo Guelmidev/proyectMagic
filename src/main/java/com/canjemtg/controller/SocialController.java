@@ -86,6 +86,28 @@ public class SocialController {
         return socialService.sendMessage(friendId, request.content(), token);
     }
 
+    @GetMapping("/unread-messages")
+    @Operation(summary = "Listar mensajes directos recibidos pendientes de leer")
+    public List<DirectMessageDto> getUnreadMessages(
+            @RequestHeader(value = "X-Auth-Token", required = false) String token) {
+        return socialService.getUnreadMessages(token);
+    }
+
+    @PostMapping("/messages/{messageId}/read")
+    @Operation(summary = "Marcar un mensaje directo como leído")
+    public void markMessageRead(
+            @PathVariable Long messageId,
+            @RequestHeader(value = "X-Auth-Token", required = false) String token) {
+        socialService.markMessageRead(messageId, token);
+    }
+
+    @PostMapping("/messages/read-all")
+    @Operation(summary = "Marcar todos los mensajes directos recibidos como leídos")
+    public void markAllMessagesRead(
+            @RequestHeader(value = "X-Auth-Token", required = false) String token) {
+        socialService.markAllMessagesRead(token);
+    }
+
     @GetMapping("/friends/{friendId}/collection")
     @Operation(summary = "Consultar la colección de un amigo (cartas, precios y uso en mazos)")
     public FriendCollectionResponse getFriendCollection(

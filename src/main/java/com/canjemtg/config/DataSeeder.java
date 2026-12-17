@@ -12,12 +12,16 @@ import com.canjemtg.entity.PortfolioSnapshot;
 import com.canjemtg.entity.WishlistItem;
 import com.canjemtg.repository.AppUserRepository;
 import com.canjemtg.repository.CardRepository;
+import com.canjemtg.repository.CartItemRepository;
 import com.canjemtg.repository.DeckRepository;
 import com.canjemtg.repository.DirectMessageRepository;
 import com.canjemtg.repository.FriendshipRepository;
 import com.canjemtg.repository.InventoryItemRepository;
+import com.canjemtg.repository.MarketOrderRepository;
 import com.canjemtg.repository.NewsArticleRepository;
+import com.canjemtg.repository.PasswordResetTokenRepository;
 import com.canjemtg.repository.PortfolioSnapshotRepository;
+import com.canjemtg.repository.TradeProposalRepository;
 import com.canjemtg.repository.WishlistItemRepository;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -55,10 +59,17 @@ public class DataSeeder implements CommandLineRunner {
     @Value("${app.seed.demo-users:false}")
     private boolean seedDemoUsers;
 
+    @Value("${app.seed.reset-users:false}")
+    private boolean resetUsersOnBoot;
+
     private final AppUserRepository appUserRepository;
     private final CardRepository cardRepository;
+    private final CartItemRepository cartItemRepository;
     private final DeckRepository deckRepository;
     private final InventoryItemRepository inventoryItemRepository;
+    private final MarketOrderRepository marketOrderRepository;
+    private final PasswordResetTokenRepository passwordResetTokenRepository;
+    private final TradeProposalRepository tradeProposalRepository;
     private final WishlistItemRepository wishlistItemRepository;
     private final PortfolioSnapshotRepository portfolioSnapshotRepository;
     private final FriendshipRepository friendshipRepository;
@@ -69,6 +80,9 @@ public class DataSeeder implements CommandLineRunner {
     @Override
     @Transactional
     public void run(String... args) {
+        if (resetUsersOnBoot) {
+            purgeAllUsersAndRelatedData();
+        }
         backfillUserDefaults();
 
         if (appUserRepository.count() > 0 && cardRepository.count() > 0) {
@@ -116,6 +130,21 @@ public class DataSeeder implements CommandLineRunner {
             ensureSocialDemoData();
         }
         ensureInitialNews();
+    }
+
+    private void purgeAllUsersAndRelatedData() {
+        passwordResetTokenRepository.deleteAll();
+        directMessageRepository.deleteAll();
+        friendshipRepository.deleteAll();
+        cartItemRepository.deleteAll();
+        marketOrderRepository.deleteAll();
+        tradeProposalRepository.deleteAll();
+        wishlistItemRepository.deleteAll();
+        portfolioSnapshotRepository.deleteAll();
+        inventoryItemRepository.deleteAll();
+        deckRepository.deleteAll();
+        appUserRepository.deleteAll();
+        appUserRepository.flush();
     }
 
     private void backfillUserDefaults() {

@@ -1034,12 +1034,28 @@ async function ensureGoogleSignInRendered() {
     }
   }
 
+  section.classList.remove('hidden');
+
   if (!googleAuthConfig.enabled) {
-    section.classList.add('hidden');
+    container.innerHTML = `
+      <button type="button" id="google-fallback-btn" class="w-full h-10 px-3 rounded-[4px] bg-main border border-ui hover:border-[var(--accent)] flex items-center justify-center gap-2.5 text-xs font-semibold text-main cursor-pointer transition-colors">
+        <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
+          <path fill="#4285F4" d="M23.49 12.27c0-.79-.07-1.54-.2-2.27H12v4.3h6.44a5.5 5.5 0 0 1-2.39 3.61v3h3.87c2.26-2.08 3.57-5.15 3.57-8.64z"/>
+          <path fill="#34A853" d="M12 24c3.24 0 5.95-1.07 7.93-2.91l-3.87-3c-1.07.72-2.44 1.15-4.06 1.15-3.12 0-5.77-2.11-6.72-4.95H1.28v3.1A12 12 0 0 0 12 24z"/>
+          <path fill="#FBBC05" d="M5.28 14.29A7.22 7.22 0 0 1 4.9 12c0-.79.14-1.56.38-2.29v-3.1H1.28A12 12 0 0 0 0 12c0 1.94.46 3.77 1.28 5.39l4-3.1z"/>
+          <path fill="#EA4335" d="M12 4.76c1.76 0 3.34.61 4.58 1.8l3.44-3.44C17.95 1.19 15.24 0 12 0A12 12 0 0 0 1.28 6.61l4 3.1c.95-2.84 3.6-4.95 6.72-4.95z"/>
+        </svg>
+        <span>Continuar con Google</span>
+      </button>
+    `;
+    const fbBtn = document.getElementById('google-fallback-btn');
+    if (fbBtn) {
+      fbBtn.onclick = () => {
+        showAuthError('El inicio de sesión con Google requiere configurar GOOGLE_CLIENT_ID en application-local.properties o variables de entorno.');
+      };
+    }
     return;
   }
-
-  section.classList.remove('hidden');
 
   const renderBtn = () => {
     if (!window.google || !window.google.accounts || !window.google.accounts.id) {
@@ -1212,8 +1228,13 @@ async function submitForgotPassword() {
 async function submitResetPassword() {
   const token = (document.getElementById('reset-token-input')?.value || '').trim();
   const newPassword = document.getElementById('reset-pass-input')?.value || '';
+  const confirmPassword = document.getElementById('reset-pass-confirm-input')?.value || '';
   if (!token || newPassword.length < 6) {
     showAuthError('Introduce el código y una nueva contraseña de al menos 6 caracteres.');
+    return;
+  }
+  if (confirmPassword && newPassword !== confirmPassword) {
+    showAuthError('Las contraseñas nuevas no coinciden.');
     return;
   }
   const btn = document.getElementById('reset-submit-btn');
@@ -1230,6 +1251,8 @@ async function submitResetPassword() {
       };
       document.getElementById('reset-token-input').value = '';
       document.getElementById('reset-pass-input').value = '';
+      const confirmEl = document.getElementById('reset-pass-confirm-input');
+      if (confirmEl) confirmEl.value = '';
       renderAuthUI();
       closeAuthModal();
       await refreshUserScopedData();
@@ -5228,10 +5251,32 @@ async function addCardToInventory() {
 
 const INV_QTY_DEBOUNCE_MS = 800;
 const inventoryDebounceTimers = new Map();
+const inventoryPendingTargets = new Map();
 
 function clearInventoryDebounceTimers() {
   inventoryDebounceTimers.forEach(t => clearTimeout(t));
   inventoryDebounceTimers.clear();
+  inventoryPendingTargets.clear();
+}
+
+function applyPendingInventoryOptimisticOverrides(data) {
+  if (!data || !Array.isArray(data.items) || inventoryPendingTargets.size === 0) return data;
+  data.items.forEach(it => {
+    const pendingQty = inventoryPendingTargets.get(Number(it.id));
+    if (pendingQty !== undefined) {
+      const marketPrice = Number(it.marketPrice ?? it.currentPrice ?? it.unitPrice ?? 0);
+      const costPrice = Number(it.unitPrice ?? it.costBasis ?? marketPrice);
+      const marketTotal = pendingQty * marketPrice;
+      const costTotal = pendingQty * costPrice;
+      const profitLoss = marketTotal - costTotal;
+      it.quantity = pendingQty;
+      it.marketTotal = marketTotal;
+      it.costTotal = costTotal;
+      it.profitLoss = profitLoss;
+      it.profitLossPct = costTotal > 0 ? (profitLoss / costTotal) * 100 : 0;
+    }
+  });
+  return data;
 }
 
 function updateInventoryDomOptimistically(item, targetQty) {
@@ -5278,6 +5323,7 @@ async function stepInventoryQty(itemId, nextQty, cardName = '', delta = null) {
         clearTimeout(inventoryDebounceTimers.get(numId));
         inventoryDebounceTimers.delete(numId);
       }
+      inventoryPendingTargets.delete(numId);
       const label = cardName ? `"${cardName}"` : 'esta carta';
       const confirmed = await openConfirmModal({
         title: 'Quitar de colección',
@@ -5289,14 +5335,19 @@ async function stepInventoryQty(itemId, nextQty, cardName = '', delta = null) {
         renderInventoryTable();
         return;
       }
-      inventoryData = normalizeInventoryResponse(await Api.inventory.remove(numId));
+      inventoryData = applyPendingInventoryOptimisticOverrides(
+        normalizeInventoryResponse(await Api.inventory.remove(numId))
+      );
       showToast('Carta eliminada de Mi Colección.', 'success');
-      renderInventoryModule();
+      if (inventoryDebounceTimers.size === 0) {
+        renderInventoryModule();
+      }
       if (decks.length) await loadDecks();
       return;
     }
 
     const clamped = Math.min(999, Math.max(1, targetQty));
+    inventoryPendingTargets.set(numId, clamped);
     if (item) {
       updateInventoryDomOptimistically(item, clamped);
     }
@@ -5307,13 +5358,20 @@ async function stepInventoryQty(itemId, nextQty, cardName = '', delta = null) {
 
     const timer = setTimeout(async () => {
       inventoryDebounceTimers.delete(numId);
+      const finalQty = inventoryPendingTargets.get(numId) ?? clamped;
+      inventoryPendingTargets.delete(numId);
       try {
-        inventoryData = normalizeInventoryResponse(await Api.inventory.updateQty(numId, clamped));
-        renderInventoryModule();
-        if (decks.length) await loadDecks();
+        const fresh = normalizeInventoryResponse(await Api.inventory.updateQty(numId, finalQty));
+        inventoryData = applyPendingInventoryOptimisticOverrides(fresh);
+        if (inventoryDebounceTimers.size === 0) {
+          renderInventoryModule();
+          if (decks.length) await loadDecks();
+        }
       } catch (err) {
         showToast(err.message || 'No se pudo actualizar la cantidad.', 'error');
-        await loadInventory();
+        if (inventoryDebounceTimers.size === 0) {
+          await loadInventory();
+        }
       }
     }, INV_QTY_DEBOUNCE_MS);
     inventoryDebounceTimers.set(numId, timer);
@@ -7055,12 +7113,16 @@ function connectSocialWebSocket() {
             activeChatMessages.push(msg);
             renderSocialChatMessages(activeChatMessages);
           }
+          if (msg.id) {
+            Api.social.markMessageRead(msg.id).catch(() => {});
+          }
           updateActiveChatHeaderStatus();
         } else {
           unreadChatByFriend.set(senderKey, (unreadChatByFriend.get(senderKey) || 0) + 1);
           addLiveNotification({
             id: `msg-${msg.id || Date.now()}`,
             category: 'message',
+            messageId: msg.id ? Number(msg.id) : null,
             title: `Nuevo mensaje de ${msg.senderHandle}`,
             body: msg.content || '',
             friendId: Number(msg.senderId),
@@ -7185,14 +7247,17 @@ function updateFriendsNavBadge() {
 
 async function loadSocialOverview() {
   try {
-    const data = await Api.social.overview();
+    const [data, unreadMsgs] = await Promise.all([
+      Api.social.overview(),
+      Api.social.getUnreadMessages().catch(() => [])
+    ]);
     socialOverview = {
       friends: Array.isArray(data?.friends) ? data.friends : [],
       incomingRequests: Array.isArray(data?.incomingRequests) ? data.incomingRequests : [],
       outgoingRequests: Array.isArray(data?.outgoingRequests) ? data.outgoingRequests : [],
       ranking: Array.isArray(data?.ranking) ? data.ranking : []
     };
-    syncNotificationsFromOverview();
+    syncNotificationsFromOverview(Array.isArray(unreadMsgs) ? unreadMsgs : []);
     updateFriendsNavBadge();
     renderSocialOverview();
     if (activeModule === 'notificaciones') {
@@ -8416,7 +8481,7 @@ function resetNotificationsStore() {
   updateNotificationsBellBadge();
 }
 
-function syncNotificationsFromOverview() {
+function syncNotificationsFromOverview(unreadMessages = null) {
   const incoming = Array.isArray(socialOverview?.incomingRequests) ? socialOverview.incomingRequests : [];
   const activeReqIds = new Set(incoming.map(r => `req-${r.friendshipId}`));
 
@@ -8439,6 +8504,40 @@ function syncNotificationsFromOverview() {
       });
     }
   });
+
+  if (Array.isArray(unreadMessages)) {
+    unreadChatByFriend.clear();
+    const unreadMsgIds = new Set();
+    unreadMessages.forEach(msg => {
+      if (!msg || !msg.id) return;
+      const id = `msg-${msg.id}`;
+      unreadMsgIds.add(id);
+      const senderKey = String(msg.senderId);
+      unreadChatByFriend.set(senderKey, (unreadChatByFriend.get(senderKey) || 0) + 1);
+      if (!notificationsStore.some(n => n.id === id)) {
+        notificationsStore.push({
+          id,
+          category: 'message',
+          messageId: Number(msg.id),
+          title: `Nuevo mensaje de ${msg.senderHandle}`,
+          body: msg.content || '',
+          friendId: Number(msg.senderId),
+          read: false,
+          createdAt: msg.createdAt || new Date().toISOString()
+        });
+      }
+    });
+    notificationsStore.forEach(n => {
+      if (n.category === 'message' && n.messageId && !unreadMsgIds.has(n.id)) {
+        n.read = true;
+      }
+    });
+    notificationsStore.sort((a, b) => {
+      if (a.read !== b.read) return a.read ? 1 : -1;
+      return String(b.createdAt || '').localeCompare(String(a.createdAt || ''));
+    });
+  }
+
   updateNotificationsBellBadge();
 }
 
@@ -8500,13 +8599,19 @@ function markNotificationRead(id) {
   const target = notificationsStore.find(n => String(n.id) === String(id));
   if (target && !target.read) {
     target.read = true;
-    if (target.category === 'message' && target.friendId) {
-      const fid = String(target.friendId);
-      const next = Math.max(0, (unreadChatByFriend.get(fid) || 0) - 1);
-      if (next === 0) unreadChatByFriend.delete(fid);
-      else unreadChatByFriend.set(fid, next);
+    if (target.category === 'message') {
+      if (target.messageId) {
+        Api.social.markMessageRead(target.messageId).catch(() => {});
+      }
+      if (target.friendId) {
+        const fid = String(target.friendId);
+        const next = Math.max(0, (unreadChatByFriend.get(fid) || 0) - 1);
+        if (next === 0) unreadChatByFriend.delete(fid);
+        else unreadChatByFriend.set(fid, next);
+      }
     }
     updateFriendsNavBadge();
+    updateNotificationsBellBadge();
     renderNotificationsView();
   }
 }
@@ -8514,7 +8619,9 @@ function markNotificationRead(id) {
 function markAllNotificationsRead() {
   notificationsStore.forEach(n => { n.read = true; });
   unreadChatByFriend.clear();
+  Api.social.markAllMessagesRead().catch(() => {});
   updateFriendsNavBadge();
+  updateNotificationsBellBadge();
   renderNotificationsView();
   showToast('Todas las notificaciones marcadas como leídas.', 'success');
 }

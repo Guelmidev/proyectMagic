@@ -12,19 +12,22 @@ APP_AUTH_SECRET=tu_clave_secreta_local
 
 # Cuenta inicial de administrador (solo se usa para crear o migrar la cuenta OG)
 OG_ADMIN_HANDLE=@guelmi27
-OG_ADMIN_EMAIL=tu_correo@ejemplo.com
+OG_ADMIN_EMAIL=miguelpardorgz@gmail.com
 OG_ADMIN_PASSWORD=tu_password_admin
 
 # Opciones solo para desarrollo local
 H2_CONSOLE_ENABLED=true
 SWAGGER_ENABLED=true
-SEED_DEMO_USERS=true
+SEED_DEMO_USERS=false
 
 # Correo real opcional para recuperación de contraseña (Resend o Brevo)
+# Si se dejan vacías en local, el enlace y código se imprimen en consola con [MAIL-DEV]
 RESEND_API_KEY=
 BREVO_API_KEY=
 MAIL_FROM=CANJE MTG <onboarding@resend.dev>
 APP_PUBLIC_URL=http://localhost:8080
 
-# Inicio de sesión con Google (OAuth 2.0 Client ID de Google Cloud Console)
-GOOGLE_CLIENT_ID=
+# Inicio de sesión con Google (OAuth 2.0 Credentials de Google Cloud Console)
+GOOGLE_CLIENT_ID=your-google-client-id.apps.googleusercontent.com
+GOOGLE_CLIENT_SECRET=your-google-client-secret
+GOOGLE_REDIRECT_URI=http://localhost:8080/api/auth/google/callback

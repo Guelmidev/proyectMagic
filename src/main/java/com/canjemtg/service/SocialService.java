@@ -192,13 +192,35 @@ public class SocialService {
         return getOverview(token);
     }
 
-    @Transactional(readOnly = true)
+    @Transactional
     public List<DirectMessageDto> getConversation(Long friendUserId, String token) {
         AppUser me = authService.resolveUser(token);
         AppUser friend = resolveAcceptedFriend(me, friendUserId);
+        directMessageRepository.markReadFromSender(me, friend);
         return directMessageRepository.findConversation(me, friend).stream()
                 .map(m -> toMessageDto(m, me))
                 .toList();
+    }
+
+    @Transactional(readOnly = true)
+    public List<DirectMessageDto> getUnreadMessages(String token) {
+        AppUser me = authService.resolveUser(token);
+        return directMessageRepository.findUnreadForRecipient(me).stream()
+                .limit(50)
+                .map(m -> toMessageDto(m, me))
+                .toList();
+    }
+
+    @Transactional
+    public void markMessageRead(Long messageId, String token) {
+        AppUser me = authService.resolveUser(token);
+        directMessageRepository.markMessageRead(messageId, me);
+    }
+
+    @Transactional
+    public void markAllMessagesRead(String token) {
+        AppUser me = authService.resolveUser(token);
+        directMessageRepository.markAllReadForRecipient(me);
     }
 
     @Transactional

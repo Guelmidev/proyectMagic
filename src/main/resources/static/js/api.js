@@ -427,6 +427,15 @@ const Api = (() => {
           method: 'POST',
           body: { content }
         }),
+      getUnreadMessages: () => request('/api/social/unread-messages'),
+      markMessageRead: (messageId) =>
+        request(`/api/social/messages/${encodeURIComponent(messageId)}/read`, {
+          method: 'POST'
+        }),
+      markAllMessagesRead: () =>
+        request('/api/social/messages/read-all', {
+          method: 'POST'
+        }),
       getFriendCollection: (friendId) =>
         request(`/api/social/friends/${encodeURIComponent(friendId)}/collection`),
       getFriendDecks: (friendId) =>

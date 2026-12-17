@@ -41,7 +41,7 @@ public class EmailService {
 
     public boolean sendPasswordResetEmail(String toEmail, String handle, String rawToken) {
         String resetLink = publicUrl.isEmpty()
-                ? "#reset-password/" + rawToken
+                ? "http://localhost:8080/#reset-password/" + rawToken
                 : publicUrl + "/#reset-password/" + rawToken;
 
         String subject = "Recuperar contraseña · CANJE MTG";

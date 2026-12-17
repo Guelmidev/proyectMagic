@@ -56,7 +56,7 @@ html {
 
 @media (min-width: 1536px) {
   html {
-    font-size: 16.5px;
+    font-size: 17px;
   }
 }
 
@@ -1236,4 +1236,168 @@ body {
 #market-table-wrap,
 #market-grid-wrap {
   overflow-anchor: none;
+}
+
+/* ==========================================================================
+   Escalado cómodo en escritorio al 100% de zoom (1366x768, 1440x900, 1920x1080)
+   ========================================================================== */
+@media (min-width: 1024px) {
+  body {
+    font-size: 1rem;
+  }
+
+  header {
+    min-height: 48px;
+    padding: 8px 18px;
+  }
+
+  .text-\[9px\] {
+    font-size: 0.6875rem;
+    line-height: 1.25;
+  }
+  .text-\[10px\] {
+    font-size: 0.75rem;
+    line-height: 1.35;
+  }
+  .text-\[11px\] {
+    font-size: 0.8125rem;
+    line-height: 1.4;
+  }
+  .text-xs {
+    font-size: 0.875rem;
+    line-height: 1.45;
+  }
+  .text-sm {
+    font-size: 0.9375rem;
+    line-height: 1.5;
+  }
+  .text-base {
+    font-size: 1.125rem;
+    line-height: 1.45;
+  }
+
+  .h-6 {
+    height: 1.875rem;
+  }
+  .h-7 {
+    height: 2.125rem;
+  }
+  .h-8 {
+    height: 2.375rem;
+  }
+  .h-9 {
+    height: 2.625rem;
+  }
+
+  .ui-icon {
+    width: 17px;
+    height: 17px;
+  }
+
+  .market-ticker-bar {
+    height: 36px;
+  }
+  .market-ticker-label {
+    font-size: 11px;
+    padding: 0 14px;
+  }
+  .market-ticker-item {
+    height: 36px;
+    padding: 0 14px;
+    font-size: 12.5px;
+  }
+  .market-ticker-set,
+  .market-ticker-delta {
+    font-size: 11px;
+  }
+
+  .app-shell {
+    grid-template-columns: 244px minmax(0, 1fr);
+    min-height: calc(100vh - 84px);
+  }
+  .sidebar-panel {
+    padding: 16px;
+    gap: 18px;
+  }
+  .main-stage {
+    padding: 20px 24px;
+  }
+  .nav-btn {
+    font-size: 0.9rem;
+    padding: 9px 12px;
+    gap: 10px;
+  }
+
+  .market-split,
+  .deck-split {
+    grid-template-columns: minmax(0, 1fr) 296px;
+    gap: 20px;
+  }
+  .sticky-inspector {
+    top: 64px;
+  }
+  .carousel-item {
+    flex: 0 0 226px;
+  }
+  .mtg-thumb-frame {
+    width: 36px;
+    height: 50px;
+    min-width: 36px;
+  }
+  .deck-spoiler-grid {
+    grid-template-columns: repeat(auto-fill, minmax(186px, 1fr));
+    gap: 14px;
+  }
+  .collection-cards-grid {
+    grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+    gap: 14px;
+  }
+  .market-cards-grid {
+    grid-template-columns: repeat(auto-fill, minmax(198px, 1fr));
+    gap: 14px;
+  }
+  .deck-boxes-grid {
+    grid-template-columns: repeat(auto-fill, minmax(285px, 1fr));
+    gap: 1.15rem;
+  }
+  .qty-btn {
+    min-width: 32px;
+    min-height: 32px;
+    font-size: 0.875rem;
+  }
+  .mana-pip {
+    width: 19px;
+    height: 19px;
+    font-size: 11px;
+  }
+  .status-badge,
+  .validation-pill {
+    font-size: 0.72rem;
+    padding: 3px 8px;
+  }
+  .chat-bubble {
+    font-size: 0.875rem;
+    padding: 0.625rem 0.875rem;
+  }
+}
+
+@media (min-width: 1536px) {
+  .app-shell {
+    grid-template-columns: 256px minmax(0, 1fr);
+  }
+  .main-stage {
+    padding: 24px 30px;
+  }
+  .market-split,
+  .deck-split {
+    grid-template-columns: minmax(0, 1fr) 316px;
+    gap: 22px;
+  }
+  .carousel-item {
+    flex: 0 0 238px;
+  }
+  .card-page-grid {
+    grid-template-columns: 330px minmax(0, 1fr);
+    gap: 24px;
+  }
 }

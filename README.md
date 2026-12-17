@@ -35,7 +35,18 @@ Desde la carpeta `proyectMagic`:
   - **JDBC URL:** `jdbc:h2:file:./data/canjemtg`
   - **User / Password:** los definidos en tu `application-local.properties`
 
-### Usuario de prueba precargado
-- **Correo:** `coleccionista@canje.gg` (o `@usuario_mtg`)
-- **Contraseña:** `canje123`
-- También puedes navegar directamente en **modo invitado** o registrar una cuenta nueva desde la interfaz.
+### Variables de entorno (Google OAuth2 y Correo)
+
+Configura estas variables en tu `application-local.properties`, archivo `.env` o variables de entorno del servidor:
+
+- **Google OAuth2:**
+  - `GOOGLE_CLIENT_ID`: ID de cliente OAuth 2.0 de Google Cloud Console (habilita el inicio de sesión con Google Identity Services).
+  - `GOOGLE_CLIENT_SECRET`: Secreto de cliente OAuth 2.0 (reservado para flujos server-side).
+  - `GOOGLE_REDIRECT_URI`: URI de redirección autorizada (por defecto `http://localhost:8080/api/auth/google/callback`).
+- **Correo transaccional (recuperación y confirmación de contraseña):**
+  - `RESEND_API_KEY` o `BREVO_API_KEY`: clave API del proveedor elegido. Si no se configuran en desarrollo local, el enlace y el código de recuperación se imprimen en la consola del servidor (`[MAIL-DEV]`).
+  - `MAIL_FROM`: remitente (por defecto `CANJE MTG <onboarding@resend.dev>`).
+  - `APP_PUBLIC_URL`: URL pública base de la aplicación (ej. `http://localhost:8080`).
+- **Cuenta inicial de administrador:**
+  - `OG_ADMIN_HANDLE`, `OG_ADMIN_EMAIL`, `OG_ADMIN_PASSWORD` (almacenada siempre con hash BCrypt).
+  - `SEED_DEMO_USERS=false` por defecto para no crear usuarios de demostración adicionales.
