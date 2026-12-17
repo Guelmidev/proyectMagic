@@ -5249,14 +5249,36 @@ async function addCardToInventory() {
   }
 }
 
-const INV_QTY_DEBOUNCE_MS = 800;
+const INV_QTY_DEBOUNCE_MS = 1000;
+const INV_REORDER_DEBOUNCE_MS = 2200;
 const inventoryDebounceTimers = new Map();
 const inventoryPendingTargets = new Map();
+let inventoryReorderTimer = null;
+let inventoryInFlightSaves = 0;
 
 function clearInventoryDebounceTimers() {
   inventoryDebounceTimers.forEach(t => clearTimeout(t));
   inventoryDebounceTimers.clear();
   inventoryPendingTargets.clear();
+  if (inventoryReorderTimer) {
+    clearTimeout(inventoryReorderTimer);
+    inventoryReorderTimer = null;
+  }
+}
+
+function scheduleInventoryReorder() {
+  if (inventoryReorderTimer) {
+    clearTimeout(inventoryReorderTimer);
+  }
+  inventoryReorderTimer = setTimeout(async () => {
+    inventoryReorderTimer = null;
+    if (inventoryDebounceTimers.size > 0 || inventoryInFlightSaves > 0) {
+      scheduleInventoryReorder();
+      return;
+    }
+    renderInventoryModule();
+    if (decks.length) await loadDecks();
+  }, INV_REORDER_DEBOUNCE_MS);
 }
 
 function applyPendingInventoryOptimisticOverrides(data) {
@@ -5352,6 +5374,9 @@ async function stepInventoryQty(itemId, nextQty, cardName = '', delta = null) {
       updateInventoryDomOptimistically(item, clamped);
     }
 
+    // Reiniciar el temporizador global de reordenado cada vez que se toca cualquier carta
+    scheduleInventoryReorder();
+
     if (inventoryDebounceTimers.has(numId)) {
       clearTimeout(inventoryDebounceTimers.get(numId));
     }
@@ -5360,18 +5385,17 @@ async function stepInventoryQty(itemId, nextQty, cardName = '', delta = null) {
       inventoryDebounceTimers.delete(numId);
       const finalQty = inventoryPendingTargets.get(numId) ?? clamped;
       inventoryPendingTargets.delete(numId);
+      inventoryInFlightSaves++;
       try {
         const fresh = normalizeInventoryResponse(await Api.inventory.updateQty(numId, finalQty));
         inventoryData = applyPendingInventoryOptimisticOverrides(fresh);
-        if (inventoryDebounceTimers.size === 0) {
-          renderInventoryModule();
-          if (decks.length) await loadDecks();
-        }
       } catch (err) {
         showToast(err.message || 'No se pudo actualizar la cantidad.', 'error');
-        if (inventoryDebounceTimers.size === 0) {
+        if (inventoryDebounceTimers.size === 0 && inventoryInFlightSaves <= 1) {
           await loadInventory();
         }
+      } finally {
+        inventoryInFlightSaves = Math.max(0, inventoryInFlightSaves - 1);
       }
     }, INV_QTY_DEBOUNCE_MS);
     inventoryDebounceTimers.set(numId, timer);
