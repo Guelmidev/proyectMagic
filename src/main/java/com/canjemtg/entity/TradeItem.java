@@ -45,11 +45,29 @@ public class TradeItem {
     @Column(precision = 10, scale = 2)
     private BigDecimal priceEur;
 
+    @Builder.Default
+    private Integer quantity = 1;
+
     public TradeItem(TradeProposal tradeProposal, Card card, String side, String conditionGrade, BigDecimal priceEur) {
+        this(tradeProposal, card, side, conditionGrade, priceEur, 1);
+    }
+
+    public TradeItem(
+            TradeProposal tradeProposal,
+            Card card,
+            String side,
+            String conditionGrade,
+            BigDecimal priceEur,
+            int quantity) {
         this.tradeProposal = tradeProposal;
         this.card = card;
         this.side = side;
         this.conditionGrade = conditionGrade;
         this.priceEur = priceEur;
+        this.quantity = Math.max(1, quantity);
+    }
+
+    public int getEffectiveQuantity() {
+        return quantity != null && quantity > 0 ? quantity : 1;
     }
 }

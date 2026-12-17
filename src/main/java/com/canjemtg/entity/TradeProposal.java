@@ -54,6 +54,11 @@ public class TradeProposal {
     @Builder.Default
     private LocalDateTime createdAt = LocalDateTime.now();
 
+    private LocalDateTime resolvedAt;
+
+    @Column(length = 400)
+    private String note;
+
     @Builder.Default
     @OneToMany(mappedBy = "tradeProposal", cascade = CascadeType.ALL, orphanRemoval = true, fetch = FetchType.EAGER)
     private List<TradeItem> items = new ArrayList<>();

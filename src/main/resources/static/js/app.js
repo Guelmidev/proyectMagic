@@ -22,7 +22,7 @@ const FORMAT_RULES = {
 const SYNTAX_CHIPS = ['c:w', 'c:u', 'c:b', 'c:r', 'c:g', 't:creature', 'cmc<=2', 'f:commander', 'e:mh3', 'is:foil'];
 
 const MODULE_LABELS = {
-  mercado: 'Mercado',
+  mercado: 'Explorador',
   mazos: 'Mazos',
   intercambios: 'Intercambios',
   coleccion: 'Mi Colección',
@@ -899,8 +899,18 @@ async function applyHashRoute(rawHash) {
 // ============================================================================
 // 1. GESTIÓN DE 2 TEMAS (TIZA Y JADE / CARBÓN Y SALVIA)
 // ============================================================================
-function setTheme(themeKey, silent = false) {
-  if (!THEMES[themeKey]) themeKey = 'tiza';
+function getSystemTheme() {
+  try {
+    if (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) {
+      return 'carbon';
+    }
+  } catch (e) {}
+  return 'tiza';
+}
+
+function setTheme(themeKey, silent = false, opts = {}) {
+  const persist = opts.persist !== false;
+  if (!THEMES[themeKey]) themeKey = getSystemTheme();
   activeTheme = themeKey;
   document.documentElement.setAttribute('data-theme', themeKey);
 
@@ -910,9 +920,11 @@ function setTheme(themeKey, silent = false) {
     btn.setAttribute('aria-pressed', act ? 'true' : 'false');
   });
 
-  try {
-    localStorage.setItem(THEME_STORAGE_KEY, themeKey);
-  } catch (e) {}
+  if (persist) {
+    try {
+      localStorage.setItem(THEME_STORAGE_KEY, themeKey);
+    } catch (e) {}
+  }
 
   if (activeModule === 'coleccion') renderPortfolioChart();
   if (!silent) showToast(`Tema aplicado: ${THEMES[themeKey]}`, 'info');
@@ -1777,7 +1789,7 @@ function renderCarousel() {
           </div>
           <div class="flex items-center justify-between pt-1.5 border-t border-ui">
             <span class="mono-num text-xs font-bold text-main">${formatEur(c.priceEur)}</span>
-            <button data-action="add-cart" data-card-id="${Number(c.id)}" class="px-2 py-1 rounded-[4px] btn-acc mono-num text-[10px] font-semibold cursor-pointer">+ Cesta</button>
+            <button data-action="add-cart" data-card-id="${Number(c.id)}" class="px-2 py-1 rounded-[4px] btn-acc mono-num text-[10px] font-semibold cursor-pointer">+ Bandeja</button>
           </div>
         </div>
       </article>
@@ -2067,7 +2079,7 @@ function renderMarketTable() {
           <td class="py-2 px-3 mono-num text-xs text-right font-semibold" style="color:${trendCol}">${trendStr}</td>
           <td class="py-2 px-3 mono-num text-xs text-right font-bold text-main">${formatEur(c.priceEur)}</td>
           <td class="py-2 px-3.5 text-right">
-            <button data-action="add-cart" data-card-id="${escapeHtml(cardKey)}" class="px-2.5 py-1 rounded-[4px] btn-acc mono-num text-[11px] font-semibold cursor-pointer">+ Cesta</button>
+            <button data-action="add-cart" data-card-id="${escapeHtml(cardKey)}" class="px-2.5 py-1 rounded-[4px] btn-acc mono-num text-[11px] font-semibold cursor-pointer">+ Bandeja</button>
           </td>
         </tr>
       `;
@@ -2106,7 +2118,7 @@ function renderMarketTable() {
             </div>
             <div class="flex items-center justify-between pt-1 border-t border-ui">
               <span class="mono-num text-xs font-bold text-main">${formatEur(c.priceEur)}</span>
-              <button data-action="add-cart" data-card-id="${escapeHtml(cardKey)}" class="px-2 py-1 rounded-[4px] btn-acc mono-num text-[10px] font-semibold cursor-pointer">+ Cesta</button>
+              <button data-action="add-cart" data-card-id="${escapeHtml(cardKey)}" class="px-2 py-1 rounded-[4px] btn-acc mono-num text-[10px] font-semibold cursor-pointer">+ Bandeja</button>
             </div>
           </div>
         </article>
@@ -2282,7 +2294,7 @@ async function openCardDetailModal(cardKey) {
                       data-cond="${escapeHtml(o.conditionGrade || 'NM')}"
                       data-price="${Number(o.priceEur || 0)}"
                       class="px-2 py-0.5 rounded-[3px] btn-acc mono-num text-[10px] cursor-pointer"
-                    >+ Cesta</button>
+                    >+ Bandeja</button>
                   </div>
                 </div>
               `).join('')}
@@ -2460,7 +2472,7 @@ async function openCardPage(cardIdOrKey, opts = {}) {
                             data-cond="${escapeHtml(o.conditionGrade || 'NM')}"
                             data-price="${Number(o.priceEur || 0)}"
                             class="px-2.5 py-1 rounded-[4px] btn-acc mono-num text-[10px] font-semibold cursor-pointer"
-                          >+ Cesta</button>
+                          >+ Bandeja</button>
                         </td>
                       </tr>
                     `).join('') : `
@@ -2722,7 +2734,7 @@ async function runScryfallSearch() {
                   <button data-action="import-scryfall" data-idx="${idx}" data-target="catalog" class="w-full py-1 rounded-[4px] btn-acc mono-num text-[10px] font-semibold cursor-pointer">+ Importar al catálogo</button>
                 `}
                 <div class="grid grid-cols-2 gap-1">
-                  <button data-action="import-scryfall" data-idx="${idx}" data-target="cart" class="py-1 rounded-[4px] bg-alt border border-ui hover:border-[var(--accent)] mono-num text-[10px] text-main cursor-pointer">+ Cesta</button>
+                  <button data-action="import-scryfall" data-idx="${idx}" data-target="cart" class="py-1 rounded-[4px] bg-alt border border-ui hover:border-[var(--accent)] mono-num text-[10px] text-main cursor-pointer">+ Bandeja</button>
                   <button data-action="import-scryfall" data-idx="${idx}" data-target="${scryfallContext === 'deck' ? 'inventory' : 'deck'}" class="py-1 rounded-[4px] bg-main border border-ui hover:border-[var(--accent)] mono-num text-[10px] text-main cursor-pointer">${scryfallContext === 'deck' ? '+ Col.' : '+ Mazo'}</button>
                 </div>
               </div>
@@ -4688,8 +4700,41 @@ function selectMissingPartnerTradeCards() {
   showToast(`Seleccionadas ${matching.length} carta(s) faltantes de tu mazo activo.`, 'success');
 }
 
+let tradeSubTab = 'workbench';
+const selectedMyTradeQty = new Map();
+const selectedTheirTradeQty = new Map();
+
+function setTradeSubTab(tab) {
+  tradeSubTab = tab === 'ledger' ? 'ledger' : 'workbench';
+  document.querySelectorAll('.trade-subtab-btn').forEach(btn => {
+    const act = btn.getAttribute('data-ttab') === tradeSubTab;
+    btn.classList.toggle('is-active', act);
+    btn.setAttribute('aria-selected', act ? 'true' : 'false');
+  });
+  const wbPanel = document.getElementById('trade-workbench-panel');
+  const ledgerPanel = document.getElementById('trade-ledger-panel');
+  if (wbPanel) wbPanel.classList.toggle('hidden', tradeSubTab !== 'workbench');
+  if (ledgerPanel) ledgerPanel.classList.toggle('hidden', tradeSubTab !== 'ledger');
+  if (tradeSubTab === 'ledger') {
+    renderTradeProposals();
+  }
+}
+
+function getTradeCardQty(side, cardId, maxQty = 1) {
+  const map = side === 'my' ? selectedMyTradeQty : selectedTheirTradeQty;
+  const raw = map.get(String(cardId)) ?? 1;
+  return Math.max(1, Math.min(Math.max(1, Number(maxQty || 1)), Number(raw || 1)));
+}
+
+function setTradeCardQty(side, cardId, qty, maxQty = 1) {
+  const map = side === 'my' ? selectedMyTradeQty : selectedTheirTradeQty;
+  const clamped = Math.max(1, Math.min(Math.max(1, Number(maxQty || 1)), parseInt(qty, 10) || 1));
+  map.set(String(cardId), clamped);
+  renderTradeWorkbench();
+}
+
 function renderTradeWorkbench() {
-  const partner = tradeWorkbench.partnerHandle || '@iker_mtg';
+  const partner = tradeWorkbench.partnerHandle || '@amigo';
   document.getElementById('trade-partner-title').textContent = partner;
   document.getElementById('trade-partner-offer').textContent = partner;
   document.getElementById('trade-partner-folder').textContent = partner;
@@ -4723,8 +4768,10 @@ function renderTradeWorkbench() {
   const mySelected = tradeWorkbench.myCards.filter(c => selectedMyTradeIds.has(String(c.cardId)));
   const theirSelected = tradeWorkbench.theirCards.filter(c => selectedTheirTradeIds.has(String(c.cardId)));
 
-  const mySum = mySelected.reduce((a, b) => a + Number(b.priceEur || 0), 0);
-  const theirSum = theirSelected.reduce((a, b) => a + Number(b.priceEur || 0), 0);
+  const mySum = mySelected.reduce((a, b) => a + Number(b.priceEur || 0) * getTradeCardQty('my', b.cardId, b.availableQty), 0);
+  const theirSum = theirSelected.reduce((a, b) => a + Number(b.priceEur || 0) * getTradeCardQty('their', b.cardId, b.availableQty), 0);
+  const myTotalQty = mySelected.reduce((a, b) => a + getTradeCardQty('my', b.cardId, b.availableQty), 0);
+  const theirTotalQty = theirSelected.reduce((a, b) => a + getTradeCardQty('their', b.cardId, b.availableQty), 0);
   const total = Math.max(0.01, mySum + theirSum);
   const diff = mySum - theirSum;
   const maxSide = Math.max(mySum, theirSum);
@@ -4732,8 +4779,8 @@ function renderTradeWorkbench() {
 
   document.getElementById('trade-my-total').textContent = formatEur(mySum);
   document.getElementById('trade-their-total').textContent = formatEur(theirSum);
-  document.getElementById('trade-my-count').textContent = `${mySelected.length} activas`;
-  document.getElementById('trade-their-count').textContent = `${theirSelected.length} activas`;
+  document.getElementById('trade-my-count').textContent = `${myTotalQty} ${myTotalQty === 1 ? 'copia' : 'copias'}`;
+  document.getElementById('trade-their-count').textContent = `${theirTotalQty} ${theirTotalQty === 1 ? 'copia' : 'copias'}`;
   document.getElementById('trade-bar-my').style.width = `${(mySum / total) * 100}%`;
   document.getElementById('trade-bar-their').style.width = `${(theirSum / total) * 100}%`;
 
@@ -4758,12 +4805,15 @@ function renderTradeWorkbench() {
       el.innerHTML = '';
       return;
     }
-    el.innerHTML = list.map(c => `
+    el.innerHTML = list.map(c => {
+      const q = getTradeCardQty(side, c.cardId, c.availableQty);
+      return `
       <span class="trade-sel-chip inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[3px] bg-surf border border-ui mono-num text-[10px] text-main">
-        <span class="truncate max-w-[140px]">${escapeHtml(c.name)}</span>
+        <span class="truncate max-w-[140px]">${q > 1 ? `${q}x ` : ''}${escapeHtml(c.name)}</span>
         <button type="button" data-action="remove-trade-chip" data-side="${side}" data-card-id="${Number(c.cardId)}" aria-label="Quitar ${escapeHtml(c.name)}" class="text-mut hover:text-[var(--neg)] cursor-pointer leading-none">×</button>
       </span>
-    `).join('');
+    `;
+    }).join('');
     el.classList.remove('hidden');
   };
   renderChips(mySelected, 'my', 'trade-my-selected-chips');
@@ -4788,8 +4838,13 @@ function renderTradeWorkbench() {
     const selSet = side === 'my' ? selectedMyTradeIds : selectedTheirTradeIds;
     return list.map(c => {
       const checked = selSet.has(String(c.cardId));
+      const avail = Math.max(1, Number(c.availableQty || 1));
+      const qty = getTradeCardQty(side, c.cardId, avail);
       const needed = side === 'their' && missingSet.has((c.name || '').toLowerCase());
       const checkboxId = `trade-cb-${side}-${Number(c.cardId)}`;
+      const qtySelector = (checked && avail > 1)
+        ? `<input type="number" min="1" max="${avail}" value="${qty}" data-change-action="trade-qty" data-side="${side}" data-card-id="${Number(c.cardId)}" data-max-qty="${avail}" aria-label="Cantidad a cambiar" class="w-12 h-6 px-1 rounded-[3px] bg-main border border-[var(--accent)] mono-num text-[11px] text-main text-center" />`
+        : '';
       return `
         <div class="px-3.5 py-2.5 flex items-center justify-between gap-2 hover:bg-[var(--surface-2)]/60">
           <div class="flex items-center gap-2.5 min-w-0 flex-1">
@@ -4798,14 +4853,16 @@ function renderTradeWorkbench() {
             <label for="${checkboxId}" class="min-w-0 flex-1 cursor-pointer">
               <div class="flex items-center gap-1.5 flex-wrap">
                 <span class="text-xs font-semibold text-main truncate">${escapeHtml(c.name)}</span>
+                ${avail > 1 ? `<span class="mono-num text-[9px] px-1 py-0.5 rounded-[3px] solid-badge">x${avail} disp.</span>` : ''}
                 ${needed ? '<span class="mono-num text-[9px] font-bold px-1.5 py-0.5 rounded-[3px] bg-acc-soft">Te falta en mazo</span>' : ''}
               </div>
               <div class="mono-num text-[10px] text-mut">[${escapeHtml(c.setCode)}] · ${escapeHtml(c.conditionGrade || 'NM')}</div>
             </label>
           </div>
           <div class="flex items-center gap-2 shrink-0">
+            ${qtySelector}
             <button data-action="open-detail" data-card-id="${Number(c.cardId)}" class="px-2 py-0.5 rounded-[3px] bg-main border border-ui hover:border-[var(--accent)] mono-num text-[10px] text-mut hover:text-main cursor-pointer">Ficha</button>
-            <span class="mono-num text-xs font-bold text-main">${formatEur(c.priceEur)}</span>
+            <span class="mono-num text-xs font-bold text-main">${formatEur(Number(c.priceEur || 0) * (checked ? qty : 1))}</span>
           </div>
         </div>
       `;
@@ -4818,52 +4875,243 @@ function renderTradeWorkbench() {
   renderTradeProposals();
 }
 
+function formatTradeCode(id) {
+  return `#TR-${String(Number(id || 0)).padStart(4, '0')}`;
+}
+
+function getViewerTradeSides(p) {
+  const isReceived = String(p.direction || 'SENT').toUpperCase() === 'RECEIVED';
+  const counterpart = isReceived ? (p.proposerHandle || '@amigo') : (p.partnerHandle || '@amigo');
+  const myItems = Array.isArray(p.myCardItems) && p.myCardItems.length
+    ? p.myCardItems
+    : (Array.isArray(p.myCardNames) ? p.myCardNames.map(name => ({ name, quantity: 1, setCode: '', conditionGrade: 'NM', priceEur: 0 })) : []);
+  const theirItems = Array.isArray(p.theirCardItems) && p.theirCardItems.length
+    ? p.theirCardItems
+    : (Array.isArray(p.theirCardNames) ? p.theirCardNames.map(name => ({ name, quantity: 1, setCode: '', conditionGrade: 'NM', priceEur: 0 })) : []);
+
+  // Siempre orientado desde el usuario actual: "gave" = lo que tú entregaste, "received" = lo que tú recibiste
+  const gaveItems = isReceived ? theirItems : myItems;
+  const receivedItems = isReceived ? myItems : theirItems;
+  const gaveTotal = isReceived ? Number(p.theirTotal || 0) : Number(p.myTotal || 0);
+  const receivedTotal = isReceived ? Number(p.myTotal || 0) : Number(p.theirTotal || 0);
+  const gaveCount = isReceived ? Number(p.theirItemsCount || gaveItems.length) : Number(p.myItemsCount || gaveItems.length);
+  const receivedCount = isReceived ? Number(p.myItemsCount || receivedItems.length) : Number(p.theirItemsCount || receivedItems.length);
+  return { isReceived, counterpart, gaveItems, receivedItems, gaveTotal, receivedTotal, gaveCount, receivedCount };
+}
+
+function copyTradeSummaryToClipboard(proposalId) {
+  const p = (tradeWorkbench.proposals || []).find(item => Number(item.id) === Number(proposalId));
+  if (!p) return;
+  const { counterpart, gaveItems, receivedItems, gaveTotal, receivedTotal } = getViewerTradeSides(p);
+  const status = String(p.status || 'PENDIENTE').toUpperCase();
+  const statusTxt = status === 'ACEPTADO' ? 'Completado' : (status === 'RECHAZADO' ? 'Rechazado' : 'Pendiente');
+  const fmtItems = (items) => items.map(it =>
+    `  - ${it.quantity || 1}x ${it.name}${it.setCode ? ` [${it.setCode}]` : ''} (${it.conditionGrade || 'NM'}) · ${formatEur(Number(it.priceEur || 0) * Number(it.quantity || 1))}`
+  ).join('\n');
+  const lines = [
+    `CANJE · MTG — Intercambio ${formatTradeCode(p.id)} (${statusTxt})`,
+    `Con: ${counterpart} · Fecha: ${formatDateShort(p.resolvedAt || p.createdAt)}`,
+    `Entregaste (${formatEur(gaveTotal)}):`,
+    fmtItems(gaveItems),
+    `Recibiste (${formatEur(receivedTotal)}):`,
+    fmtItems(receivedItems)
+  ];
+  if (p.note) lines.push(`Nota: ${p.note}`);
+  const text = lines.join('\n');
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(text)
+      .then(() => showToast(`Resumen ${formatTradeCode(p.id)} copiado al portapapeles.`, 'success'))
+      .catch(() => showToast('No se pudo copiar al portapapeles.', 'error'));
+  } else {
+    showToast('Copiado no soportado en este navegador.', 'info');
+  }
+}
+
+function exportTradeLedgerCsv() {
+  const proposals = tradeWorkbench.proposals || [];
+  if (!proposals.length) {
+    showToast('No hay intercambios para exportar.', 'info');
+    return;
+  }
+  const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+  const header = ['codigo', 'fecha', 'fecha_cierre', 'estado', 'amigo', 'entregaste_cartas', 'entregaste_eur', 'recibiste_cartas', 'recibiste_eur', 'nota'];
+  const rows = proposals.map(p => {
+    const { counterpart, gaveItems, receivedItems, gaveTotal, receivedTotal } = getViewerTradeSides(p);
+    const fmt = (arr) => arr.map(i => `${i.quantity || 1}x ${i.name}${i.setCode ? ` [${i.setCode}]` : ''}`).join(' | ');
+    return [
+      formatTradeCode(p.id),
+      p.createdAt || '',
+      p.resolvedAt || '',
+      p.status || '',
+      counterpart,
+      fmt(gaveItems),
+      gaveTotal.toFixed(2),
+      fmt(receivedItems),
+      receivedTotal.toFixed(2),
+      p.note || ''
+    ].map(esc).join(',');
+  });
+  const blob = new Blob([[header.join(','), ...rows].join('\n')], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `registro-intercambios-canje-mtg.csv`;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+  showToast('Registro de intercambios exportado en CSV.', 'success');
+}
+
 function renderTradeProposals() {
   const proposals = tradeWorkbench.proposals || [];
-  document.getElementById('trade-proposals-count').textContent =
-    `${proposals.length} ${proposals.length === 1 ? 'propuesta' : 'propuestas'}`;
+
+  // Actualizar badge y KPIs globales del Registro de Intercambios
+  const tabBadge = document.getElementById('trade-ledger-tab-badge');
+  if (tabBadge) tabBadge.textContent = String(proposals.length);
+
+  const completed = proposals.filter(p => String(p.status || '').toUpperCase() === 'ACEPTADO');
+  const pending = proposals.filter(p => String(p.status || '').toUpperCase() === 'PENDIENTE');
+  let totalCardsExchanged = 0;
+  let totalVolumeEur = 0;
+  const partnerCounts = new Map();
+  completed.forEach(p => {
+    const side = getViewerTradeSides(p);
+    totalCardsExchanged += side.gaveCount + side.receivedCount;
+    totalVolumeEur += (side.gaveTotal + side.receivedTotal) / 2;
+    partnerCounts.set(side.counterpart, (partnerCounts.get(side.counterpart) || 0) + 1);
+  });
+  const topPartners = Array.from(partnerCounts.entries())
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 2)
+    .map(([h, c]) => `${h} (${c})`)
+    .join(', ');
+
+  const kpiComp = document.getElementById('trade-kpi-completed');
+  const kpiPend = document.getElementById('trade-kpi-pending');
+  const kpiCards = document.getElementById('trade-kpi-cards');
+  const kpiVol = document.getElementById('trade-kpi-volume');
+  const kpiPartners = document.getElementById('trade-kpi-partners');
+  if (kpiComp) kpiComp.textContent = String(completed.length);
+  if (kpiPend) kpiPend.textContent = `${pending.length} ${pending.length === 1 ? 'pendiente' : 'pendientes'}`;
+  if (kpiCards) kpiCards.textContent = String(totalCardsExchanged);
+  if (kpiVol) kpiVol.textContent = `Volumen ref. ${formatEur(totalVolumeEur)}`;
+  if (kpiPartners) kpiPartners.textContent = topPartners || '—';
+
+  // Poblar filtro de amigos dinámicamente conservando selección
+  const partnerFilterEl = document.getElementById('trade-ledger-partner-filter');
+  if (partnerFilterEl) {
+    const currentVal = partnerFilterEl.value || 'ALL';
+    const uniquePartners = Array.from(new Set(proposals.map(p => getViewerTradeSides(p).counterpart)))
+      .sort((a, b) => a.localeCompare(b));
+    partnerFilterEl.innerHTML = `<option value="ALL">Amigo: Todos</option>` +
+      uniquePartners.map(h => `<option value="${escapeHtml(h)}" ${h === currentVal ? 'selected' : ''}>${escapeHtml(h)}</option>`).join('');
+  }
+
+  // Aplicar filtros
+  const query = (document.getElementById('trade-ledger-search')?.value || '').trim().toLowerCase();
+  const statusFilter = document.getElementById('trade-ledger-status-filter')?.value || 'ALL';
+  const partnerFilter = partnerFilterEl?.value || 'ALL';
+
+  const filtered = proposals.filter(p => {
+    const status = String(p.status || 'PENDIENTE').toUpperCase();
+    if (statusFilter !== 'ALL' && status !== statusFilter) return false;
+    const side = getViewerTradeSides(p);
+    if (partnerFilter !== 'ALL' && side.counterpart.toLowerCase() !== partnerFilter.toLowerCase()) return false;
+    if (query) {
+      const code = formatTradeCode(p.id).toLowerCase();
+      const allNames = [...side.gaveItems, ...side.receivedItems].map(i => `${i.name} ${i.setCode || ''}`).join(' ').toLowerCase();
+      const note = String(p.note || '').toLowerCase();
+      if (!code.includes(query) && !side.counterpart.toLowerCase().includes(query) && !allNames.includes(query) && !note.includes(query)) {
+        return false;
+      }
+    }
+    return true;
+  });
+
+  const countEl = document.getElementById('trade-proposals-count');
+  if (countEl) {
+    countEl.textContent = `${filtered.length} de ${proposals.length} ${proposals.length === 1 ? 'registro' : 'registros'}`;
+  }
 
   const listEl = document.getElementById('trade-proposals-list');
-  if (!proposals.length) {
-    listEl.innerHTML = `<div class="p-6 text-center text-xs text-mut">Aún no tienes propuestas enviadas ni recibidas.</div>`;
+  if (!listEl) return;
+  if (!filtered.length) {
+    listEl.innerHTML = `<div class="bg-surf border border-ui rounded-[6px] p-8 text-center text-xs text-mut">${proposals.length ? 'Ningún intercambio coincide con los filtros activos.' : 'Aún no tienes intercambios registrados. Propón un cambio en la Mesa de Cambio para empezar tu historial.'}</div>`;
     return;
   }
 
-  listEl.innerHTML = proposals.map(p => {
+  const renderSideList = (items) => {
+    if (!items.length) return '<div class="text-[11px] text-mut py-2">Sin cartas</div>';
+    return items.map(it => {
+      const qty = Math.max(1, Number(it.quantity || 1));
+      const lineTotal = Number(it.priceEur || 0) * qty;
+      return `
+        <div class="flex items-center justify-between gap-2 py-1.5 border-b border-ui last:border-b-0">
+          <div class="flex items-center gap-2 min-w-0">
+            ${it.imageSmallUrl ? `<div class="mtg-thumb-frame cursor-pointer" data-action="open-detail" data-card-id="${Number(it.cardId || 0)}">${buildCardImageHtml(it, 'small')}</div>` : ''}
+            <div class="min-w-0">
+              <div class="text-xs font-semibold text-main truncate">${qty > 1 ? `<span class="text-acc mono-num">${qty}x</span> ` : ''}${escapeHtml(it.name)}</div>
+              <div class="mono-num text-[10px] text-mut">${it.setCode ? `[${escapeHtml(it.setCode)}] · ` : ''}${escapeHtml(it.conditionGrade || 'NM')}</div>
+            </div>
+          </div>
+          <span class="mono-num text-xs font-semibold text-main shrink-0">${formatEur(lineTotal)}</span>
+        </div>
+      `;
+    }).join('');
+  };
+
+  listEl.innerHTML = filtered.map(p => {
     const status = String(p.status || 'PENDIENTE').toUpperCase();
-    const isReceived = String(p.direction || 'SENT').toUpperCase() === 'RECEIVED';
+    const statusLabel = status === 'ACEPTADO' ? 'COMPLETADO' : status;
     const statusCls = status === 'ACEPTADO'
       ? 'status-aceptado'
       : (status === 'RECHAZADO' ? 'status-rechazado' : 'status-pendiente');
+    const { isReceived, counterpart, gaveItems, receivedItems, gaveTotal, receivedTotal, gaveCount, receivedCount } = getViewerTradeSides(p);
     const dirBadge = isReceived
       ? '<span class="mono-num text-[9px] font-bold uppercase px-1.5 py-0.5 rounded-[3px] bg-acc-soft text-acc">Recibida</span>'
       : '<span class="mono-num text-[9px] font-bold uppercase px-1.5 py-0.5 rounded-[3px] bg-alt border border-ui text-mut">Enviada</span>';
-    const counterpart = isReceived ? (p.proposerHandle || '@jugador') : (p.partnerHandle || '@jugador');
-    const myList = Array.isArray(p.myCardNames) ? p.myCardNames : [];
-    const theirList = Array.isArray(p.theirCardNames) ? p.theirCardNames : [];
-    const offerSummary = isReceived
-      ? `${escapeHtml(counterpart)} ofrece: <strong class="text-main">${p.myItemsCount ?? 0} cartas (${formatEur(p.myTotal)})</strong> · Pide tuyas: <strong class="text-main">${p.theirItemsCount ?? 0} cartas (${formatEur(p.theirTotal)})</strong>`
-      : `Tu oferta: <strong class="text-main">${p.myItemsCount ?? 0} cartas (${formatEur(p.myTotal)})</strong> · Pides de ${escapeHtml(counterpart)}: <strong class="text-main">${p.theirItemsCount ?? 0} cartas (${formatEur(p.theirTotal)})</strong>`;
-    const namesDetail = (myList.length || theirList.length)
-      ? `<div class="mono-num text-[10px] text-mut truncate">${escapeHtml(myList.slice(0, 3).join(', '))}${myList.length > 3 ? '…' : ''} ⇄ ${escapeHtml(theirList.slice(0, 3).join(', '))}${theirList.length > 3 ? '…' : ''}</div>`
-      : '';
+    const dateLine = p.resolvedAt
+      ? `Cerrado: ${formatDateShort(p.resolvedAt)}`
+      : `Creado: ${formatDateShort(p.createdAt)}`;
+
     return `
-      <div class="px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 bg-surf">
-        <div class="space-y-0.5 min-w-0 flex-1">
+      <article class="bg-surf border border-ui rounded-[6px] overflow-hidden">
+        <div class="px-4 py-2.5 bg-alt border-b border-ui flex flex-wrap items-center justify-between gap-2">
           <div class="flex items-center gap-2 flex-wrap">
-            <span class="mono-num text-xs font-bold text-main">#${escapeHtml(p.id)} · ${isReceived ? `De ${escapeHtml(counterpart)}` : `Para ${escapeHtml(counterpart)}`}</span>
+            <span class="mono-num text-xs font-bold text-main">${formatTradeCode(p.id)}</span>
+            <span class="text-xs font-semibold text-acc">${escapeHtml(counterpart)}</span>
             ${dirBadge}
-            <span class="status-badge ${statusCls}">${escapeHtml(status)}</span>
-            <span class="mono-num text-[10px] text-mut">${formatDateShort(p.createdAt)}</span>
+            <span class="status-badge ${statusCls}">${escapeHtml(statusLabel)}</span>
+            <span class="mono-num text-[10px] text-mut">${dateLine}</span>
           </div>
-          <div class="mono-num text-[11px] text-mut">${offerSummary}</div>
-          ${namesDetail}
+          <div class="flex items-center gap-1.5 flex-wrap">
+            <span class="mono-num text-[11px] font-semibold px-2 py-0.5 rounded-[4px] solid-badge">${formatEur(gaveTotal)} ⇄ ${formatEur(receivedTotal)}</span>
+            <button type="button" data-action="copy-trade-summary" data-proposal-id="${Number(p.id)}" class="px-2 py-1 rounded-[4px] bg-surf border border-ui hover:border-[var(--accent)] mono-num text-[10px] font-medium text-main cursor-pointer">Copiar resumen</button>
+            ${p.canAccept ? `<button data-action="trade-status" data-proposal-id="${Number(p.id)}" data-status="ACEPTADO" class="px-2.5 py-1 rounded-[4px] btn-acc mono-num text-[10px] font-semibold cursor-pointer">Aceptar e intercambiar</button>` : ''}
+            ${p.canReject ? `<button data-action="trade-status" data-proposal-id="${Number(p.id)}" data-status="RECHAZADO" class="px-2.5 py-1 rounded-[4px] bg-main border border-ui hover:border-[var(--neg)] mono-num text-[10px] text-mut hover:text-[var(--neg)] cursor-pointer">${isReceived ? 'Rechazar' : 'Cancelar'}</button>` : ''}
+          </div>
         </div>
-        <div class="flex items-center gap-1.5 shrink-0">
-          ${p.canAccept ? `<button data-action="trade-status" data-proposal-id="${Number(p.id)}" data-status="ACEPTADO" class="px-2.5 py-1 rounded-[4px] btn-acc mono-num text-[10px] font-semibold cursor-pointer">Aceptar e intercambiar</button>` : ''}
-          ${p.canReject ? `<button data-action="trade-status" data-proposal-id="${Number(p.id)}" data-status="RECHAZADO" class="px-2.5 py-1 rounded-[4px] bg-main border border-ui hover:border-[var(--neg)] mono-num text-[10px] text-mut hover:text-[var(--neg)] cursor-pointer">${isReceived ? 'Rechazar' : 'Cancelar'}</button>` : ''}
+
+        <div class="grid grid-cols-1 md:grid-cols-2 divide-y md:divide-y-0 md:divide-x divide-[var(--border)]">
+          <div class="p-3.5 space-y-1.5">
+            <div class="flex items-center justify-between mono-num text-[10px] font-bold uppercase">
+              <span style="color:var(--neg);">↑ Entregaste (${gaveCount})</span>
+              <span class="text-main">${formatEur(gaveTotal)}</span>
+            </div>
+            <div>${renderSideList(gaveItems)}</div>
+          </div>
+          <div class="p-3.5 space-y-1.5">
+            <div class="flex items-center justify-between mono-num text-[10px] font-bold uppercase">
+              <span style="color:var(--pos);">↓ Recibiste (${receivedCount})</span>
+              <span class="text-main">${formatEur(receivedTotal)}</span>
+            </div>
+            <div>${renderSideList(receivedItems)}</div>
+          </div>
         </div>
-      </div>
+
+        ${p.note ? `<div class="px-4 py-2 bg-main border-t border-ui mono-num text-[11px] text-mut"><strong class="text-main">Nota:</strong> ${escapeHtml(p.note)}</div>` : ''}
+      </article>
     `;
   }).join('');
 }
@@ -4872,9 +5120,19 @@ async function proposeTrade() {
   const myCardIds = Array.from(selectedMyTradeIds).map(Number);
   const theirCardIds = Array.from(selectedTheirTradeIds).map(Number);
   if (!myCardIds.length || !theirCardIds.length) {
-    showToast('Selecciona al menos una carta en cada lado para proponer el trueque.');
+    showToast('Selecciona al menos una carta en cada lado para proponer el intercambio.');
     return;
   }
+  const myItems = myCardIds.map(id => {
+    const card = tradeWorkbench.myCards.find(c => Number(c.cardId) === id);
+    return { cardId: id, quantity: getTradeCardQty('my', id, card?.availableQty || 1) };
+  });
+  const theirItems = theirCardIds.map(id => {
+    const card = tradeWorkbench.theirCards.find(c => Number(c.cardId) === id);
+    return { cardId: id, quantity: getTradeCardQty('their', id, card?.availableQty || 1) };
+  });
+  const noteInput = document.getElementById('trade-note-input');
+  const note = (noteInput?.value || '').trim();
 
   const btn = document.getElementById('propose-trade-btn');
   await withButtonLock(btn, 'Enviando...', async () => {
@@ -4882,12 +5140,21 @@ async function proposeTrade() {
       await Api.trades.create({
         partnerHandle: tradeWorkbench.partnerHandle,
         myCardIds,
-        theirCardIds
+        theirCardIds,
+        myItems,
+        theirItems,
+        note: note || null
       });
-      showToast(`Propuesta enviada a ${tradeWorkbench.partnerHandle}.`);
+      if (noteInput) noteInput.value = '';
+      selectedMyTradeIds.clear();
+      selectedTheirTradeIds.clear();
+      selectedMyTradeQty.clear();
+      selectedTheirTradeQty.clear();
+      showToast(`Propuesta enviada a ${tradeWorkbench.partnerHandle}.`, 'success');
       await loadTradeWorkbench();
+      setTradeSubTab('ledger');
     } catch (err) {
-      showToast(err.message || 'No se pudo enviar la propuesta.');
+      showToast(err.message || 'No se pudo enviar la propuesta.', 'error');
     }
   });
 }
@@ -5185,7 +5452,7 @@ function renderWishlistGrid() {
           <div class="px-2 py-1.5 bg-surf border-t border-ui flex-1 flex flex-col justify-between gap-1.5">
             <button data-action="open-detail" data-card-id="${Number(c.id)}" class="w-full text-left text-[11px] font-semibold text-main hover:text-[var(--accent)] truncate cursor-pointer" title="${escapeHtml(c.name)}">${escapeHtml(c.name)}</button>
             <div class="flex items-center justify-between gap-1 pt-1 border-t border-ui">
-              <button data-action="add-cart" data-card-id="${Number(c.id)}" class="flex-1 py-1 rounded-[3px] btn-acc mono-num text-[10px] font-semibold cursor-pointer">+ Cesta</button>
+              <button data-action="add-cart" data-card-id="${Number(c.id)}" class="flex-1 py-1 rounded-[3px] btn-acc mono-num text-[10px] font-semibold cursor-pointer">+ Bandeja</button>
               <button type="button" data-action="toggle-wishlist" data-card-id="${Number(c.id)}" data-from="wishlist" title="Quitar de deseados" aria-label="Quitar ${escapeHtml(c.name)} de deseados" class="qty-btn rounded-[3px] bg-main border border-ui hover:border-[var(--neg)] mono-num text-[11px] text-mut hover:text-[var(--neg)] cursor-pointer">×</button>
             </div>
           </div>
@@ -5249,8 +5516,8 @@ async function addCardToInventory() {
   }
 }
 
-const INV_QTY_DEBOUNCE_MS = 1000;
-const INV_REORDER_DEBOUNCE_MS = 2200;
+const INV_QTY_DEBOUNCE_MS = 900;
+const INV_REORDER_DEBOUNCE_MS = 1250;
 const inventoryDebounceTimers = new Map();
 const inventoryPendingTargets = new Map();
 let inventoryReorderTimer = null;
@@ -5976,10 +6243,10 @@ async function addToCart(cardKey, opts = {}) {
     cartData = await Api.cart.addItem(payload);
     renderCart();
     triggerCartAddFeedback(null, { pulseHeader: true });
-    showToast(`Añadida: ${card?.name || 'Carta'} (${formatEur(payload.unitPrice)} · ${payload.seller})`, 'success');
+    showToast(`Añadida a Bandeja: ${card?.name || 'Carta'} (${formatEur(payload.unitPrice)})`, 'success');
   } catch (err) {
     resetCartAddFeedback(triggerBtn);
-    showToast(err.message || 'No se pudo añadir a la cesta.', 'error');
+    showToast(err.message || 'No se pudo añadir a la bandeja.', 'error');
   }
 }
 
@@ -6017,44 +6284,32 @@ function renderCart() {
   }
   lastCartCount = totalUnits;
 
-  const grouped = {};
-  items.forEach(item => {
-    const seller = item.seller || 'MadridSingles';
-    if (!grouped[seller]) grouped[seller] = [];
-    grouped[seller].push(item);
-  });
-
-  const sellerNames = Object.keys(grouped);
-  const sellerCount = cartData.sellerCount ?? sellerNames.length;
-  document.getElementById('cart-sellers-summary').textContent =
-    `${sellerCount} ${sellerCount === 1 ? 'vendedor' : 'vendedores'} · ${totalUnits} cartas`;
+  const summaryEl = document.getElementById('cart-sellers-summary');
+  if (summaryEl) {
+    summaryEl.textContent = `${items.length} ${items.length === 1 ? 'carta distinta' : 'cartas distintas'} · ${totalUnits} ${totalUnits === 1 ? 'copia' : 'copias'}`;
+  }
 
   const container = document.getElementById('cart-items-container');
   if (!items.length) {
     container.innerHTML = `
       <div class="py-12 px-4 text-center space-y-3">
-        <div class="text-xs text-mut">Tu cesta está vacía.</div>
-        <button type="button" data-action="go-market-from-cart" class="px-3 py-1.5 rounded-[4px] btn-acc mono-num text-[11px] font-semibold cursor-pointer">Explorar Mercado</button>
+        <div class="text-xs text-mut">Tu bandeja está vacía. Añade cartas desde el Explorador o Mazos para guardarlas en lote en Mi Colección.</div>
+        <button type="button" data-action="go-market-from-cart" class="px-3 py-1.5 rounded-[4px] btn-acc mono-num text-[11px] font-semibold cursor-pointer">Ir al Explorador</button>
       </div>
     `;
   } else {
-    container.innerHTML = sellerNames.map(seller => `
-      <div class="border border-ui rounded-[5px] overflow-hidden bg-main">
-        <div class="px-2.5 py-1.5 bg-alt border-b border-ui flex items-center justify-between mono-num text-[10px]">
-          <span class="font-bold text-main">${escapeHtml(seller)}</span>
-          <span class="text-mut">Envío €2,50</span>
-        </div>
-        <div class="divide-y divide-[var(--border)]">
-          ${grouped[seller].map(item => {
-            const cardForImg = findCardByKey(item.cardId) || item;
-            const lineSubtotal = Number(item.unitPrice || 0) * Number(item.quantity || 0);
-            return `
+    container.innerHTML = `
+      <div class="border border-ui rounded-[5px] overflow-hidden bg-main divide-y divide-[var(--border)]">
+        ${items.map(item => {
+          const cardForImg = findCardByKey(item.cardId) || item;
+          const lineSubtotal = Number(item.unitPrice || 0) * Number(item.quantity || 0);
+          return `
             <div class="p-2.5 flex items-center justify-between gap-2">
               <div class="flex items-center gap-2 min-w-0">
                 <div class="mtg-thumb-frame">${buildCardImageHtml(cardForImg, 'small')}</div>
                 <div class="min-w-0">
                   <div class="text-xs font-semibold text-main truncate">${escapeHtml(item.name)}</div>
-                  <div class="mono-num text-[10px] text-mut">[${escapeHtml(item.setCode)}] · ${escapeHtml(item.conditionGrade || 'NM')} · ${formatEur(item.unitPrice)}/u</div>
+                  <div class="mono-num text-[10px] text-mut">[${escapeHtml(item.setCode)}] · ${escapeHtml(item.conditionGrade || 'NM')} · Ref. ${formatEur(item.unitPrice)}/u</div>
                   <div class="mono-num text-[11px] font-bold text-acc">${formatEur(lineSubtotal)}</div>
                 </div>
               </div>
@@ -6065,26 +6320,30 @@ function renderCart() {
               </div>
             </div>
           `;
-          }).join('')}
-        </div>
+        }).join('')}
       </div>
-    `).join('');
+    `;
   }
 
-  document.getElementById('cart-subtotal').textContent = formatEur(cartData.subtotal);
-  document.getElementById('cart-pkg-count').textContent = String(cartData.packageCount ?? sellerNames.length);
-  document.getElementById('cart-shipping').textContent = formatEur(cartData.shippingCost);
-  document.getElementById('cart-total').textContent = formatEur(cartData.total);
+  const estimatedMarketValue = cartData.subtotal ?? items.reduce((acc, it) => acc + Number(it.unitPrice || 0) * Number(it.quantity || 0), 0);
+  const subEl = document.getElementById('cart-subtotal');
+  const pkgEl = document.getElementById('cart-pkg-count');
+  const shipEl = document.getElementById('cart-shipping');
+  const totEl = document.getElementById('cart-total');
+  if (subEl) subEl.textContent = formatEur(estimatedMarketValue);
+  if (pkgEl) pkgEl.textContent = String(totalUnits);
+  if (shipEl) shipEl.textContent = formatEur(0);
+  if (totEl) totEl.textContent = formatEur(estimatedMarketValue);
 }
 
 async function checkoutOrder() {
   if (!cartData.items || !cartData.items.length) {
-    showToast('Añade alguna carta antes de tramitar.');
+    showToast('Añade alguna carta a la bandeja antes de guardar.');
     return;
   }
 
   const btn = document.getElementById('checkout-btn');
-  await withButtonLock(btn, 'Tramitando...', async () => {
+  await withButtonLock(btn, 'Guardando en colección...', async () => {
     try {
       const res = await Api.cart.checkout();
       if (res.cart) {
@@ -6094,9 +6353,9 @@ async function checkoutOrder() {
       await Promise.all([loadInventory(), loadOrders()]);
       if (decks.length) await loadDecks();
       openCartDrawer(false);
-      showToast(res.message || `Pedido #${res.orderId} completado: cartas añadidas a Mi Colección.`, 'success');
+      showToast(`Lote #${res.orderId || ''} guardado: cartas añadidas a Mi Colección.`.trim(), 'success');
     } catch (err) {
-      showToast(err.message || 'Error al tramitar el pedido.', 'error');
+      showToast(err.message || 'Error al guardar el lote en Mi Colección.', 'error');
     }
   });
 }
@@ -6421,13 +6680,30 @@ function handleCommandPaletteInput(rawVal) {
 document.addEventListener('DOMContentLoaded', async () => {
   loadUserPrefs();
 
-  let savedTheme = 'tiza';
+  let savedTheme = null;
   try {
     const t = localStorage.getItem(THEME_STORAGE_KEY);
     if (t && THEMES[t]) savedTheme = t;
   } catch (e) {}
 
-  setTheme(savedTheme, true);
+  if (savedTheme) {
+    setTheme(savedTheme, true, { persist: true });
+  } else {
+    setTheme(getSystemTheme(), true, { persist: false });
+  }
+
+  try {
+    const mq = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)');
+    if (mq && typeof mq.addEventListener === 'function') {
+      mq.addEventListener('change', (ev) => {
+        try {
+          const manual = localStorage.getItem(THEME_STORAGE_KEY);
+          if (manual && THEMES[manual]) return;
+        } catch (e) {}
+        setTheme(ev.matches ? 'carbon' : 'tiza', true, { persist: false });
+      });
+    }
+  } catch (e) {}
   updateMarketSearchClearBtn();
 
   // Listeners del modal de confirmación accesible
@@ -6847,6 +7123,27 @@ document.addEventListener('DOMContentLoaded', async () => {
         actionEl.dataset.cardName || '',
         actionEl.dataset.delta !== undefined ? Number(actionEl.dataset.delta) : null
       );
+    } else if (action === 'set-trade-subtab') {
+      setTradeSubTab(actionEl.dataset.ttab || 'workbench');
+    } else if (action === 'open-trade-ledger') {
+      switchModule('intercambios').then(() => setTradeSubTab('ledger'));
+    } else if (action === 'open-friend-trades') {
+      const h = actionEl.dataset.friendHandle || '';
+      switchModule('intercambios').then(() => {
+        setTradeSubTab('ledger');
+        const sel = document.getElementById('trade-ledger-partner-filter');
+        if (sel && h) {
+          sel.value = h;
+          renderTradeProposals();
+        }
+      });
+    } else if (action === 'copy-trade-summary') {
+      if (actionEl.dataset.proposalId) copyTradeSummaryToClipboard(Number(actionEl.dataset.proposalId));
+    } else if (action === 'export-trades-csv') {
+      exportTradeLedgerCsv();
+    } else if (action === 'open-notif-trade') {
+      if (actionEl.dataset.notifId) markNotificationRead(actionEl.dataset.notifId);
+      switchModule('intercambios').then(() => setTradeSubTab('ledger'));
     } else if (action === 'set-notif-filter') {
       setNotificationFilter(actionEl.dataset.nfilter || 'all');
     } else if (action === 'mark-all-notifs-read') {
@@ -6886,6 +7183,8 @@ document.addEventListener('DOMContentLoaded', async () => {
     const action = el.dataset.changeAction;
     if (action === 'toggle-trade') {
       toggleTradeCard(el.dataset.side || 'my', Number(el.dataset.cardId));
+    } else if (action === 'trade-qty') {
+      setTradeCardQty(el.dataset.side || 'my', Number(el.dataset.cardId), el.value, Number(el.dataset.maxQty || 1));
     } else if (action === 'inv-set') {
       setInventoryQty(Number(el.dataset.itemId), el.value, el.dataset.cardName || '');
     } else if (action === 'import-csv-file') {
@@ -7060,7 +7359,12 @@ let socialChatSeq = 0;
 let socialWs = null;
 let socialWsReconnectTimer = null;
 let socialWsHeartbeatTimer = null;
-let socialWsReconnectDelay = 2000;
+let socialWsPongTimer = null;
+let socialWsFallbackChatTimer = null;
+let socialWsFallbackNotifTimer = null;
+let socialWsReconnectDelay = 1500;
+let socialWsState = 'disconnected'; // 'connected' | 'reconnecting' | 'disconnected'
+let socialWsHasConnectedOnce = false;
 let onlineFriendIds = new Set();
 let typingFriendTimers = new Map();
 let unreadChatByFriend = new Map();
@@ -7068,13 +7372,83 @@ let activeChatMessages = [];
 let lastTypingSentAt = 0;
 let stopTypingTimer = null;
 
+function stopSocialFallbackPolling() {
+  if (socialWsFallbackChatTimer) {
+    clearInterval(socialWsFallbackChatTimer);
+    socialWsFallbackChatTimer = null;
+  }
+  if (socialWsFallbackNotifTimer) {
+    clearInterval(socialWsFallbackNotifTimer);
+    socialWsFallbackNotifTimer = null;
+  }
+}
+
+function startSocialFallbackPolling() {
+  if (!currentUser.loggedIn || !Api.getToken()) return;
+  if (!socialWsFallbackChatTimer) {
+    socialWsFallbackChatTimer = setInterval(() => {
+      if (socialWs && socialWs.readyState === WebSocket.OPEN) {
+        stopSocialFallbackPolling();
+        return;
+      }
+      if (!currentUser.loggedIn || document.hidden) return;
+      if (activeModule === 'amigos' && activeChatFriendId && !activeFriendCollection) {
+        refreshActiveChatSilently();
+      }
+    }, 5000);
+  }
+  if (!socialWsFallbackNotifTimer) {
+    socialWsFallbackNotifTimer = setInterval(() => {
+      if (socialWs && socialWs.readyState === WebSocket.OPEN) {
+        stopSocialFallbackPolling();
+        return;
+      }
+      if (!currentUser.loggedIn || document.hidden) return;
+      loadSocialOverview();
+    }, 15000);
+  }
+}
+
+async function refreshActiveChatSilently() {
+  if (!currentUser.loggedIn || !activeChatFriendId) return;
+  const fid = Number(activeChatFriendId);
+  try {
+    const msgs = await Api.social.getMessages(fid);
+    if (String(activeChatFriendId) !== String(fid) || !Array.isArray(msgs)) return;
+    const prevLastId = activeChatMessages.length ? activeChatMessages[activeChatMessages.length - 1].id : null;
+    const nextLastId = msgs.length ? msgs[msgs.length - 1].id : null;
+    if (msgs.length !== activeChatMessages.length || prevLastId !== nextLastId) {
+      activeChatMessages = msgs;
+      renderSocialChatMessages(activeChatMessages);
+    }
+  } catch (e) {
+    // ignore silent poll errors
+  }
+}
+
+async function syncRealtimeAfterReconnect() {
+  if (!currentUser.loggedIn || !Api.getToken()) return;
+  await loadSocialOverview();
+  if (activeModule === 'amigos' && activeChatFriendId && !activeFriendCollection) {
+    await refreshActiveChatSilently();
+  }
+  if (activeModule === 'intercambios') {
+    await loadTradeWorkbench();
+  }
+}
+
 function disconnectSocialWebSocket() {
   clearTimeout(socialWsReconnectTimer);
   clearInterval(socialWsHeartbeatTimer);
+  clearTimeout(socialWsPongTimer);
   clearTimeout(stopTypingTimer);
+  stopSocialFallbackPolling();
   socialWsReconnectTimer = null;
   socialWsHeartbeatTimer = null;
-  socialWsReconnectDelay = 2000;
+  socialWsPongTimer = null;
+  socialWsReconnectDelay = 1500;
+  socialWsState = 'disconnected';
+  socialWsHasConnectedOnce = false;
   onlineFriendIds.clear();
   typingFriendTimers.forEach(t => clearTimeout(t));
   typingFriendTimers.clear();
@@ -7099,6 +7473,9 @@ function connectSocialWebSocket() {
     return;
   }
 
+  socialWsState = 'reconnecting';
+  updateActiveChatHeaderStatus();
+
   const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
   const wsUrl = `${proto}//${window.location.host}/ws/social?token=${encodeURIComponent(token)}`;
   try {
@@ -7106,19 +7483,47 @@ function connectSocialWebSocket() {
     socialWs = ws;
 
     ws.onopen = () => {
-      socialWsReconnectDelay = 2000;
+      if (socialWs !== ws) return;
+      const wasReconnect = socialWsHasConnectedOnce;
+      socialWsHasConnectedOnce = true;
+      socialWsReconnectDelay = 1500;
+      socialWsState = 'connected';
+      stopSocialFallbackPolling();
+      updateActiveChatHeaderStatus();
+
       clearInterval(socialWsHeartbeatTimer);
+      clearTimeout(socialWsPongTimer);
       socialWsHeartbeatTimer = setInterval(() => {
-        if (ws.readyState === WebSocket.OPEN) {
+        if (ws.readyState !== WebSocket.OPEN) return;
+        try {
           ws.send(JSON.stringify({ type: 'ping' }));
+          clearTimeout(socialWsPongTimer);
+          socialWsPongTimer = setTimeout(() => {
+            // Conexión zombi detectada (sin pong en 6s): forzar reconexión limpia
+            if (socialWs === ws) {
+              try { ws.close(); } catch (e) {}
+            }
+          }, 6000);
+        } catch (e) {
+          try { ws.close(); } catch (err) {}
         }
-      }, 25000);
+      }, 15000);
+
+      if (wasReconnect) {
+        syncRealtimeAfterReconnect();
+      }
     };
 
     ws.onmessage = (event) => {
       let data = null;
       try { data = JSON.parse(event.data); } catch (e) { return; }
       if (!data || !data.type) return;
+
+      if (data.type === 'pong') {
+        clearTimeout(socialWsPongTimer);
+        socialWsPongTimer = null;
+        return;
+      }
 
       if (data.type === 'presence_snapshot') {
         onlineFriendIds = new Set((data.onlineUserIds || []).map(String));
@@ -7176,30 +7581,83 @@ function connectSocialWebSocket() {
           showToast(`Nuevo mensaje de ${msg.senderHandle}`, 'info');
         }
       } else if (data.type === 'social_update') {
-        if (data.event === 'friend_accepted') {
+        if (data.event === 'friend_request' && data.friendshipId) {
+          const fromHandle = data.fromHandle || 'Un jugador';
           addLiveNotification({
-            id: `accepted-${Date.now()}`,
+            id: `req-${data.friendshipId}`,
             category: 'friend',
-            subType: 'accepted',
-            title: 'Solicitud de amistad aceptada',
-            body: 'Ya podéis ver vuestras colecciones, mazos y chatear en tiempo real.',
+            subType: 'request',
+            title: `Solicitud de amistad de ${fromHandle}`,
+            body: `${fromHandle} quiere conectar contigo para compartir colección, mazos y cambios.`,
+            friendshipId: Number(data.friendshipId),
+            friendId: data.fromUserId ? Number(data.fromUserId) : null,
             createdAt: new Date().toISOString()
           });
+          showToast(`Solicitud de amistad de ${fromHandle}`, 'info');
+        } else if (data.event === 'friend_accepted') {
+          const fromHandle = data.fromHandle ? `${data.fromHandle} aceptó tu solicitud` : 'Solicitud de amistad aceptada';
+          addLiveNotification({
+            id: `accepted-${data.friendshipId || Date.now()}`,
+            category: 'friend',
+            subType: 'accepted',
+            title: fromHandle,
+            body: 'Ya podéis ver vuestras colecciones, mazos, chatear e intercambiar cartas.',
+            createdAt: new Date().toISOString()
+          });
+          showToast(fromHandle, 'success');
         }
         loadSocialOverview();
+      } else if (data.type === 'trade_update') {
+        const actor = data.actorHandle || 'Un amigo';
+        const status = String(data.status || 'PENDIENTE').toUpperCase();
+        const pid = data.proposalId ? `#TR-${String(data.proposalId).padStart(4, '0')}` : '';
+        let title = `Actualización de intercambio ${pid}`.trim();
+        let body = data.summary || '';
+        if (data.event === 'trade_created') {
+          title = `Nueva propuesta de cambio de ${actor} ${pid}`.trim();
+          body = body || 'Revisa las cartas propuestas y acepta o rechaza en Intercambios.';
+          showToast(`Propuesta de cambio recibida de ${actor}`, 'info');
+        } else if (status === 'ACEPTADO') {
+          title = `${actor} aceptó el intercambio ${pid}`.trim();
+          body = body || 'Las cartas se han transferido entre vuestras colecciones y quedaron registradas.';
+          showToast(`Intercambio ${pid} completado con ${actor}`, 'success');
+          loadInventory();
+        } else if (status === 'RECHAZADO') {
+          title = `${actor} rechazó el intercambio ${pid}`.trim();
+          body = body || 'La propuesta ha quedado archivada en tu Registro de Intercambios.';
+          showToast(`Intercambio ${pid} rechazado por ${actor}`, 'info');
+        }
+        addLiveNotification({
+          id: `trade-${data.proposalId || Date.now()}-${status}`,
+          category: 'trade',
+          proposalId: data.proposalId ? Number(data.proposalId) : null,
+          title,
+          body,
+          createdAt: new Date().toISOString()
+        });
+        if (activeModule === 'intercambios') {
+          loadTradeWorkbench();
+        }
       }
     };
 
     ws.onclose = () => {
       clearInterval(socialWsHeartbeatTimer);
+      clearTimeout(socialWsPongTimer);
       socialWsHeartbeatTimer = null;
+      socialWsPongTimer = null;
       if (socialWs === ws) socialWs = null;
       if (currentUser.loggedIn && Api.getToken()) {
+        socialWsState = 'reconnecting';
+        updateActiveChatHeaderStatus();
+        startSocialFallbackPolling();
         clearTimeout(socialWsReconnectTimer);
         socialWsReconnectTimer = setTimeout(() => {
-          socialWsReconnectDelay = Math.min(30000, socialWsReconnectDelay * 2);
+          socialWsReconnectDelay = Math.min(20000, Math.round(socialWsReconnectDelay * 1.6));
           connectSocialWebSocket();
         }, socialWsReconnectDelay);
+      } else {
+        socialWsState = 'disconnected';
       }
     };
 
@@ -7207,9 +7665,40 @@ function connectSocialWebSocket() {
       try { ws.close(); } catch (e) {}
     };
   } catch (e) {
-    // ignore WS init errors on restricted environments
+    socialWsState = 'reconnecting';
+    startSocialFallbackPolling();
   }
 }
+
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden || !currentUser.loggedIn || !Api.getToken()) return;
+  if (!socialWs || socialWs.readyState !== WebSocket.OPEN) {
+    socialWsReconnectDelay = 1500;
+    connectSocialWebSocket();
+    syncRealtimeAfterReconnect();
+  } else {
+    // Ping inmediato al volver a la pestaña para comprobar si el socket sigue vivo
+    try {
+      socialWs.send(JSON.stringify({ type: 'ping' }));
+      clearTimeout(socialWsPongTimer);
+      socialWsPongTimer = setTimeout(() => {
+        if (socialWs) {
+          try { socialWs.close(); } catch (e) {}
+        }
+      }, 4500);
+    } catch (e) {
+      connectSocialWebSocket();
+    }
+    syncRealtimeAfterReconnect();
+  }
+});
+
+window.addEventListener('online', () => {
+  if (!currentUser.loggedIn || !Api.getToken()) return;
+  socialWsReconnectDelay = 1500;
+  connectSocialWebSocket();
+  syncRealtimeAfterReconnect();
+});
 
 function sendTypingSignal(isTyping) {
   if (!socialWs || socialWs.readyState !== WebSocket.OPEN || !activeChatFriendId) return;
@@ -7239,12 +7728,15 @@ function updateActiveChatHeaderStatus() {
   const statusEl = document.getElementById('social-chat-live-status');
   if (!statusEl || !activeChatFriendId) return;
   const fid = String(activeChatFriendId);
+  const connBadge = socialWsState === 'connected'
+    ? '<span class="ml-2 mono-num text-[10px] text-mut" title="Conexión en tiempo real activa">· En vivo</span>'
+    : '<span class="ml-2 mono-num text-[10px]" style="color:var(--warn);" title="Reconectando tiempo real (sondeo de respaldo activo)">· Reconectando...</span>';
   if (typingFriendTimers.has(fid)) {
-    statusEl.innerHTML = '<span class="text-acc font-semibold">escribiendo...</span>';
+    statusEl.innerHTML = `<span class="text-acc font-semibold">escribiendo...</span>${connBadge}`;
   } else if (onlineFriendIds.has(fid)) {
-    statusEl.innerHTML = '<span style="color:var(--pos);">● En línea</span>';
+    statusEl.innerHTML = `<span style="color:var(--pos);">● En línea</span>${connBadge}`;
   } else {
-    statusEl.innerHTML = '<span class="text-mut">○ Desconectado</span>';
+    statusEl.innerHTML = `<span class="text-mut">○ Desconectado</span>${connBadge}`;
   }
 }
 
@@ -7691,6 +8183,11 @@ async function openFriendCollection(friendId, opts = {}) {
     const decksTabBtn = document.getElementById('fcol-decks-tab-btn');
     if (decksTabBtn) {
       decksTabBtn.textContent = `Mazos (${Number(u.decksCount || 0)})`;
+    }
+    const tradeBtn = document.getElementById('fcol-trade-ledger-btn');
+    if (tradeBtn) {
+      tradeBtn.classList.toggle('hidden', Boolean(u.isMe));
+      tradeBtn.dataset.friendHandle = String(u.handle || '');
     }
     const chatBtn = document.getElementById('fcol-chat-btn');
     if (chatBtn) {
@@ -8629,7 +9126,7 @@ function updateNotificationsBellBadge() {
 }
 
 function setNotificationFilter(filter) {
-  notificationFilter = ['unread', 'friend', 'message'].includes(filter) ? filter : 'all';
+  notificationFilter = ['unread', 'friend', 'message', 'trade'].includes(filter) ? filter : 'all';
   document.querySelectorAll('.notif-filter-btn').forEach(btn => {
     const act = btn.getAttribute('data-nfilter') === notificationFilter;
     btn.classList.toggle('is-active', act);
@@ -8685,6 +9182,7 @@ function renderNotificationsView() {
     if (notificationFilter === 'unread') return !n.read;
     if (notificationFilter === 'friend') return n.category === 'friend';
     if (notificationFilter === 'message') return n.category === 'message';
+    if (notificationFilter === 'trade') return n.category === 'trade';
     return true;
   });
 
@@ -8697,7 +9195,9 @@ function renderNotificationsView() {
     const isUnread = !n.read;
     const catBadge = n.category === 'message'
       ? '<span class="mono-num text-[9px] font-bold uppercase px-1.5 py-0.5 rounded-[3px] bg-acc-soft text-acc">Mensaje</span>'
-      : '<span class="mono-num text-[9px] font-bold uppercase px-1.5 py-0.5 rounded-[3px] bg-alt border border-ui text-main">Amistad</span>';
+      : (n.category === 'trade'
+        ? '<span class="mono-num text-[9px] font-bold uppercase px-1.5 py-0.5 rounded-[3px] solid-badge text-acc">Intercambio</span>'
+        : '<span class="mono-num text-[9px] font-bold uppercase px-1.5 py-0.5 rounded-[3px] bg-alt border border-ui text-main">Amistad</span>');
     const stateDot = isUnread
       ? '<span class="inline-block w-2 h-2 rounded-full shrink-0" style="background:var(--accent);" title="No leída"></span>'
       : '<span class="inline-block w-2 h-2 rounded-full shrink-0 bg-[var(--border)]" title="Leída"></span>';
@@ -8711,6 +9211,10 @@ function renderNotificationsView() {
     } else if (n.category === 'message' && n.friendId) {
       actionsHtml = `
         <button type="button" data-action="open-notif-chat" data-notif-id="${escapeHtml(n.id)}" data-friend-id="${Number(n.friendId)}" class="px-2.5 py-1 rounded-[4px] btn-acc mono-num text-[10px] font-semibold cursor-pointer">Abrir chat</button>
+      `;
+    } else if (n.category === 'trade') {
+      actionsHtml = `
+        <button type="button" data-action="open-notif-trade" data-notif-id="${escapeHtml(n.id)}" class="px-2.5 py-1 rounded-[4px] btn-acc mono-num text-[10px] font-semibold cursor-pointer">Ver intercambio</button>
       `;
     } else if (n.category === 'friend') {
       actionsHtml = `

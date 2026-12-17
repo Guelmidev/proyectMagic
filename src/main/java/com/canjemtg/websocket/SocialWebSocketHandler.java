@@ -136,13 +136,30 @@ public class SocialWebSocketHandler extends TextWebSocketHandler {
     }
 
     public void pushSocialUpdate(Long targetUserId, String event) {
+        pushSocialUpdate(targetUserId, event, Map.of());
+    }
+
+    public void pushSocialUpdate(Long targetUserId, String event, Map<String, Object> extra) {
         if (targetUserId == null) {
             return;
         }
-        sendToUser(targetUserId, Map.of(
-                "type", "social_update",
-                "event", event != null ? event : "refresh"
-        ));
+        Map<String, Object> payload = new java.util.LinkedHashMap<>();
+        payload.put("type", "social_update");
+        payload.put("event", event != null ? event : "refresh");
+        if (extra != null && !extra.isEmpty()) {
+            payload.putAll(extra);
+        }
+        sendToUser(targetUserId, payload);
+    }
+
+    public void pushTradeUpdate(Long targetUserId, Map<String, Object> tradePayload) {
+        if (targetUserId == null || tradePayload == null) {
+            return;
+        }
+        Map<String, Object> payload = new java.util.LinkedHashMap<>();
+        payload.put("type", "trade_update");
+        payload.putAll(tradePayload);
+        sendToUser(targetUserId, payload);
     }
 
     private void sendToUser(Long userId, Object payload) {
@@ -150,24 +167,34 @@ public class SocialWebSocketHandler extends TextWebSocketHandler {
         if (userSessions == null || userSessions.isEmpty()) {
             return;
         }
-        for (WebSocketSession s : userSessions) {
-            sendJson(s, payload);
+        for (WebSocketSession s : new ArrayList<>(userSessions)) {
+            if (!s.isOpen()) {
+                userSessions.remove(s);
+                continue;
+            }
+            if (!sendJson(s, payload)) {
+                userSessions.remove(s);
+                closeQuietly(s, CloseStatus.SESSION_NOT_RELIABLE);
+            }
         }
     }
 
-    private void sendJson(WebSocketSession session, Object payload) {
+    private boolean sendJson(WebSocketSession session, Object payload) {
         if (session == null || !session.isOpen()) {
-            return;
+            return false;
         }
         try {
             String json = objectMapper.writeValueAsString(payload);
             synchronized (session) {
                 if (session.isOpen()) {
                     session.sendMessage(new TextMessage(json));
+                    return true;
                 }
             }
+            return false;
         } catch (Exception ex) {
             log.debug("No se pudo enviar evento WebSocket: {}", ex.getMessage());
+            return false;
         }
     }
 

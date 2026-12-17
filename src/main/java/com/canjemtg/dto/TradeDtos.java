@@ -17,6 +17,18 @@ public final class TradeDtos {
             String conditionGrade,
             BigDecimal priceEur,
             String imageSmallUrl,
+            String imageNormalUrl,
+            Integer availableQty) {
+    }
+
+    public record TradeLineItemDto(
+            Long cardId,
+            String name,
+            String setCode,
+            String conditionGrade,
+            BigDecimal priceEur,
+            Integer quantity,
+            String imageSmallUrl,
             String imageNormalUrl) {
     }
 
@@ -29,10 +41,14 @@ public final class TradeDtos {
             BigDecimal myTotal,
             BigDecimal theirTotal,
             LocalDateTime createdAt,
+            LocalDateTime resolvedAt,
+            String note,
             Integer myItemsCount,
             Integer theirItemsCount,
             List<String> myCardNames,
             List<String> theirCardNames,
+            List<TradeLineItemDto> myCardItems,
+            List<TradeLineItemDto> theirCardItems,
             boolean canAccept,
             boolean canReject) {
     }
@@ -45,10 +61,18 @@ public final class TradeDtos {
             List<TradeProposalDto> proposals) {
     }
 
+    public record TradeItemSelection(
+            Long cardId,
+            Integer quantity) {
+    }
+
     public record CreateTradeRequest(
             String partnerHandle,
             List<Long> myCardIds,
-            List<Long> theirCardIds) {
+            List<Long> theirCardIds,
+            List<TradeItemSelection> myItems,
+            List<TradeItemSelection> theirItems,
+            String note) {
     }
 
     public record UpdateTradeStatusRequest(

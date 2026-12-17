@@ -2,6 +2,8 @@ package com.canjemtg.service;
 
 import com.canjemtg.dto.TradeDtos.CreateTradeRequest;
 import com.canjemtg.dto.TradeDtos.TradeCardDto;
+import com.canjemtg.dto.TradeDtos.TradeItemSelection;
+import com.canjemtg.dto.TradeDtos.TradeLineItemDto;
 import com.canjemtg.dto.TradeDtos.TradeProposalDto;
 import com.canjemtg.dto.TradeDtos.TradeWorkbenchResponse;
 import com.canjemtg.dto.TradeDtos.UpdateTradeStatusRequest;
@@ -16,12 +18,15 @@ import com.canjemtg.repository.CardRepository;
 import com.canjemtg.repository.FriendshipRepository;
 import com.canjemtg.repository.InventoryItemRepository;
 import com.canjemtg.repository.TradeProposalRepository;
+import com.canjemtg.websocket.SocialWebSocketHandler;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.time.LocalDateTime;
 import java.util.ArrayList;
-import java.util.LinkedHashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
@@ -52,6 +57,7 @@ public class TradeService {
     private final AppUserRepository appUserRepository;
     private final FriendshipRepository friendshipRepository;
     private final AuthService authService;
+    private final SocialWebSocketHandler socialWebSocketHandler;
 
     @Transactional(readOnly = true)
     public TradeWorkbenchResponse getWorkbench(String token) {
@@ -80,12 +86,14 @@ public class TradeService {
         if (!inventory.isEmpty()) {
             myCards = inventory.stream()
                     .filter(inv -> inv.getCard() != null && inv.getQuantity() != null && inv.getQuantity() > 0)
-                    .map(inv -> toTradeCardDto(inv.getCard(), inv.getConditionGrade(), inv.getUnitPrice()))
+                    .map(inv -> toTradeCardDto(inv.getCard(), inv.getConditionGrade(),
+                            inv.getCard().getPriceEur() != null ? inv.getCard().getPriceEur() : inv.getUnitPrice(),
+                            inv.getQuantity()))
                     .toList();
         } else {
             myCards = cardRepository.findAll().stream()
                     .limit(6)
-                    .map(card -> toTradeCardDto(card, card.getConditionGrade(), card.getPriceEur()))
+                    .map(card -> toTradeCardDto(card, card.getConditionGrade(), card.getPriceEur(), 1))
                     .toList();
         }
 
@@ -95,22 +103,24 @@ public class TradeService {
             List<InventoryItem> partnerInv = inventoryItemRepository.findByOwnerOrderByIdAsc(partnerUserOpt.get());
             for (InventoryItem inv : partnerInv) {
                 if (inv.getCard() != null && inv.getQuantity() != null && inv.getQuantity() > 0) {
-                    theirCards.add(toTradeCardDto(inv.getCard(), inv.getConditionGrade(), inv.getUnitPrice()));
+                    theirCards.add(toTradeCardDto(inv.getCard(), inv.getConditionGrade(),
+                            inv.getCard().getPriceEur() != null ? inv.getCard().getPriceEur() : inv.getUnitPrice(),
+                            inv.getQuantity()));
                 }
             }
         }
-        if (theirCards.isEmpty()) {
+        if (theirCards.isEmpty() && partnerUserOpt.isEmpty()) {
             for (String cardName : PARTNER_SHOWCASE_NAMES) {
                 Optional<Card> found = cardRepository.findFirstByNameIgnoreCase(cardName);
                 found.ifPresent(card -> theirCards.add(
-                        toTradeCardDto(card, card.getConditionGrade(), card.getPriceEur())));
+                        toTradeCardDto(card, card.getConditionGrade(), card.getPriceEur(), 1)));
             }
         }
-        if (theirCards.isEmpty()) {
+        if (theirCards.isEmpty() && partnerUserOpt.isEmpty()) {
             cardRepository.findAll().stream()
                     .limit(6)
                     .forEach(card -> theirCards.add(
-                            toTradeCardDto(card, card.getConditionGrade(), card.getPriceEur())));
+                            toTradeCardDto(card, card.getConditionGrade(), card.getPriceEur(), 1)));
         }
 
         List<TradeProposalDto> proposals = tradeProposalRepository
@@ -124,17 +134,14 @@ public class TradeService {
 
     @Transactional
     public TradeProposalDto createProposal(CreateTradeRequest req, String token) {
-        List<Long> rawMyIds = (req != null && req.myCardIds() != null) ? req.myCardIds() : List.of();
-        List<Long> rawTheirIds = (req != null && req.theirCardIds() != null) ? req.theirCardIds() : List.of();
+        Map<Long, Integer> mySelections = normalizeSelections(
+                req != null ? req.myItems() : null,
+                req != null ? req.myCardIds() : null);
+        Map<Long, Integer> theirSelections = normalizeSelections(
+                req != null ? req.theirItems() : null,
+                req != null ? req.theirCardIds() : null);
 
-        Set<Long> myIds = rawMyIds.stream()
-                .filter(Objects::nonNull)
-                .collect(LinkedHashSet::new, Set::add, Set::addAll);
-        Set<Long> theirIds = rawTheirIds.stream()
-                .filter(Objects::nonNull)
-                .collect(LinkedHashSet::new, Set::add, Set::addAll);
-
-        if (myIds.isEmpty() || theirIds.isEmpty()) {
+        if (mySelections.isEmpty() || theirSelections.isEmpty()) {
             throw new ResponseStatusException(
                     HttpStatus.BAD_REQUEST,
                     "Debes seleccionar al menos una carta tuya y una carta del otro jugador");
@@ -151,34 +158,79 @@ public class TradeService {
                     "No puedes enviarte una propuesta de intercambio a ti mismo");
         }
 
+        String note = (req != null && req.note() != null && !req.note().isBlank())
+                ? req.note().trim().substring(0, Math.min(400, req.note().trim().length()))
+                : null;
+
         TradeProposal proposal = new TradeProposal();
         proposal.setProposer(user);
         proposal.setPartnerHandle(partner);
         proposal.setStatus("PENDIENTE");
+        proposal.setNote(note);
 
         BigDecimal myTotal = BigDecimal.ZERO;
-        for (Long cardId : myIds) {
-            Card card = cardRepository.findById(cardId)
-                    .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Carta no encontrada: " + cardId));
+        int myCount = 0;
+        for (Map.Entry<Long, Integer> entry : mySelections.entrySet()) {
+            Card card = cardRepository.findById(entry.getKey())
+                    .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Carta no encontrada: " + entry.getKey()));
+            int qty = entry.getValue();
             BigDecimal price = card.getPriceEur() != null ? card.getPriceEur() : BigDecimal.ZERO;
-            proposal.addItem(new TradeItem(proposal, card, "MINE", card.getConditionGrade(), price));
-            myTotal = myTotal.add(price);
+            proposal.addItem(new TradeItem(proposal, card, "MINE", card.getConditionGrade(), price, qty));
+            myTotal = myTotal.add(price.multiply(BigDecimal.valueOf(qty)));
+            myCount += qty;
         }
 
         BigDecimal theirTotal = BigDecimal.ZERO;
-        for (Long cardId : theirIds) {
-            Card card = cardRepository.findById(cardId)
-                    .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Carta no encontrada: " + cardId));
+        int theirCount = 0;
+        for (Map.Entry<Long, Integer> entry : theirSelections.entrySet()) {
+            Card card = cardRepository.findById(entry.getKey())
+                    .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Carta no encontrada: " + entry.getKey()));
+            int qty = entry.getValue();
             BigDecimal price = card.getPriceEur() != null ? card.getPriceEur() : BigDecimal.ZERO;
-            proposal.addItem(new TradeItem(proposal, card, "THEIRS", card.getConditionGrade(), price));
-            theirTotal = theirTotal.add(price);
+            proposal.addItem(new TradeItem(proposal, card, "THEIRS", card.getConditionGrade(), price, qty));
+            theirTotal = theirTotal.add(price.multiply(BigDecimal.valueOf(qty)));
+            theirCount += qty;
         }
 
         proposal.setMyTotal(myTotal.setScale(2, RoundingMode.HALF_UP));
         proposal.setTheirTotal(theirTotal.setScale(2, RoundingMode.HALF_UP));
 
         TradeProposal saved = tradeProposalRepository.save(proposal);
+        int finalMyCount = myCount;
+        int finalTheirCount = theirCount;
+        appUserRepository.findByHandleIgnoreCase(partner).ifPresent(partnerUser -> {
+            if (!partnerUser.getId().equals(user.getId())) {
+                socialWebSocketHandler.pushTradeUpdate(partnerUser.getId(), Map.of(
+                        "event", "trade_created",
+                        "proposalId", saved.getId(),
+                        "status", saved.getStatus(),
+                        "actorHandle", user.getHandle(),
+                        "summary", user.getHandle() + " ofrece " + finalMyCount + " carta(s) por " + finalTheirCount + " tuya(s)"
+                ));
+            }
+        });
         return toProposalDto(saved, user);
+    }
+
+    private Map<Long, Integer> normalizeSelections(List<TradeItemSelection> items, List<Long> fallbackIds) {
+        Map<Long, Integer> map = new LinkedHashMap<>();
+        if (items != null && !items.isEmpty()) {
+            for (TradeItemSelection sel : items) {
+                if (sel != null && sel.cardId() != null) {
+                    int qty = sel.quantity() != null ? Math.max(1, Math.min(99, sel.quantity())) : 1;
+                    map.merge(sel.cardId(), qty, (a, b) -> Math.min(99, a + b));
+                }
+            }
+            return map;
+        }
+        if (fallbackIds != null) {
+            for (Long id : fallbackIds) {
+                if (id != null) {
+                    map.putIfAbsent(id, 1);
+                }
+            }
+        }
+        return map;
     }
 
     @Transactional
@@ -227,7 +279,26 @@ public class TradeService {
         }
 
         proposal.setStatus(normalized);
+        if ("ACEPTADO".equals(normalized) || "RECHAZADO".equals(normalized)) {
+            proposal.setResolvedAt(LocalDateTime.now());
+        }
         TradeProposal saved = tradeProposalRepository.save(proposal);
+
+        Long otherUserId = null;
+        if (isProposer && partnerUserOpt.isPresent()) {
+            otherUserId = partnerUserOpt.get().getId();
+        } else if (isPartner && proposal.getProposer() != null) {
+            otherUserId = proposal.getProposer().getId();
+        }
+        if (otherUserId != null && !otherUserId.equals(user.getId())) {
+            socialWebSocketHandler.pushTradeUpdate(otherUserId, Map.of(
+                    "event", "trade_status_changed",
+                    "proposalId", saved.getId(),
+                    "status", saved.getStatus(),
+                    "actorHandle", user.getHandle(),
+                    "summary", "Estado actualizado a " + saved.getStatus()
+            ));
+        }
         return toProposalDto(saved, user);
     }
 
@@ -242,20 +313,20 @@ public class TradeService {
             }
         }
 
-        // 1. Validate both sides have the cards in their inventories
+        // 1. Validate both sides have the cards (and quantities) in their inventories
         for (TradeItem item : proposerCards) {
-            requireInventoryCopy(proposer, item.getCard());
+            requireInventoryCopies(proposer, item.getCard(), item.getEffectiveQuantity());
         }
         for (TradeItem item : partnerCards) {
-            requireInventoryCopy(partner, item.getCard());
+            requireInventoryCopies(partner, item.getCard(), item.getEffectiveQuantity());
         }
 
         // 2. Execute atomic transfers
         for (TradeItem item : proposerCards) {
-            transferSingleCard(proposer, partner, item.getCard(), item.getConditionGrade(), item.getPriceEur());
+            transferCards(proposer, partner, item.getCard(), item.getConditionGrade(), item.getPriceEur(), item.getEffectiveQuantity());
         }
         for (TradeItem item : partnerCards) {
-            transferSingleCard(partner, proposer, item.getCard(), item.getConditionGrade(), item.getPriceEur());
+            transferCards(partner, proposer, item.getCard(), item.getConditionGrade(), item.getPriceEur(), item.getEffectiveQuantity());
         }
 
         proposer.setShipmentsCount((proposer.getShipmentsCount() != null ? proposer.getShipmentsCount() : 0) + 1);
@@ -264,20 +335,20 @@ public class TradeService {
         appUserRepository.save(partner);
     }
 
-    private InventoryItem requireInventoryCopy(AppUser owner, Card card) {
+    private InventoryItem requireInventoryCopies(AppUser owner, Card card, int requiredQty) {
         return inventoryItemRepository.findByOwnerOrderByIdAsc(owner).stream()
                 .filter(inv -> inv.getCard() != null
                         && inv.getCard().getId().equals(card.getId())
                         && inv.getQuantity() != null
-                        && inv.getQuantity() > 0)
+                        && inv.getQuantity() >= requiredQty)
                 .findFirst()
                 .orElseThrow(() -> new ResponseStatusException(
                         HttpStatus.CONFLICT,
-                        owner.getHandle() + " ya no dispone de " + card.getName() + " en su colección"));
+                        owner.getHandle() + " ya no dispone de " + requiredQty + "x " + card.getName() + " en su colección"));
     }
 
-    private void transferSingleCard(AppUser from, AppUser to, Card card, String conditionGrade, BigDecimal unitPrice) {
-        InventoryItem source = requireInventoryCopy(from, card);
+    private void transferCards(AppUser from, AppUser to, Card card, String conditionGrade, BigDecimal unitPrice, int qty) {
+        InventoryItem source = requireInventoryCopies(from, card, qty);
         String effectiveCondition = source.getConditionGrade() != null
                 ? source.getConditionGrade()
                 : (conditionGrade != null ? conditionGrade : "NM");
@@ -285,7 +356,7 @@ public class TradeService {
                 ? unitPrice
                 : (card.getPriceEur() != null ? card.getPriceEur() : BigDecimal.ZERO);
 
-        int remaining = source.getQuantity() - 1;
+        int remaining = source.getQuantity() - qty;
         if (remaining <= 0) {
             inventoryItemRepository.delete(source);
         } else {
@@ -297,10 +368,10 @@ public class TradeService {
                 .findFirstByOwnerAndCardAndConditionGradeOrderByIdAsc(to, card, effectiveCondition);
         if (destOpt.isPresent()) {
             InventoryItem dest = destOpt.get();
-            dest.setQuantity(Math.min(999, (dest.getQuantity() != null ? dest.getQuantity() : 0) + 1));
+            dest.setQuantity(Math.min(999, (dest.getQuantity() != null ? dest.getQuantity() : 0) + qty));
             inventoryItemRepository.save(dest);
         } else {
-            inventoryItemRepository.save(new InventoryItem(to, card, 1, effectiveCondition, effectivePrice));
+            inventoryItemRepository.save(new InventoryItem(to, card, qty, effectiveCondition, effectivePrice));
         }
     }
 
@@ -312,7 +383,7 @@ public class TradeService {
         return trimmed.startsWith("@") ? trimmed : "@" + trimmed;
     }
 
-    private TradeCardDto toTradeCardDto(Card card, String conditionGrade, BigDecimal priceEur) {
+    private TradeCardDto toTradeCardDto(Card card, String conditionGrade, BigDecimal priceEur, int availableQty) {
         return new TradeCardDto(
                 card.getId(),
                 card.getName(),
@@ -320,19 +391,42 @@ public class TradeService {
                 conditionGrade != null ? conditionGrade : "NM",
                 priceEur != null ? priceEur.setScale(2, RoundingMode.HALF_UP) : BigDecimal.ZERO,
                 card.getImageSmallUrl(),
-                card.getImageNormalUrl()
+                card.getImageNormalUrl(),
+                Math.max(1, availableQty)
         );
     }
 
     private TradeProposalDto toProposalDto(TradeProposal proposal, AppUser viewer) {
         List<String> proposerCardNames = new ArrayList<>();
         List<String> partnerCardNames = new ArrayList<>();
+        List<TradeLineItemDto> proposerItems = new ArrayList<>();
+        List<TradeLineItemDto> partnerItems = new ArrayList<>();
+        int proposerTotalCopies = 0;
+        int partnerTotalCopies = 0;
+
         for (TradeItem item : proposal.getItems()) {
-            String cardName = item.getCard() != null ? item.getCard().getName() : "Carta";
+            Card c = item.getCard();
+            String cardName = c != null ? c.getName() : "Carta";
+            int qty = item.getEffectiveQuantity();
+            String label = qty > 1 ? qty + "x " + cardName : cardName;
+            TradeLineItemDto lineDto = new TradeLineItemDto(
+                    c != null ? c.getId() : null,
+                    cardName,
+                    c != null ? c.getSetCode() : "",
+                    item.getConditionGrade() != null ? item.getConditionGrade() : "NM",
+                    item.getPriceEur() != null ? item.getPriceEur().setScale(2, RoundingMode.HALF_UP) : BigDecimal.ZERO,
+                    qty,
+                    c != null ? c.getImageSmallUrl() : null,
+                    c != null ? c.getImageNormalUrl() : null
+            );
             if ("MINE".equalsIgnoreCase(item.getSide())) {
-                proposerCardNames.add(cardName);
+                proposerCardNames.add(label);
+                proposerItems.add(lineDto);
+                proposerTotalCopies += qty;
             } else if ("THEIRS".equalsIgnoreCase(item.getSide())) {
-                partnerCardNames.add(cardName);
+                partnerCardNames.add(label);
+                partnerItems.add(lineDto);
+                partnerTotalCopies += qty;
             }
         }
 
@@ -357,10 +451,14 @@ public class TradeService {
                 proposal.getMyTotal() != null ? proposal.getMyTotal().setScale(2, RoundingMode.HALF_UP) : BigDecimal.ZERO,
                 proposal.getTheirTotal() != null ? proposal.getTheirTotal().setScale(2, RoundingMode.HALF_UP) : BigDecimal.ZERO,
                 proposal.getCreatedAt(),
-                proposerCardNames.size(),
-                partnerCardNames.size(),
+                proposal.getResolvedAt(),
+                proposal.getNote(),
+                proposerTotalCopies,
+                partnerTotalCopies,
                 proposerCardNames,
                 partnerCardNames,
+                proposerItems,
+                partnerItems,
                 canAccept,
                 canReject
         );

@@ -157,8 +157,12 @@ public class SocialService {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Ya tienes una solicitud pendiente con " + target.getHandle());
         }
 
-        friendshipRepository.save(new Friendship(me, target, "PENDING"));
-        socialWebSocketHandler.pushSocialUpdate(target.getId(), "friend_request");
+        Friendship saved = friendshipRepository.save(new Friendship(me, target, "PENDING"));
+        socialWebSocketHandler.pushSocialUpdate(target.getId(), "friend_request", Map.of(
+                "friendshipId", saved.getId(),
+                "fromUserId", me.getId(),
+                "fromHandle", me.getHandle()
+        ));
         return getOverview(token);
     }
 
@@ -172,7 +176,11 @@ public class SocialService {
         }
         f.setStatus("ACCEPTED");
         friendshipRepository.save(f);
-        socialWebSocketHandler.pushSocialUpdate(f.getRequester().getId(), "friend_accepted");
+        socialWebSocketHandler.pushSocialUpdate(f.getRequester().getId(), "friend_accepted", Map.of(
+                "friendshipId", f.getId(),
+                "fromUserId", me.getId(),
+                "fromHandle", me.getHandle()
+        ));
         return getOverview(token);
     }
 

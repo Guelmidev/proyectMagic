@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>CANJE · MTG — Mercado, Mazos, Intercambios y Colección</title>
+  <title>CANJE · MTG — Explorador, Mazos, Intercambios y Colección</title>
   <link rel="stylesheet" href="css/tailwind.min.css" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -12,6 +12,17 @@
   <link rel="dns-prefetch" href="https://api.scryfall.com" />
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="css/styles.css" />
+  <script>
+    (function () {
+      try {
+        var saved = localStorage.getItem('canje_mtg_theme');
+        var theme = (saved === 'tiza' || saved === 'carbon')
+          ? saved
+          : (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'carbon' : 'tiza');
+        document.documentElement.setAttribute('data-theme', theme);
+      } catch (e) {}
+    })();
+  </script>
   <script src="https://accounts.google.com/gsi/client" async defer></script>
 </head>
 <body>
@@ -57,12 +68,12 @@
         </svg>
         <span id="auth-header-label">Iniciar sesión</span>
       </button>
-      <button id="header-cart-btn" onclick="openCartDrawer(true)" aria-expanded="false" aria-controls="cart-drawer" class="px-2.5 py-0.5 rounded-[4px] btn-acc mono-num text-[11px] font-semibold flex items-center gap-1.5 cursor-pointer">
+      <button id="header-cart-btn" onclick="openCartDrawer(true)" aria-expanded="false" aria-controls="cart-drawer" title="Bandeja rápida para añadir cartas en lote a Mi Colección" class="px-2.5 py-0.5 rounded-[4px] btn-acc mono-num text-[11px] font-semibold flex items-center gap-1.5 cursor-pointer">
         <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-          <circle cx="9" cy="21" r="1"/><circle cx="20" cy="21" r="1"/>
-          <path d="M1 1h4l2.68 13.39a2 2 0 0 0 2 1.61h9.72a2 2 0 0 0 2-1.61L23 6H6"/>
+          <path d="M22 12h-6l-2 3h-4l-2-3H2"/>
+          <path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/>
         </svg>
-        <span>Cesta</span>
+        <span>Bandeja</span>
         <span id="header-cart-count" class="px-1 rounded-[3px] btn-acc-badge">0</span>
       </button>
     </div>
@@ -74,7 +85,7 @@
   <div id="market-ticker-bar" class="market-ticker-bar" aria-label="Cotizaciones en vivo del mercado MTG">
     <div class="market-ticker-label">
       <span class="market-ticker-dot" aria-hidden="true"></span>
-      <span>Mercado · EUR</span>
+      <span>Cotizaciones · EUR</span>
     </div>
     <div class="market-ticker-viewport">
       <div id="market-ticker-track" class="market-ticker-track">
@@ -99,7 +110,7 @@
             <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
               <path d="M3 3v18h18"/><path d="m19 9-5 5-4-4-3 3"/>
             </svg>
-            <span>1. Mercado</span>
+            <span>1. Explorador</span>
           </button>
           <button onclick="switchModule('mazos')" data-nav="mazos" class="nav-btn">
             <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -174,7 +185,7 @@
           </div>
           <div id="sidebar-auth-guest" class="space-y-2">
             <div class="text-[11px] font-semibold text-main">Modo invitado</div>
-            <div class="text-[10px] text-mut leading-snug">Inicia sesión para guardar tus mazos, pedidos y colección.</div>
+            <div class="text-[10px] text-mut leading-snug">Inicia sesión para guardar tus mazos, cambios y colección.</div>
             <button onclick="openAuthModal('login')" class="w-full py-1 rounded-[4px] btn-acc mono-num text-[11px] font-semibold cursor-pointer">
               Iniciar sesión
             </button>
@@ -208,7 +219,7 @@
         <div class="bg-surf border border-ui rounded-[6px] p-3.5 space-y-3">
           <div class="flex flex-wrap items-center justify-between gap-2 border-b border-ui pb-2.5">
             <div class="flex flex-wrap items-center gap-2">
-              <h1 class="mono-num text-xs font-bold uppercase tracking-wider text-main">Destacados del Mercado · 7D</h1>
+              <h1 class="mono-num text-xs font-bold uppercase tracking-wider text-main">Destacados · 7D</h1>
               <div class="flex flex-wrap items-center gap-1">
                 <button onclick="setCarouselTab('random')" data-ctab="random" class="ctab-btn px-2 py-0.5 rounded-[4px] mono-num text-[11px] cursor-pointer">Aleatorias</button>
                 <button onclick="setCarouselTab('movers')" data-ctab="movers" class="ctab-btn px-2 py-0.5 rounded-[4px] mono-num text-[11px] cursor-pointer">Mayores subidas</button>
@@ -263,7 +274,7 @@
           <div class="bg-surf border border-ui rounded-[6px] overflow-hidden min-w-0">
             <div class="px-3.5 py-2.5 bg-alt border-b border-ui flex flex-wrap items-center justify-between gap-2">
               <div class="flex flex-wrap items-center gap-2">
-                <span class="mono-num text-xs font-bold uppercase text-main">Catálogo de Singles</span>
+                <span class="mono-num text-xs font-bold uppercase text-main">Explorador de Cartas</span>
                 <div class="flex items-center gap-1 bg-main p-0.5 rounded-[4px] border border-ui" role="group" aria-label="Vista de mercado">
                   <button type="button" data-action="set-market-view" data-mview="table" aria-pressed="true" class="mview-btn is-active px-2 py-0.5 rounded-[3px] mono-num text-[10px] font-medium cursor-pointer">Tabla</button>
                   <button type="button" data-action="set-market-view" data-mview="grid" aria-pressed="false" class="mview-btn px-2 py-0.5 rounded-[3px] mono-num text-[10px] font-medium cursor-pointer">Galería 63:88</button>
@@ -338,7 +349,7 @@
               <span id="market-insp-seller" class="mono-num text-[10px] text-mut">—</span>
             </div>
             <div class="grid grid-cols-3 gap-1.5">
-              <button id="market-insp-cart-btn" data-action="add-cart" data-card-id="" class="py-1.5 rounded-[4px] btn-acc mono-num text-[11px] font-semibold cursor-pointer">+ Cesta</button>
+              <button id="market-insp-cart-btn" data-action="add-cart" data-card-id="" class="py-1.5 rounded-[4px] btn-acc mono-num text-[11px] font-semibold cursor-pointer">+ Bandeja</button>
               <button id="market-insp-deck-btn" data-action="add-deck" data-card-id="" class="py-1.5 rounded-[4px] bg-alt border border-ui hover:border-[var(--accent)] mono-num text-[11px] font-medium text-main cursor-pointer">+ Mazo</button>
               <button id="market-insp-detail-btn" data-action="open-card-page" data-card-id="" class="py-1.5 rounded-[4px] bg-main border border-ui hover:border-[var(--accent)] mono-num text-[11px] font-medium text-main cursor-pointer">Ficha</button>
             </div>
@@ -471,7 +482,7 @@
                 + Faltantes a colección
               </button>
               <button id="deck-missing-btn" onclick="addMissingDeckCardsToCart()" class="px-3 py-1.5 rounded-[4px] btn-acc text-xs font-medium cursor-pointer">
-                + Comprar solo faltantes
+                + Faltantes a Bandeja
               </button>
             </div>
           </div>
@@ -616,7 +627,7 @@
             <div class="grid grid-cols-4 gap-1 pt-1 border-t border-ui">
               <button id="deck-insp-dec-btn" type="button" data-action="deck-qty" data-card-id="" data-delta="-1" disabled class="py-1 rounded-[4px] bg-main border border-ui hover:border-[var(--accent)] mono-num text-[11px] font-semibold text-main cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed">−1</button>
               <button id="deck-insp-inc-btn" type="button" data-action="deck-qty" data-card-id="" data-delta="1" disabled class="py-1 rounded-[4px] bg-main border border-ui hover:border-[var(--accent)] mono-num text-[11px] font-semibold text-main cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed">+1</button>
-              <button id="deck-insp-cart-btn" type="button" data-action="add-cart" data-card-id="" disabled class="py-1 rounded-[4px] btn-acc mono-num text-[10px] font-semibold cursor-pointer">+ Cesta</button>
+              <button id="deck-insp-cart-btn" type="button" data-action="add-cart" data-card-id="" disabled class="py-1 rounded-[4px] btn-acc mono-num text-[10px] font-semibold cursor-pointer">+ Bandeja</button>
               <button id="deck-insp-detail-btn" type="button" data-action="open-card-page" data-card-id="" disabled class="py-1 rounded-[4px] bg-alt border border-ui hover:border-[var(--accent)] mono-num text-[10px] font-medium text-main cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed">Ficha</button>
             </div>
           </aside>
@@ -625,77 +636,136 @@
       </section>
 
       <!-- ==================================================================
-           MÓDULO 3 — INTERCAMBIOS (MESA A DOS COLUMNAS + HISTORIAL)
+           MÓDULO 3 — INTERCAMBIOS (MESA DE CAMBIO + REGISTRO HISTÓRICO)
            ================================================================== -->
       <section id="view-intercambios" class="module-section hidden space-y-4">
-        <div class="bg-surf border border-ui rounded-[6px] p-4 space-y-3">
-          <div class="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <span class="mono-num text-[10px] uppercase text-mut">Mesa de Trueque Verificado</span>
-              <div class="flex flex-wrap items-center gap-2 mt-0.5">
-                <h1 class="text-base font-bold text-main">Intercambio activo con <span id="trade-partner-title" class="text-acc">@iker_mtg</span></h1>
-                <select id="trade-partner-select" onchange="changeTradePartner(this.value)" aria-label="Elegir amigo para intercambiar" class="hidden h-7 px-2 rounded-[4px] bg-main border border-ui focus:border-[var(--accent)] mono-num text-[11px] text-main"></select>
+        <!-- Cabecera + Pestañas Mesa de Cambio | Registro de Intercambios -->
+        <div class="bg-surf border border-ui rounded-[6px] p-4 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <span class="mono-num text-[10px] uppercase text-mut">Intercambios entre Coleccionistas</span>
+            <h1 class="text-base font-bold text-main mt-0.5">Cambios de Cartas y Registro Histórico</h1>
+          </div>
+          <div class="inline-flex items-center gap-1 bg-main p-0.5 rounded-[4px] border border-ui" role="tablist" aria-label="Vistas de intercambios">
+            <button type="button" role="tab" data-action="set-trade-subtab" data-ttab="workbench" aria-selected="true" class="fcol-profile-tab trade-subtab-btn is-active px-3 py-1.5 rounded-[3px] mono-num text-[11px] font-semibold cursor-pointer">
+              ⇄ Mesa de Cambio
+            </button>
+            <button type="button" role="tab" data-action="set-trade-subtab" data-ttab="ledger" aria-selected="false" class="fcol-profile-tab trade-subtab-btn px-3 py-1.5 rounded-[3px] mono-num text-[11px] font-semibold cursor-pointer flex items-center gap-1.5">
+              <span>📋 Registro de Intercambios</span>
+              <span id="trade-ledger-tab-badge" class="mono-num text-[10px] px-1.5 py-[1px] rounded-full bg-acc-soft font-bold">0</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- SUBVISTA 1: MESA DE CAMBIO -->
+        <div id="trade-workbench-panel" class="space-y-4">
+          <div class="bg-surf border border-ui rounded-[6px] p-4 space-y-3">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <span class="mono-num text-[10px] uppercase text-mut">Mesa de Trueque Verificado</span>
+                <div class="flex flex-wrap items-center gap-2 mt-0.5">
+                  <h2 class="text-base font-bold text-main">Intercambio activo con <span id="trade-partner-title" class="text-acc">@amigo</span></h2>
+                  <select id="trade-partner-select" onchange="changeTradePartner(this.value)" aria-label="Elegir amigo para intercambiar" class="hidden h-7 px-2 rounded-[4px] bg-main border border-ui focus:border-[var(--accent)] mono-num text-[11px] text-main"></select>
+                </div>
+              </div>
+              <div class="flex flex-wrap items-center gap-2">
+                <span id="trade-diff-badge" class="mono-num text-xs font-bold px-2.5 py-1 rounded-[4px] solid-badge">Diferencia: €0,00 · Equilibrado</span>
+                <button id="auto-balance-trade-btn" type="button" data-action="auto-balance-trade" class="px-3 py-1.5 rounded-[4px] bg-alt border border-ui hover:border-[var(--accent)] mono-num text-xs font-semibold text-main cursor-pointer">⚖ Auto-equilibrar mi oferta</button>
+                <button id="propose-trade-btn" onclick="proposeTrade()" class="px-3 py-1.5 rounded-[4px] btn-acc mono-num text-xs font-semibold cursor-pointer">Enviar propuesta</button>
               </div>
             </div>
-            <div class="flex flex-wrap items-center gap-2">
-              <span id="trade-diff-badge" class="mono-num text-xs font-bold px-2.5 py-1 rounded-[4px] solid-badge">Diferencia: €0,00 · Equilibrado</span>
-              <button id="auto-balance-trade-btn" type="button" data-action="auto-balance-trade" class="px-3 py-1.5 rounded-[4px] bg-alt border border-ui hover:border-[var(--accent)] mono-num text-xs font-semibold text-main cursor-pointer">⚖ Auto-equilibrar mi oferta</button>
-              <button id="propose-trade-btn" onclick="proposeTrade()" class="px-3 py-1.5 rounded-[4px] btn-acc mono-num text-xs font-semibold cursor-pointer">Enviar propuesta</button>
+            <div class="space-y-1">
+              <div class="flex justify-between mono-num text-[11px] text-mut">
+                <span>Tu oferta: <strong id="trade-my-total" class="text-main">€0,00</strong></span>
+                <span>Oferta de <span id="trade-partner-offer">@amigo</span>: <strong id="trade-their-total" class="text-main">€0,00</strong></span>
+              </div>
+              <div class="h-2.5 w-full bg-alt rounded-[3px] overflow-hidden border border-ui flex">
+                <div id="trade-bar-my" class="h-full btn-acc transition-all" style="width: 50%"></div>
+                <div id="trade-bar-their" class="h-full trade-bar-their transition-all" style="width: 50%"></div>
+              </div>
+            </div>
+            <div class="pt-2 border-t border-ui flex flex-col sm:flex-row sm:items-center gap-2">
+              <label for="trade-note-input" class="mono-num text-[10px] font-bold uppercase text-mut shrink-0">Nota (opcional):</label>
+              <input id="trade-note-input" type="text" maxlength="400" placeholder="Ej: Entrega en mano el viernes en la tienda · fundas incluidas" class="flex-1 h-8 px-2.5 rounded-[4px] bg-main border border-ui focus:border-[var(--accent)] text-xs text-main" />
             </div>
           </div>
-          <div class="space-y-1">
-            <div class="flex justify-between mono-num text-[11px] text-mut">
-              <span>Tu oferta: <strong id="trade-my-total" class="text-main">€0,00</strong></span>
-              <span>Oferta de <span id="trade-partner-offer">@iker_mtg</span>: <strong id="trade-their-total" class="text-main">€0,00</strong></span>
+
+          <div class="trade-grid">
+            <div class="bg-surf border border-ui rounded-[6px] overflow-hidden">
+              <div class="px-3.5 py-2.5 bg-alt border-b border-ui space-y-2">
+                <div class="flex items-center justify-between gap-2">
+                  <span class="mono-num text-xs font-bold uppercase text-main">Tus cartas seleccionadas</span>
+                  <div class="flex items-center gap-2">
+                    <button type="button" data-action="clear-trade-side" data-side="my" class="px-2 py-0.5 rounded-[4px] bg-surf border border-ui hover:border-[var(--accent)] mono-num text-[10px] text-mut hover:text-main cursor-pointer">Limpiar</button>
+                    <span id="trade-my-count" class="mono-num text-[11px] text-mut">0 activas</span>
+                  </div>
+                </div>
+                <input id="trade-my-filter" type="text" oninput="renderTradeWorkbench()" placeholder="Filtrar tus cartas..." class="w-full h-7 px-2.5 rounded-[4px] bg-surf border border-ui focus:border-[var(--accent)] mono-num text-xs text-main" />
+                <div id="trade-my-selected-chips" class="hidden flex flex-wrap gap-1 pt-0.5"></div>
+              </div>
+              <div id="trade-my-list" class="divide-y divide-[var(--border)]"></div>
             </div>
-            <div class="h-2.5 w-full bg-alt rounded-[3px] overflow-hidden border border-ui flex">
-              <div id="trade-bar-my" class="h-full btn-acc transition-all" style="width: 50%"></div>
-              <div id="trade-bar-their" class="h-full trade-bar-their transition-all" style="width: 50%"></div>
+
+            <div class="bg-surf border border-ui rounded-[6px] overflow-hidden">
+              <div class="px-3.5 py-2.5 bg-alt border-b border-ui space-y-2">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                  <span class="mono-num text-xs font-bold uppercase text-main">Carpeta de <span id="trade-partner-folder">@amigo</span></span>
+                  <div class="flex flex-wrap items-center gap-1.5">
+                    <button id="trade-only-missing-btn" type="button" data-action="toggle-trade-only-missing" aria-pressed="false" class="trade-filter-toggle px-2 py-0.5 rounded-[4px] border mono-num text-[10px] font-semibold cursor-pointer">Solo faltantes</button>
+                    <button onclick="selectMissingPartnerTradeCards()" class="px-2 py-0.5 rounded-[4px] bg-surf border border-ui hover:border-[var(--accent)] mono-num text-[10px] font-semibold text-acc cursor-pointer">Seleccionar faltantes</button>
+                    <button type="button" data-action="clear-trade-side" data-side="their" class="px-2 py-0.5 rounded-[4px] bg-surf border border-ui hover:border-[var(--accent)] mono-num text-[10px] text-mut hover:text-main cursor-pointer">Limpiar</button>
+                    <span id="trade-their-count" class="mono-num text-[11px] text-mut">0 activas</span>
+                  </div>
+                </div>
+                <input id="trade-their-filter" type="text" oninput="renderTradeWorkbench()" placeholder="Filtrar carpeta del amigo..." class="w-full h-7 px-2.5 rounded-[4px] bg-surf border border-ui focus:border-[var(--accent)] mono-num text-xs text-main" />
+                <div id="trade-their-selected-chips" class="hidden flex flex-wrap gap-1 pt-0.5"></div>
+              </div>
+              <div id="trade-their-list" class="divide-y divide-[var(--border)]"></div>
             </div>
           </div>
         </div>
 
-        <div class="trade-grid">
-          <div class="bg-surf border border-ui rounded-[6px] overflow-hidden">
-            <div class="px-3.5 py-2.5 bg-alt border-b border-ui space-y-2">
-              <div class="flex items-center justify-between gap-2">
-                <span class="mono-num text-xs font-bold uppercase text-main">Tus cartas seleccionadas</span>
-                <div class="flex items-center gap-2">
-                  <button type="button" data-action="clear-trade-side" data-side="my" class="px-2 py-0.5 rounded-[4px] bg-surf border border-ui hover:border-[var(--accent)] mono-num text-[10px] text-mut hover:text-main cursor-pointer">Limpiar</button>
-                  <span id="trade-my-count" class="mono-num text-[11px] text-mut">0 activas</span>
-                </div>
-              </div>
-              <input id="trade-my-filter" type="text" oninput="renderTradeWorkbench()" placeholder="Filtrar tus cartas..." class="w-full h-7 px-2.5 rounded-[4px] bg-surf border border-ui focus:border-[var(--accent)] mono-num text-xs text-main" />
-              <div id="trade-my-selected-chips" class="hidden flex flex-wrap gap-1 pt-0.5"></div>
+        <!-- SUBVISTA 2: REGISTRO LEGIBLE DE INTERCAMBIOS (LEDGER) -->
+        <div id="trade-ledger-panel" class="hidden space-y-4">
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div class="bg-surf border border-ui rounded-[6px] p-3.5">
+              <div class="mono-num text-[10px] uppercase text-mut">Intercambios Completados</div>
+              <div id="trade-kpi-completed" class="mono-num text-lg font-bold text-acc mt-1">0</div>
+              <div id="trade-kpi-pending" class="mono-num text-[11px] text-mut mt-0.5">0 pendientes</div>
             </div>
-            <div id="trade-my-list" class="divide-y divide-[var(--border)]"></div>
+            <div class="bg-surf border border-ui rounded-[6px] p-3.5">
+              <div class="mono-num text-[10px] uppercase text-mut">Cartas Intercambiadas</div>
+              <div id="trade-kpi-cards" class="mono-num text-lg font-bold text-main mt-1">0</div>
+              <div id="trade-kpi-volume" class="mono-num text-[11px] text-mut mt-0.5">Volumen ref. €0,00</div>
+            </div>
+            <div class="bg-surf border border-ui rounded-[6px] p-3.5">
+              <div class="mono-num text-[10px] uppercase text-mut">Socios Frecuentes</div>
+              <div id="trade-kpi-partners" class="text-sm font-bold text-main mt-1 truncate">—</div>
+              <div class="mono-num text-[11px] text-mut mt-0.5">Con más cambios cerrados</div>
+            </div>
           </div>
 
-          <div class="bg-surf border border-ui rounded-[6px] overflow-hidden">
-            <div class="px-3.5 py-2.5 bg-alt border-b border-ui space-y-2">
-              <div class="flex flex-wrap items-center justify-between gap-2">
-                <span class="mono-num text-xs font-bold uppercase text-main">Carpeta de <span id="trade-partner-folder">@iker_mtg</span></span>
-                <div class="flex flex-wrap items-center gap-1.5">
-                  <button id="trade-only-missing-btn" type="button" data-action="toggle-trade-only-missing" aria-pressed="false" class="trade-filter-toggle px-2 py-0.5 rounded-[4px] border mono-num text-[10px] font-semibold cursor-pointer">Solo faltantes</button>
-                  <button onclick="selectMissingPartnerTradeCards()" class="px-2 py-0.5 rounded-[4px] bg-surf border border-ui hover:border-[var(--accent)] mono-num text-[10px] font-semibold text-acc cursor-pointer">Seleccionar faltantes</button>
-                  <button type="button" data-action="clear-trade-side" data-side="their" class="px-2 py-0.5 rounded-[4px] bg-surf border border-ui hover:border-[var(--accent)] mono-num text-[10px] text-mut hover:text-main cursor-pointer">Limpiar</button>
-                  <span id="trade-their-count" class="mono-num text-[11px] text-mut">0 activas</span>
-                </div>
-              </div>
-              <input id="trade-their-filter" type="text" oninput="renderTradeWorkbench()" placeholder="Filtrar carpeta de @iker_mtg..." class="w-full h-7 px-2.5 rounded-[4px] bg-surf border border-ui focus:border-[var(--accent)] mono-num text-xs text-main" />
-              <div id="trade-their-selected-chips" class="hidden flex flex-wrap gap-1 pt-0.5"></div>
+          <div class="bg-surf border border-ui rounded-[6px] p-3.5 flex flex-wrap items-center justify-between gap-2">
+            <div class="flex flex-wrap items-center gap-2 flex-1">
+              <input id="trade-ledger-search" type="text" oninput="renderTradeProposals()" placeholder="Buscar por carta, @amigo, #TR o nota..." class="h-8 px-2.5 rounded-[4px] bg-main border border-ui focus:border-[var(--accent)] text-xs text-main flex-1 min-w-[200px]" />
+              <select id="trade-ledger-status-filter" onchange="renderTradeProposals()" aria-label="Filtrar registro por estado" class="h-8 px-2 rounded-[4px] bg-main border border-ui mono-num text-[11px] text-main">
+                <option value="ALL">Estado: Todos</option>
+                <option value="ACEPTADO">Completados</option>
+                <option value="PENDIENTE">Pendientes</option>
+                <option value="RECHAZADO">Rechazados</option>
+              </select>
+              <select id="trade-ledger-partner-filter" onchange="renderTradeProposals()" aria-label="Filtrar registro por amigo" class="h-8 px-2 rounded-[4px] bg-main border border-ui mono-num text-[11px] text-main">
+                <option value="ALL">Amigo: Todos</option>
+              </select>
             </div>
-            <div id="trade-their-list" class="divide-y divide-[var(--border)]"></div>
+            <div class="flex items-center gap-2">
+              <span id="trade-proposals-count" class="mono-num text-[11px] text-mut">0 registros</span>
+              <button type="button" data-action="export-trades-csv" class="h-8 px-3 rounded-[4px] bg-main border border-ui hover:border-[var(--accent)] mono-num text-[11px] font-semibold text-main cursor-pointer">
+                ⬇ Exportar CSV
+              </button>
+            </div>
           </div>
-        </div>
 
-        <!-- Historial de propuestas de intercambio -->
-        <div class="bg-surf border border-ui rounded-[6px] overflow-hidden">
-          <div class="px-3.5 py-2.5 bg-alt border-b border-ui flex items-center justify-between">
-            <span class="mono-num text-xs font-bold uppercase text-main">Historial de Propuestas</span>
-            <span id="trade-proposals-count" class="mono-num text-[11px] text-mut">0 propuestas</span>
-          </div>
-          <div id="trade-proposals-list" class="divide-y divide-[var(--border)]"></div>
+          <div id="trade-proposals-list" class="space-y-3"></div>
         </div>
       </section>
 
@@ -895,12 +965,23 @@
           </div>
         </div>
 
-        <!-- Historial de Pedidos (colapsable) -->
+        <!-- Acceso rápido al Registro de Intercambios -->
+        <div class="bg-surf border border-ui rounded-[6px] p-4 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <span class="mono-num text-xs font-bold uppercase text-main">📋 Registro de Intercambios</span>
+            <p class="mono-num text-[11px] text-mut mt-0.5">Consulta el historial completo de cartas entregadas y recibidas con tus amigos.</p>
+          </div>
+          <button type="button" data-action="open-trade-ledger" class="h-8 px-3.5 rounded-[4px] btn-acc mono-num text-xs font-semibold cursor-pointer">
+            Ver Registro de Cambios →
+          </button>
+        </div>
+
+        <!-- Historial de Lotes Añadidos (colapsable) -->
         <div class="bg-surf border border-ui rounded-[6px] overflow-hidden">
           <button id="orders-history-toggle-btn" type="button" onclick="toggleOrdersHistory()" aria-expanded="false" aria-controls="orders-history-panel" class="w-full px-3.5 py-2.5 bg-alt border-b border-ui flex items-center justify-between text-left cursor-pointer">
             <div class="flex items-center gap-2">
-              <span class="mono-num text-xs font-bold uppercase text-main">Historial de Pedidos</span>
-              <span id="orders-count-badge" class="mono-num text-[10px] px-1.5 py-0.5 rounded-[3px] solid-badge">0 pedidos</span>
+              <span class="mono-num text-xs font-bold uppercase text-main">Historial de Lotes Guardados</span>
+              <span id="orders-count-badge" class="mono-num text-[10px] px-1.5 py-0.5 rounded-[3px] solid-badge">0 lotes</span>
             </div>
             <span id="orders-toggle-label" class="mono-num text-[11px] text-mut">Mostrar ▾</span>
           </button>
@@ -1011,6 +1092,9 @@
                 </div>
               </div>
               <div class="flex flex-wrap items-center gap-2">
+                <button id="fcol-trade-ledger-btn" type="button" data-action="open-friend-trades" data-friend-handle="" class="h-8 px-3 rounded-[4px] bg-main border border-ui hover:border-[var(--accent)] mono-num text-xs font-semibold text-main cursor-pointer">
+                  ⇄ Intercambios
+                </button>
                 <button id="fcol-chat-btn" type="button" data-action="open-friend-chat" data-friend-id="" class="h-8 px-3 rounded-[4px] bg-alt border border-ui hover:border-[var(--accent)] mono-num text-xs font-semibold text-main cursor-pointer">
                   💬 Hablar
                 </button>
@@ -1149,6 +1233,7 @@
                 <button type="button" data-action="set-notif-filter" data-nfilter="unread" aria-pressed="false" class="fcol-profile-tab notif-filter-btn px-2.5 py-1 rounded-[3px] mono-num text-[10px] font-semibold cursor-pointer">No leídas</button>
                 <button type="button" data-action="set-notif-filter" data-nfilter="friend" aria-pressed="false" class="fcol-profile-tab notif-filter-btn px-2.5 py-1 rounded-[3px] mono-num text-[10px] font-semibold cursor-pointer">Amistad</button>
                 <button type="button" data-action="set-notif-filter" data-nfilter="message" aria-pressed="false" class="fcol-profile-tab notif-filter-btn px-2.5 py-1 rounded-[3px] mono-num text-[10px] font-semibold cursor-pointer">Mensajes</button>
+                <button type="button" data-action="set-notif-filter" data-nfilter="trade" aria-pressed="false" class="fcol-profile-tab notif-filter-btn px-2.5 py-1 rounded-[3px] mono-num text-[10px] font-semibold cursor-pointer">Intercambios</button>
               </div>
               <button type="button" data-action="mark-all-notifs-read" class="h-8 px-3 rounded-[4px] bg-main border border-ui hover:border-[var(--accent)] mono-num text-[11px] font-semibold text-main cursor-pointer">
                 ✓ Marcar todas como leídas
@@ -1168,7 +1253,7 @@
         <div class="bg-surf border border-ui rounded-[6px] px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2">
           <div class="flex flex-wrap items-center gap-2.5 min-w-0">
             <button id="card-page-back-btn" type="button" data-action="close-card-page" class="px-2.5 py-1 rounded-[4px] bg-main border border-ui hover:border-[var(--accent)] mono-num text-[11px] font-semibold text-main cursor-pointer transition-colors shrink-0">
-              ← Volver a Mercado
+              ← Volver a Explorador
             </button>
             <nav aria-label="Ruta de carta" class="mono-num text-[11px] text-mut truncate">
               <span id="card-page-breadcrumb">Mercado / —</span>
@@ -1682,38 +1767,35 @@
   </div>
 
   <!-- ========================================================================
-       CAJÓN LATERAL DESLIZABLE DE CESTA DE COMPRA (AGRUPADA POR VENDEDOR)
+       CAJÓN LATERAL DESLIZABLE — BANDEJA DE COLECCIÓN (AÑADIR EN LOTE)
        ======================================================================== -->
   <div id="cart-drawer" role="dialog" aria-modal="true" aria-labelledby="cart-drawer-title" aria-hidden="true" onclick="if (event.target === this) openCartDrawer(false)" class="fixed inset-0 z-50 justify-end bg-black/45">
     <div class="cart-drawer-panel w-full max-w-[380px] h-full bg-surf border-l border-ui flex flex-col">
       <div class="px-4 py-3 bg-alt border-b border-ui flex items-center justify-between">
         <div>
-          <h2 id="cart-drawer-title" class="mono-num text-xs font-bold uppercase text-main">Cesta de Compra</h2>
-          <div id="cart-sellers-summary" class="mono-num text-[10px] text-mut">0 vendedores</div>
+          <h2 id="cart-drawer-title" class="mono-num text-xs font-bold uppercase text-main">Bandeja de Colección</h2>
+          <div id="cart-sellers-summary" class="mono-num text-[10px] text-mut">0 cartas preparadas</div>
         </div>
         <div class="flex items-center gap-1.5">
-          <button type="button" onclick="optimizeCartSellers()" class="px-2 py-0.5 rounded-[4px] bg-surf border border-ui hover:border-[var(--accent)] mono-num text-[10px] font-medium text-main cursor-pointer">Optimizar</button>
           <button type="button" onclick="openCartDrawer(false)" class="px-2 py-0.5 rounded-[4px] bg-surf border border-ui mono-num text-[11px] text-mut hover:text-main cursor-pointer">Cerrar</button>
         </div>
       </div>
 
-      <div id="cart-items-container" class="flex-1 overflow-y-auto p-3 space-y-3"></div>
+      <div id="cart-items-container" class="flex-1 overflow-y-auto p-3 space-y-2.5"></div>
 
       <div class="p-4 bg-alt border-t border-ui space-y-2">
         <div class="flex justify-between text-xs text-mut">
-          <span>Subtotal cartas</span>
-          <span id="cart-subtotal" class="mono-num font-medium text-main">€0,00</span>
-        </div>
-        <div class="flex justify-between text-xs text-mut">
-          <span>Envíos estimados (<span id="cart-pkg-count">0</span> paq.)</span>
-          <span id="cart-shipping" class="mono-num font-medium text-main">€0,00</span>
+          <span>Copias en bandeja</span>
+          <span id="cart-pkg-count" class="mono-num font-medium text-main">0</span>
         </div>
         <div class="flex justify-between text-sm font-bold text-main pt-2 border-t border-ui">
-          <span>Total</span>
+          <span>Valor de mercado estimado</span>
           <span id="cart-total" class="mono-num text-acc">€0,00</span>
         </div>
+        <span id="cart-subtotal" class="hidden">€0,00</span>
+        <span id="cart-shipping" class="hidden">€0,00</span>
         <button id="checkout-btn" onclick="checkoutOrder()" class="w-full py-2 rounded-[4px] btn-acc mono-num text-xs font-semibold cursor-pointer">
-          Tramitar pedido → Mi Colección
+          Guardar lote en Mi Colección
         </button>
       </div>
     </div>
