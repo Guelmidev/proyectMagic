@@ -43,7 +43,7 @@ let searchDebounceTimer = null;
 let marketSort = { key: 'price', dir: 'desc' };
 let marketUserSorted = false;
 let marketViewMode = 'table';
-let marketFeedMode = 'for_you';
+let marketFeedMode = 'popular';
 let marketFeedOffset = 0;
 let marketFeedHasMore = true;
 let marketFeedLoadingMore = false;
@@ -115,7 +115,7 @@ let lastSyncStatus = null;
 
 let decks = [];
 let activeDeckId = null;
-let deckViewMode = 'list';
+let deckViewMode = 'spoiler';
 let deckGroupBy = 'category';
 let deckHubOpen = true;
 let editDeckModalId = null;
@@ -908,11 +908,27 @@ function getSystemTheme() {
   return 'tiza';
 }
 
-function setTheme(themeKey, silent = false, opts = {}) {
+function toggleTheme() {
+  setTheme(activeTheme === 'carbon' ? 'tiza' : 'carbon', true);
+}
+
+function setTheme(themeKey, silent = true, opts = {}) {
   const persist = opts.persist !== false;
   if (!THEMES[themeKey]) themeKey = getSystemTheme();
   activeTheme = themeKey;
   document.documentElement.setAttribute('data-theme', themeKey);
+
+  const sunIcon = document.getElementById('theme-icon-sun');
+  const moonIcon = document.getElementById('theme-icon-moon');
+  if (sunIcon && moonIcon) {
+    sunIcon.classList.toggle('hidden', themeKey !== 'carbon');
+    moonIcon.classList.toggle('hidden', themeKey === 'carbon');
+  }
+  const toggleBtn = document.getElementById('theme-toggle-btn');
+  if (toggleBtn) {
+    toggleBtn.title = themeKey === 'carbon' ? 'Cambiar a tema claro' : 'Cambiar a tema oscuro';
+    toggleBtn.setAttribute('aria-label', toggleBtn.title);
+  }
 
   document.querySelectorAll('.theme-btn').forEach(btn => {
     const act = btn.getAttribute('data-theme-btn') === themeKey;
@@ -927,7 +943,6 @@ function setTheme(themeKey, silent = false, opts = {}) {
   }
 
   if (activeModule === 'coleccion') renderPortfolioChart();
-  if (!silent) showToast(`Tema aplicado: ${THEMES[themeKey]}`, 'info');
 }
 
 // ============================================================================
@@ -1010,8 +1025,15 @@ function renderAuthUI() {
   if (currentUser.loggedIn) {
     label.textContent = isAdmin ? `${currentUser.handle} · ADMIN` : currentUser.handle;
     handleEl.textContent = currentUser.handle;
-    const repLabel = typeof currentUser.reputation === 'number' ? `${currentUser.reputation.toFixed(1)}%` : (currentUser.reputation || '100%');
-    statsEl.textContent = `${repLabel} · ${currentUser.shipmentsCount ?? 0} intercambios`;
+    const count = Number(currentUser.shipmentsCount ?? 0);
+    const repLabel = count > 0
+      ? `${typeof currentUser.reputation === 'number' ? currentUser.reputation.toFixed(1) + '%' : (currentUser.reputation || '100%')} · ${count} ${count === 1 ? 'intercambio' : 'intercambios'}`
+      : 'Nuevo · 0 intercambios';
+    statsEl.textContent = repLabel;
+    const ddHandle = document.getElementById('user-dd-handle');
+    const ddRep = document.getElementById('user-dd-rep');
+    if (ddHandle) ddHandle.textContent = currentUser.handle;
+    if (ddRep) ddRep.textContent = repLabel;
     loggedBox.classList.remove('hidden');
     guestBox.classList.add('hidden');
   } else {
@@ -1025,13 +1047,43 @@ function renderAuthUI() {
   if (newsAdminBtn) newsAdminBtn.classList.toggle('hidden', !isAdmin);
 }
 
-function openUserMenuOrAuth() {
+function openUserMenuOrAuth(event) {
+  if (event) event.stopPropagation();
   if (currentUser && currentUser.loggedIn) {
-    openUserSettingsModal();
+    const dd = document.getElementById('user-profile-dropdown');
+    const btn = document.getElementById('auth-header-btn');
+    if (!dd) return;
+    const isHidden = dd.classList.contains('hidden');
+    dd.classList.toggle('hidden', !isHidden);
+    if (btn) btn.setAttribute('aria-expanded', isHidden ? 'true' : 'false');
   } else {
     openAuthModal('login');
   }
 }
+
+function closeUserProfileDropdown() {
+  const dd = document.getElementById('user-profile-dropdown');
+  const btn = document.getElementById('auth-header-btn');
+  if (dd) dd.classList.add('hidden');
+  if (btn) btn.setAttribute('aria-expanded', 'false');
+}
+
+function toggleSettingsPasswordForm() {
+  const form = document.getElementById('settings-password-form');
+  if (!form) return;
+  form.classList.toggle('hidden');
+  if (!form.classList.contains('hidden')) {
+    document.getElementById('settings-current-pw')?.focus();
+  }
+}
+
+document.addEventListener('click', (e) => {
+  const dd = document.getElementById('user-profile-dropdown');
+  const btn = document.getElementById('auth-header-btn');
+  if (dd && !dd.classList.contains('hidden') && !dd.contains(e.target) && (!btn || !btn.contains(e.target))) {
+    closeUserProfileDropdown();
+  }
+});
 
 function openUserSettingsModal() {
   const modal = document.getElementById('user-settings-modal');
@@ -1048,14 +1100,19 @@ function openUserSettingsModal() {
   if (roleEl) roleEl.textContent = isAdminUser() ? 'ADMIN' : 'USUARIO';
   if (emailEl) emailEl.textContent = currentUser.email || 'Sin correo asociado';
   if (statsEl) {
-    const repLabel = typeof currentUser.reputation === 'number' ? `${currentUser.reputation.toFixed(1)}%` : (currentUser.reputation || '100%');
-    statsEl.textContent = `Reputación: ${repLabel} · ${currentUser.shipmentsCount ?? 0} intercambios`;
+    const count = Number(currentUser.shipmentsCount ?? 0);
+    statsEl.textContent = count > 0
+      ? `Reputación: ${typeof currentUser.reputation === 'number' ? currentUser.reputation.toFixed(1) + '%' : (currentUser.reputation || '100%')} · ${count} ${count === 1 ? 'intercambio' : 'intercambios'}`
+      : 'Nuevo · 0 intercambios';
   }
   if (tickerToggle) {
     tickerToggle.checked = localStorage.getItem('canje_mtg_hide_ticker') !== '1';
   }
   const form = document.getElementById('settings-password-form');
-  if (form) form.reset();
+  if (form) {
+    form.reset();
+    form.classList.add('hidden');
+  }
 
   modal.classList.remove('hidden');
   modal.classList.add('flex');
@@ -1556,6 +1613,26 @@ async function switchModule(mod, opts = {}) {
     return;
   }
 
+  closeUserProfileDropdown();
+  closeDeckMoreMenu();
+  closeUserSettingsModal();
+  closeImportUrlDeckModal();
+  closeDeckCombosModal();
+
+  if (opts.resetRoot) {
+    if (mod === 'mazos') {
+      deckHubOpen = true;
+      const handPanel = document.getElementById('hand-simulator-panel');
+      if (handPanel) handPanel.classList.add('hidden');
+    } else if (mod === 'amigos') {
+      activeFriendCollection = null;
+      const fcView = document.getElementById('friend-collection-view');
+      const mainView = document.getElementById('social-main-view');
+      if (fcView) fcView.classList.add('hidden');
+      if (mainView) mainView.classList.remove('hidden');
+    }
+  }
+
   activeModule = mod;
   activeCardPageId = null;
   document.querySelectorAll('.module-section').forEach(s => s.classList.add('hidden'));
@@ -1568,6 +1645,8 @@ async function switchModule(mod, opts = {}) {
     if (isAct) btn.setAttribute('aria-current', 'page');
     else btn.removeAttribute('aria-current');
   });
+  const notifBellBtn = document.getElementById('notif-bell-btn');
+  if (notifBellBtn) notifBellBtn.classList.toggle('is-active', mod === 'notificaciones');
 
   if (!opts.skipHash) {
     if (mod === 'mercado') {
@@ -1926,6 +2005,7 @@ function sortMarketCardsLocal(list) {
   return [...list].sort((a, b) => {
     if (key === 'price') return (Number(a.priceEur || 0) - Number(b.priceEur || 0)) * dir;
     if (key === 'trend') return (Number(a.trend7d || 0) - Number(b.trend7d || 0)) * dir;
+    if (key === 'cmc') return (Number(a.cmc || 0) - Number(b.cmc || 0)) * dir;
     if (key === 'set') return String(a.setCode || '').localeCompare(String(b.setCode || '')) * dir;
     if (key === 'cond') return String(a.conditionGrade || '').localeCompare(String(b.conditionGrade || '')) * dir;
     return String(a.name || '').localeCompare(String(b.name || '')) * dir;
@@ -2022,7 +2102,7 @@ async function loadMarketTable(forceFreshRandom = true, shuffleFeed = false) {
         marketFeedOffset = marketRandomSample.length;
         marketFeedHasMore = marketRandomSample.length >= MARKET_FEED_PAGE_SIZE;
       }
-      marketCards = marketUserSorted ? sortMarketCardsLocal(marketRandomSample) : [...marketRandomSample];
+      marketCards = sortMarketCardsLocal(marketRandomSample);
     } else {
       marketFeedHasMore = false;
       marketSearchAbort = new AbortController();
@@ -2089,7 +2169,7 @@ async function loadMoreMarketCards() {
     if (fresh.length) {
       const savedScrollY = window.scrollY || window.pageYOffset || 0;
       marketRandomSample = [...marketRandomSample, ...fresh];
-      marketCards = marketUserSorted ? sortMarketCardsLocal(marketRandomSample) : [...marketRandomSample];
+      marketCards = sortMarketCardsLocal(marketRandomSample);
       marketFeedOffset += list.length;
       marketFeedHasMore = list.length >= MARKET_FEED_PAGE_SIZE && marketFeedOffset < 600;
       renderMarketTable();
@@ -3028,7 +3108,7 @@ function renderDecksHub() {
           </div>
           <div class="flex items-center justify-between mono-num text-[10px] text-mut">
             <span>${ownedCopies}/${totalCards} en colección</span>
-            <span>${totalCards - ownedCopies === 0 && totalCards > 0 ? '✓ Completo' : `${Math.max(0, totalCards - ownedCopies)} faltan`}</span>
+            <span>${totalCards < targetSize ? `Incompleto (${totalCards}/${targetSize})` : (totalCards - ownedCopies === 0 && totalCards > 0 ? '✓ Completo' : `Faltan ${Math.max(0, totalCards - ownedCopies)} en colección`)}</span>
           </div>
           <div class="pt-2 border-t border-ui flex items-center justify-between gap-1.5">
             <button type="button" data-action="open-deck-box" data-deck-id="${escapeHtml(d.id)}" class="flex-1 py-1.5 rounded-[4px] btn-acc mono-num text-[11px] font-semibold cursor-pointer">Abrir mazo</button>
@@ -4017,11 +4097,16 @@ function renderDeckModule() {
   if (valStrip) {
     const sizeCls = sizeValid ? 'validation-pill-ok' : 'validation-pill-warn';
     const copyCls = copyViolationCount === 0 ? 'validation-pill-ok' : 'validation-pill-err';
-    const legalCls = illegalCount === 0 ? 'validation-pill-ok' : 'validation-pill-err';
+    const legalCls = !sizeValid
+      ? 'validation-pill-warn'
+      : (illegalCount === 0 ? 'validation-pill-ok' : 'validation-pill-err');
+    const legalText = !sizeValid
+      ? `• Legalidad pendiente (${totalCards}/${targetSize})`
+      : (illegalCount === 0 ? `✓ Legal en ${escapeHtml(deck.format)}` : `⚠ ${illegalCount} ilegales en ${escapeHtml(deck.format)}`);
     valStrip.innerHTML = `
       <span class="validation-pill ${sizeCls}">${sizeValid ? '✓' : '•'} ${totalCards}/${targetSize} cartas</span>
       <span class="validation-pill ${copyCls}">${copyViolationCount === 0 ? `✓ Máx. ${rule.maxCopies} copias` : `⚠ ${copyViolationCount} exceso de copias (máx. ${rule.maxCopies})`}</span>
-      <span class="validation-pill ${legalCls}">${illegalCount === 0 ? `✓ Legal en ${escapeHtml(deck.format)}` : `⚠ ${illegalCount} ilegales en ${escapeHtml(deck.format)}`}</span>
+      <span class="validation-pill ${legalCls}">${legalText}</span>
     `;
   }
 
@@ -4577,6 +4662,11 @@ function buildShuffledDeckPool() {
   const deck = getActiveDeck();
   if (!deck) return pool;
   (deck.groups || []).forEach(grp => (grp.cards || []).forEach(c => {
+    const isCommander = deck.format === 'Commander' && (
+      String(c.category || '').toLowerCase() === 'commander' ||
+      String(grp.title || '').toLowerCase() === 'commander'
+    );
+    if (isCommander) return;
     const qty = Number(c.quantity || 0);
     for (let i = 0; i < qty; i++) pool.push(c);
   }));
@@ -4682,6 +4772,11 @@ function renderHandSim() {
     metricsEl.textContent = `Tierras: ${lands} · Hechizos: ${spells} · CMC medio: ${avgCmc}`;
   }
 
+  if (drawBtn) {
+    drawBtn.disabled = currentHandPool.length === 0 || mulliganSelectingBottom;
+    drawBtn.classList.toggle('opacity-50', drawBtn.disabled);
+    drawBtn.classList.toggle('cursor-not-allowed', drawBtn.disabled);
+  }
   if (confirmBtn) {
     confirmBtn.classList.toggle('hidden', !mulliganSelectingBottom);
     confirmBtn.textContent = `Confirmar al fondo (${selectedBottomIndices.size}/${mulliganBottomTarget})`;
@@ -4739,6 +4834,24 @@ async function loadTradeWorkbench(requestedPartner) {
       selectedTheirTradeIds = new Set(tradeWorkbench.theirCards.slice(0, 1).map(c => String(c.cardId)));
       tradeSelectionInitialized = true;
     }
+
+    // Sincronizar propuestas de intercambio recibidas pendientes en el centro de notificaciones
+    (tradeWorkbench.proposals || []).forEach(p => {
+      if (String(p.status || '').toUpperCase() === 'PENDING' && p.initiatedByMe === false) {
+        const nid = `trade-pending-${p.id}`;
+        if (!notificationsStore.some(n => n.id === nid)) {
+          notificationsStore.unshift({
+            id: nid,
+            category: 'trade',
+            title: `Propuesta de intercambio recibida (${p.code || '#' + p.id})`,
+            body: `${p.partnerHandle || 'Un amigo'} te ha propuesto un intercambio.`,
+            read: false,
+            createdAt: p.createdAt || new Date().toISOString()
+          });
+        }
+      }
+    });
+    updateNotificationsBellBadge();
   } catch (e) {
     showToast('Error al cargar mesa de intercambios.');
   }
@@ -4914,7 +5027,12 @@ function renderTradeWorkbench() {
 
   const proposeBtn = document.getElementById('propose-trade-btn');
   const autoBalBtn = document.getElementById('auto-balance-trade-btn');
-  if (proposeBtn) proposeBtn.disabled = !hasPartner;
+  const hasAnyCards = (selectedMyTradeIds && selectedMyTradeIds.size > 0) || (selectedTheirTradeIds && selectedTheirTradeIds.size > 0);
+  if (proposeBtn) {
+    proposeBtn.disabled = !hasPartner || !hasAnyCards;
+    proposeBtn.classList.toggle('opacity-50', proposeBtn.disabled);
+    proposeBtn.classList.toggle('cursor-not-allowed', proposeBtn.disabled);
+  }
   if (autoBalBtn) autoBalBtn.disabled = !hasPartner;
 
   const partnerSelect = document.getElementById('trade-partner-select');
@@ -5283,14 +5401,14 @@ function renderTradeProposals() {
         <div class="grid grid-cols-1 md:grid-cols-2 divide-y md:divide-y-0 md:divide-x divide-[var(--border)]">
           <div class="p-3.5 space-y-1.5">
             <div class="flex items-center justify-between mono-num text-[10px] font-bold uppercase">
-              <span style="color:var(--neg);">↑ Entregaste (${gaveCount})</span>
+              <span style="color:var(--neg);">↑ ${String(p.status || '').toUpperCase() === 'PENDING' ? 'Ofreces' : 'Entregaste'} (${gaveCount})</span>
               <span class="text-main">${formatEur(gaveTotal)}</span>
             </div>
             <div>${renderSideList(gaveItems)}</div>
           </div>
           <div class="p-3.5 space-y-1.5">
             <div class="flex items-center justify-between mono-num text-[10px] font-bold uppercase">
-              <span style="color:var(--pos);">↓ Recibiste (${receivedCount})</span>
+              <span style="color:var(--pos);">↓ ${String(p.status || '').toUpperCase() === 'PENDING' ? 'Pides' : 'Recibiste'} (${receivedCount})</span>
               <span class="text-main">${formatEur(receivedTotal)}</span>
             </div>
             <div>${renderSideList(receivedItems)}</div>
@@ -6051,7 +6169,7 @@ function renderInventoryTable() {
               <div class="inline-flex items-center gap-1 shrink-0">
                 <button type="button" data-action="inv-step" data-item-id="${Number(i.id)}" data-delta="-1" data-next-qty="${m.qty - 1}" data-card-name="${escapeHtml(i.name)}" title="Restar 1" aria-label="Restar 1 copia de ${escapeHtml(i.name)}" class="qty-btn rounded-[3px] bg-main border border-ui hover:border-[var(--accent)] mono-num text-[11px] cursor-pointer">−</button>
                 <button type="button" data-action="inv-step" data-item-id="${Number(i.id)}" data-delta="1" data-next-qty="${m.qty + 1}" data-card-name="${escapeHtml(i.name)}" title="Sumar 1" aria-label="Sumar 1 copia de ${escapeHtml(i.name)}" class="qty-btn rounded-[3px] bg-main border border-ui hover:border-[var(--accent)] mono-num text-[11px] cursor-pointer">+</button>
-                <button type="button" data-action="inv-step" data-item-id="${Number(i.id)}" data-next-qty="0" data-card-name="${escapeHtml(i.name)}" title="Quitar de colección" aria-label="Quitar ${escapeHtml(i.name)} de colección" class="qty-btn rounded-[3px] bg-main border border-ui hover:border-[var(--neg)] mono-num text-[11px] text-mut hover:text-[var(--neg)] cursor-pointer">×</button>
+                <button type="button" data-action="inv-step" data-item-id="${Number(i.id)}" data-next-qty="0" data-card-name="${escapeHtml(i.name)}" title="Quitar de colección" aria-label="Quitar ${escapeHtml(i.name)} de colección" class="qty-btn ml-1.5 rounded-[3px] bg-main border border-ui hover:border-[var(--neg)] mono-num text-[11px] text-mut hover:text-[var(--neg)] cursor-pointer">×</button>
               </div>
             </div>
           </div>
@@ -7496,6 +7614,11 @@ document.addEventListener('DOMContentLoaded', async () => {
       }
       const confirmModal = document.getElementById('confirm-modal');
       const cmdModal = document.getElementById('cmd-palette-modal');
+      const userSettingsModal = document.getElementById('user-settings-modal');
+      const importUrlModal = document.getElementById('import-url-deck-modal');
+      const deckCombosModal = document.getElementById('deck-combos-modal');
+      const userDropdown = document.getElementById('user-profile-dropdown');
+      const deckMoreMenu = document.getElementById('deck-more-menu');
       const deckPrintModal = document.getElementById('deck-print-modal');
       const editDeckModal = document.getElementById('edit-deck-modal');
       const authModal = document.getElementById('auth-modal');
@@ -7507,6 +7630,11 @@ document.addEventListener('DOMContentLoaded', async () => {
       const drawer = document.getElementById('cart-drawer');
       const cardPageView = document.getElementById('view-carta');
       if (confirmModal && !confirmModal.classList.contains('hidden')) resolveConfirmModal(false);
+      else if (userDropdown && !userDropdown.classList.contains('hidden')) closeUserProfileDropdown();
+      else if (deckMoreMenu && !deckMoreMenu.classList.contains('hidden')) closeDeckMoreMenu();
+      else if (userSettingsModal && !userSettingsModal.classList.contains('hidden')) closeUserSettingsModal();
+      else if (importUrlModal && !importUrlModal.classList.contains('hidden')) closeImportUrlDeckModal();
+      else if (deckCombosModal && !deckCombosModal.classList.contains('hidden')) closeDeckCombosModal();
       else if (cmdModal && !cmdModal.classList.contains('hidden')) closeCommandPalette();
       else if (deckPrintModal && !deckPrintModal.classList.contains('hidden')) closeDeckPrintModal();
       else if (editDeckModal && !editDeckModal.classList.contains('hidden')) closeEditDeckModal();
@@ -7525,15 +7653,15 @@ document.addEventListener('DOMContentLoaded', async () => {
     if (inField || isAnyOverlayOpen() || e.ctrlKey || e.metaKey || e.altKey) return;
     if (e.key === '/') {
       e.preventDefault();
-      switchModule('mercado');
+      switchModule('mercado', { resetRoot: true });
       document.getElementById('market-search-input').focus();
-    } else if (e.key === '1') switchModule('mercado');
-    else if (e.key === '2') switchModule('mazos');
-    else if (e.key === '3') switchModule('intercambios');
-    else if (e.key === '4') switchModule('coleccion');
-    else if (e.key === '5') switchModule('amigos');
-    else if (e.key === '6') switchModule('noticias');
-    else if (e.key === '7' && isAdminUser()) switchModule('admin');
+    } else if (e.key === '1') switchModule('mercado', { resetRoot: true });
+    else if (e.key === '2') switchModule('mazos', { resetRoot: true });
+    else if (e.key === '3') switchModule('intercambios', { resetRoot: true });
+    else if (e.key === '4') switchModule('coleccion', { resetRoot: true });
+    else if (e.key === '5') switchModule('amigos', { resetRoot: true });
+    else if (e.key === '6') switchModule('noticias', { resetRoot: true });
+    else if (e.key === '7' && isAdminUser()) switchModule('admin', { resetRoot: true });
   });
 });
 
@@ -7926,7 +8054,7 @@ function updateActiveChatHeaderStatus() {
   const fid = String(activeChatFriendId);
   const connBadge = socialWsState === 'connected'
     ? '<span class="ml-2 mono-num text-[10px] text-mut" title="Conexión en tiempo real activa">· En vivo</span>'
-    : '<span class="ml-2 mono-num text-[10px]" style="color:var(--warn);" title="Reconectando tiempo real (sondeo de respaldo activo)">· Reconectando...</span>';
+    : '<span class="ml-2 mono-num text-[10px] text-mut" title="Actualización automática activa">· Auto</span>';
   if (typingFriendTimers.has(fid)) {
     statusEl.innerHTML = `<span class="text-acc font-semibold">escribiendo...</span>${connBadge}`;
   } else if (onlineFriendIds.has(fid)) {
@@ -8122,11 +8250,7 @@ function renderSocialOverview() {
               </div>
               <div class="mono-num text-[10px] text-mut">${formatEur(f.collectionValueEur)} · ${f.totalCopies} copias</div>
             </button>
-            <div class="flex items-center gap-1 shrink-0">
-              <button type="button" data-action="open-friend-collection" data-friend-id="${Number(f.userId)}" data-initial-tab="collection" title="Ver colección de ${escapeHtml(f.handle)}" class="px-2 py-1 rounded-[4px] bg-main border border-ui hover:border-[var(--accent)] mono-num text-[10px] text-main cursor-pointer">Colección</button>
-              <button type="button" data-action="open-friend-collection" data-friend-id="${Number(f.userId)}" data-initial-tab="decks" title="Ver mazos de ${escapeHtml(f.handle)}" class="px-2 py-1 rounded-[4px] bg-main border border-ui hover:border-[var(--accent)] mono-num text-[10px] text-acc cursor-pointer">Mazos</button>
-              <button type="button" data-action="remove-friendship" data-friendship-id="${Number(f.friendshipId)}" data-confirm-label="eliminar" title="Eliminar amigo" class="px-1.5 py-1 rounded-[4px] bg-main border border-ui hover:border-[var(--neg)] mono-num text-[10px] text-mut hover:text-[var(--neg)] cursor-pointer">×</button>
-            </div>
+            ${isSel ? `<button type="button" onclick="resetSocialViewState(); renderSocialOverview();" title="Cerrar chat" aria-label="Cerrar chat con ${escapeHtml(f.handle)}" class="px-1.5 py-1 rounded-[4px] bg-main border border-ui hover:border-[var(--accent)] mono-num text-[10px] text-mut hover:text-main cursor-pointer shrink-0">×</button>` : ''}
           </div>
         `;
       }).join('');
@@ -8279,8 +8403,10 @@ async function openSocialChat(friendId) {
         <span class="mono-num text-[10px] text-mut">Colección: ${formatEur(friend.collectionValueEur)}</span>
       </div>
       <div class="flex items-center gap-1.5 shrink-0">
+        <button type="button" onclick="openFriendChat(${Number(friend.userId)})" title="Actualizar mensajes" aria-label="Actualizar mensajes" class="px-2 py-1 rounded-[4px] bg-surf border border-ui hover:border-[var(--accent)] mono-num text-[10px] text-mut hover:text-main cursor-pointer">↻</button>
         <button type="button" data-action="open-friend-collection" data-friend-id="${Number(friend.userId)}" data-initial-tab="collection" class="px-2.5 py-1 rounded-[4px] bg-surf border border-ui hover:border-[var(--accent)] mono-num text-[10px] font-semibold text-main cursor-pointer">Colección</button>
         <button type="button" data-action="open-friend-collection" data-friend-id="${Number(friend.userId)}" data-initial-tab="decks" class="px-2.5 py-1 rounded-[4px] bg-surf border border-ui hover:border-[var(--accent)] mono-num text-[10px] font-semibold text-acc cursor-pointer">Mazos</button>
+        <button type="button" data-action="remove-friendship" data-friendship-id="${Number(friend.friendshipId)}" data-confirm-label="eliminar a ${escapeHtml(friend.handle)} de tus amigos" title="Eliminar amigo" aria-label="Eliminar amigo ${escapeHtml(friend.handle)}" class="px-2 py-1 rounded-[4px] bg-surf border border-ui hover:border-[var(--neg)] mono-num text-[10px] text-mut hover:text-[var(--neg)] cursor-pointer">Eliminar</button>
       </div>
     `;
     updateActiveChatHeaderStatus();
@@ -8311,9 +8437,18 @@ function renderSocialChatMessages(msgs) {
     box.innerHTML = '<div class="py-12 text-center text-xs text-mut">Aún no hay mensajes. ¡Empieza la conversación!</div>';
     return;
   }
+  let lastDateKey = '';
   box.innerHTML = msgs.map(m => {
-    const dt = m.createdAt ? new Date(m.createdAt).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' }) : '';
+    const dObj = m.createdAt ? new Date(m.createdAt) : null;
+    const dateKey = dObj ? dObj.toLocaleDateString('es-ES', { day: 'numeric', month: 'short', year: 'numeric' }) : '';
+    let sepHtml = '';
+    if (dateKey && dateKey !== lastDateKey) {
+      lastDateKey = dateKey;
+      sepHtml = `<div class="flex items-center justify-center my-2"><span class="mono-num text-[10px] text-mut px-2.5 py-0.5 rounded-full bg-surf border border-ui">${escapeHtml(dateKey)}</span></div>`;
+    }
+    const dt = dObj ? dObj.toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' }) : '';
     return `
+      ${sepHtml}
       <div class="flex flex-col ${m.mine ? 'items-end' : 'items-start'}">
         <div class="chat-bubble ${m.mine ? 'chat-bubble-mine' : 'chat-bubble-theirs'}">
           <div>${escapeHtml(m.content)}</div>
@@ -8561,7 +8696,7 @@ function renderFriendDecksSection() {
           </div>
           <div class="flex items-center justify-between mono-num text-[10px] text-mut">
             <span>${ownedCopies}/${totalCards} en su colección</span>
-            <span>${totalCards - ownedCopies === 0 && totalCards > 0 ? '✓ Completo' : `${Math.max(0, totalCards - ownedCopies)} faltan`}</span>
+            <span>${totalCards < targetSize ? `Incompleto (${totalCards}/${targetSize})` : (totalCards - ownedCopies === 0 && totalCards > 0 ? '✓ Completo' : `Faltan ${Math.max(0, totalCards - ownedCopies)} en colección`)}</span>
           </div>
           <div class="pt-2 border-t border-ui">
             <button type="button" data-action="open-friend-deck" data-deck-id="${escapeHtml(d.id)}" class="w-full py-1.5 rounded-[4px] btn-acc mono-num text-[11px] font-semibold cursor-pointer">Inspeccionar mazo</button>
